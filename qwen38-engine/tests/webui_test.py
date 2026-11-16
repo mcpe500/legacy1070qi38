@@ -101,6 +101,20 @@ s2 = dict(s, seed="7", mtp_steps="9", max_tokens="0", enable_thinking=False)
 b = json.loads(ctx.eval("req(%s, [])" % json.dumps(s2)))
 check("buildRequest: seed, clamps", b["seed"] == 7 and b["mtp_steps"] == 3 and b["max_tokens"] == 1 and b["enable_thinking"] is False)
 
+# ---- finishNote (the status line shown when the server reports finish_reason "length")
+ctx.eval("function note(f, x) { return JSON.stringify(finishNote(f, x)); }")
+def note(f, x):
+    return json.loads(ctx.eval("note(%s, %s)" % (json.dumps(f), json.dumps(x))))
+check("finishNote: normal stop is silent", note("stop", {"completion_tokens": 12}) is None)
+check("finishNote: abort is silent", note("abort", {"completion_tokens": 3}) is None)
+check("finishNote: length without stats", note("length", None) == "stopped: context full")
+x = {"completion_tokens": 3972, "max_tokens_requested": 32768, "max_tokens_effective": 3972, "ctx": 4096}
+check("finishNote: length with clamp details", note("length", x) ==
+      "stopped: context full - generated 3972 tokens (asked for 32768, clamped to 3972), context 4096", note("length", x))
+x2 = {"completion_tokens": 3972, "max_tokens_requested": 3972, "max_tokens_effective": 3972, "ctx": 4096}
+check("finishNote: no clamp mention when nothing was clamped", note("length", x2) ==
+      "stopped: context full - generated 3972 tokens, context 4096", note("length", x2))
+
 # ---- the UI script compiles (syntax) and only touches elements that exist in the page
 try:
     quickjs.Context().eval("(function(){" + ui + "\n})")

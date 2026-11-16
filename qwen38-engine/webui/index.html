@@ -24,6 +24,7 @@ details.think{margin:0 0 8px;border:1px solid var(--line);border-left:3px solid 
 details.think summary{cursor:pointer;padding:5px 10px;color:var(--think);font-size:12px;user-select:none}
 details.think .tbody{padding:2px 12px 10px;color:var(--dim);white-space:pre-wrap;word-break:break-word;font-size:13px}
 .err{color:var(--err)}
+.note{color:var(--warn)}
 aside{border-left:1px solid var(--line);background:var(--panel);overflow-y:auto;padding:10px 12px}
 aside h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:6px 0 8px}
 .ctl{margin:0 0 9px}
@@ -141,6 +142,19 @@ function buildRequest(s, messages) {
   return body;
 }
 
+// Status line for a finished reply, from the finish_reason of the final SSE chunk and its x_stats.
+// Returns null when there is nothing to report (a normal stop). Tested headless with tests/webui_test.py.
+function finishNote(finish, x) {
+  if (finish !== 'length') return null;
+  if (!x) return 'stopped: context full';
+  var s = 'stopped: context full';
+  if (typeof x.completion_tokens === 'number') s += ' - generated ' + x.completion_tokens + ' tokens';
+  if (typeof x.max_tokens_requested === 'number' && typeof x.max_tokens_effective === 'number' && x.max_tokens_requested > x.max_tokens_effective)
+    s += ' (asked for ' + x.max_tokens_requested + ', clamped to ' + x.max_tokens_effective + ')';
+  if (typeof x.ctx === 'number') s += ', context ' + x.ctx;
+  return s;
+}
+
 // Accumulates a whole reply: raw text (what is sent back as history) plus the reasoning / answer split.
 function ReplyState() { this.parser = new ThinkParser(); this.raw = ''; this.think = ''; this.answer = ''; this.thinking = false; this.thinkDone = false; }
 ReplyState.prototype.push = function (chunk, final) {
@@ -227,6 +241,17 @@ ReplyState.prototype.push = function (chunk, final) {
   }
   setInterval(pollStats, 3000); pollStats();
 
+  // Context size from /v1/models: caps the max_tokens input and warns before a long run is wasted.
+  var n_ctx = 0;
+  fetch('/v1/models').then(function (r) { return r.json(); }).then(function (j) {
+    var d = j.data && j.data[0];
+    if (d && d.meta && typeof d.meta.n_ctx === 'number' && d.meta.n_ctx > 1) {
+      n_ctx = d.meta.n_ctx;
+      var mt = $('max_tokens');
+      if (mt) { mt.max = String(n_ctx - 1); mt.title = 'context ' + n_ctx + ': a larger value is clamped by the server'; }
+    }
+  }).catch(function () {});
+
   function send() {
     if (running) return;
     var text = $('input').value.trim(); if (!text) return;
@@ -264,11 +289,13 @@ ReplyState.prototype.push = function (chunk, final) {
     $('send').textContent = 'Stop'; $('send').className = 'stop';
     setState('waiting for the server', true);
     var req = buildRequest(settings, history.slice());
-    var sse = new SSEParser(), dec = new TextDecoder('utf-8'), gotAny = false;
+    var sse = new SSEParser(), dec = new TextDecoder('utf-8'), gotAny = false, lastFinish = null, lastX = null;
 
     function finish(note) {
       var tail = reply.push('', true); render(tail);
       if (thinkEl && reply.thinking) thinkEl.firstChild.textContent = 'Reasoning (unfinished)';
+      var stopNote = finishNote(lastFinish, lastX);
+      if (stopNote) { var n2 = document.createElement('div'); n2.className = 'note'; n2.textContent = stopNote; view.root.appendChild(n2); }
       if (note) { var n = document.createElement('div'); n.className = 'err'; n.textContent = note; view.root.appendChild(n); }
       if (reply.raw) history.push({ role: 'assistant', content: reply.raw }); else history.pop();
       running = null; $('send').textContent = 'Send'; $('send').className = 'primary';
@@ -288,11 +315,12 @@ ReplyState.prototype.push = function (chunk, final) {
               var j; try { j = JSON.parse(payloads[i]); } catch (e) { continue; }
               if (j.error) throw new Error(j.error.message || 'server error');
               var ch = j.choices && j.choices[0];
+              if (ch && ch.finish_reason) lastFinish = ch.finish_reason;
               if (ch && ch.delta && typeof ch.delta.content === 'string' && ch.delta.content !== '') {
                 if (!gotAny) { gotAny = true; setState('generating', true); }
                 render(reply.push(ch.delta.content, false));
               }
-              if (j.x_stats) showStats(j.x_stats);
+              if (j.x_stats) { lastX = j.x_stats; showStats(j.x_stats); }
             }
             return pump();
           });

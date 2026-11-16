@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -169,11 +170,14 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
                     {"requests", n_requests.load()}};
     };
 
-    auto stats_of = [](const GenStats & st, double live_tg) {
+    // max_tokens_effective is the same clamp the Generator applies (ctx_max - prompt - 1), so a client can see
+    // that a large requested max_tokens was cut to the room the context had left.
+    auto stats_of = [](const GenStats & st, double live_tg, int max_req, int max_eff) {
         const int fresh = st.prompt_tokens - st.reused_tokens;
         return json{{"prompt_tokens", st.prompt_tokens}, {"reused_tokens", st.reused_tokens}, {"completion_tokens", st.generated},
                     {"pp_tok_s", st.prefill_s > 0 ? fresh / st.prefill_s : 0.0}, {"prefill_s", st.prefill_s},
                     {"tg_tok_s", live_tg}, {"ttft_ms", st.ttft_s * 1000.0}, {"mtp_steps", st.mtp_steps},
+                    {"max_tokens_requested", max_req}, {"max_tokens_effective", max_eff},
                     {"draft_n", st.draft_n}, {"draft_accepted", st.draft_acc},
                     {"accept_pct", st.draft_n > 0 ? 100.0 * st.draft_acc / st.draft_n : 0.0}};
     };
@@ -291,7 +295,8 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
             } else {
                 msg["content"] = full;
             }
-            json x = stats_of(st, st.decode_s > 0 ? st.generated / st.decode_s : 0.0);
+            const int max_eff = std::max(1, std::min(gp.max_tokens, cfg.ctx_max - static_cast<int>(ids.size()) - 1));
+            json x = stats_of(st, st.decode_s > 0 ? st.generated / st.decode_s : 0.0, gp.max_tokens, max_eff);
             x.update(stats_json());
             res.set_content(dump(json{{"id", id}, {"object", "chat.completion"}, {"created", created}, {"model", kModelName},
                                       {"choices", json::array({json{{"index", 0}, {"message", msg}, {"finish_reason", st.finish == "stop" ? "stop" : "length"}}})},
@@ -362,7 +367,8 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
             }
             if (!pending.empty()) chunk(json{{"content", pending}}, nullptr, nullptr);
             busy = false;
-            json x = stats_of(st, st.decode_s > 0 ? st.generated / st.decode_s : 0.0);
+            const int max_eff = std::max(1, std::min(gp.max_tokens, cfg.ctx_max - static_cast<int>(ids.size()) - 1));
+            json x = stats_of(st, st.decode_s > 0 ? st.generated / st.decode_s : 0.0, gp.max_tokens, max_eff);
             x.update(stats_json());
             x["phase"] = "done";
             json last = {{"id", id}, {"object", "chat.completion.chunk"}, {"created", created}, {"model", kModelName},

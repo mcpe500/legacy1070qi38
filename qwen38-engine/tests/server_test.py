@@ -182,10 +182,13 @@ try:
         check("final chunk: finish_reason, usage, telemetry", len(final) == 1 and final[0]["choices"][0]["finish_reason"] in ("stop", "length")
               and final[0]["usage"]["completion_tokens"] > 0)
         x = final[0]["x_stats"]
-        for k in ("pp_tok_s", "tg_tok_s", "ttft_ms", "accept_pct", "vram_mib", "rss_mib", "draft_n", "mtp_steps"):
+        for k in ("pp_tok_s", "tg_tok_s", "ttft_ms", "accept_pct", "vram_mib", "rss_mib", "draft_n", "mtp_steps",
+                  "max_tokens_requested", "max_tokens_effective"):
             check("x_stats.%s present" % k, k in x, x.get(k))
         check("x_stats values are plausible", x["ttft_ms"] > 0 and x["tg_tok_s"] > 0.2 and x["vram_mib"] < 7373 and x["rss_mib"] > 100,
               "ttft %.0f ms, tg %.2f, vram %.0f, rss %.0f" % (x["ttft_ms"], x["tg_tok_s"], x["vram_mib"], x["rss_mib"]))
+        check("x_stats max_tokens clamp report", x["max_tokens_requested"] == 12 and x["max_tokens_effective"] == 12,
+              "requested %s effective %s" % (x["max_tokens_requested"], x["max_tokens_effective"]))
 
         # ---- multi-turn with prefix reuse
         m1 = [{"role": "system", "content": "You are a terse assistant."}, {"role": "user", "content": "My name is Zorblax. Please remember it and reply with just OK."}]

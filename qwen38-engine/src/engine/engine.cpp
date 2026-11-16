@@ -25,7 +25,7 @@ constexpr int kLayers = 64;
 constexpr int kNH = 24, kNKV = 4, kHD = 256, kRope = 64;
 constexpr int kQW = kNH * kHD;       // 6144 values of q per token
 constexpr int kKVW = kNKV * kHD;     // 1024 values of k (and of v) per token
-constexpr int kMaxCtxStack = 4096;   // attention score buffer lives on the stack
+constexpr int kMaxCtxStack = 8192;   // attention score buffer lives on the stack (6 x 8192 floats = 192 KiB per pool thread)
 constexpr double kGiB = 1024.0 * 1024.0 * 1024.0;
 
 uint64_t u64(const GgufIndex & ix, const char * k) {
@@ -67,7 +67,7 @@ inline float sigm(float x) { return 1.0f / (1.0f + std::exp(-x)); }
 }  // namespace
 
 Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
-    if (cfg_.ctx_max > kMaxCtxStack) throw std::runtime_error("ctx_max above 4096 is not supported");
+    if (cfg_.ctx_max > kMaxCtxStack) throw std::runtime_error("ctx_max above " + std::to_string(kMaxCtxStack) + " is not supported");
     qmat_init();
     ix.open(cfg_.gguf);
 
