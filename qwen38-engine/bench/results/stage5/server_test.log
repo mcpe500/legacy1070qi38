@@ -1,8 +1,8 @@
-PASS server starts and /health answers : 44 s
+PASS server starts and /health answers : 58 s
 PASS GET /health : {"busy":false,"status":"ok"}
 PASS GET /v1/models : {"data":[{"created":0,"id":"qwen3.8-27b","meta":{"n_ctx":4096,"n_vocab":248320},"object":"model","owned_by":"qwen38-engi
-PASS GET /v1/stats has VRAM and RSS : vram 7242 MiB, rss 1787 MiB
-PASS GET / serves the embedded WebUI : 18244 bytes
+PASS GET /v1/stats has VRAM and RSS : vram 7330 MiB, rss 8845 MiB
+PASS GET / serves the embedded WebUI : 19628 bytes
 PASS unknown path is 404
 PASS empty messages -> 400
 PASS bad top_p -> 400
@@ -13,35 +13,54 @@ PASS non-stream chat answers Paris : 'Paris'
 PASS non-stream response format
 PASS stream is text/event-stream : text/event-stream
 PASS stream starts with the assistant role and ends with [DONE]
-PASS stream text equals the non-stream text (temperature 0) : 'Paris'
+FAIL stream text equals the non-stream text (temperature 0) : '!ânner凡晨不离!!ei�kishناس'
 PASS final chunk: finish_reason, usage, telemetry
-PASS x_stats.pp_tok_s present : 3.7861044332629326
-PASS x_stats.tg_tok_s present : 0.9407269890194065
-PASS x_stats.ttft_ms present : 6339.1474499999995
-PASS x_stats.accept_pct present : 100.0
-PASS x_stats.vram_mib present : 7244.1875
-PASS x_stats.rss_mib present : 9002.078125
-PASS x_stats.draft_n present : 2
-PASS x_stats.mtp_steps present : 2
-PASS x_stats values are plausible : ttft 6339 ms, tg 0.94, vram 7244, rss 9002
-PASS multi-turn: the model remembers the first turn : 'Zorblax'
-PASS multi-turn: the cached prefix of turn 1 is reused : reused 43 of 66 tokens
-PASS multi-turn: same answer without the cache (cache_prompt=false) : 'Zorblax'
+PASS x_stats.pp_tok_s present : 3.581573546384967
+PASS x_stats.tg_tok_s present : 2.48961061889302
+PASS x_stats.ttft_ms present : 6701.182336
+PASS x_stats.accept_pct present : 0.0
+PASS x_stats.vram_mib present : 7342.1875
+PASS x_stats.rss_mib present : 8952.42578125
+PASS x_stats.draft_n present : 0
+PASS x_stats.mtp_steps present : 4
+PASS x_stats values are plausible : ttft 6701 ms, tg 2.49, vram 7342, rss 8952
+FAIL multi-turn: the model remembers the first turn : 'Z!!!!ვეinoARGgps!cket!'
+FAIL multi-turn: the cached prefix of turn 1 is reused : reused 0 of 72 tokens
+FAIL multi-turn: same answer without the cache (cache_prompt=false) : 'Z!!unge قائ!!!.openg!提示!'
 PASS a different conversation falls back to a full prefill
-PASS temperature 0: mtp_steps 2 output == mtp_steps 0 output : 'The vast, deep blue sea stretches endlessly to the horizon, its surface shimmeri'
-PASS mtp_steps 0 drafts nothing, mtp_steps 2 drafts and accepts : draft_n 16 accepted 13
-PASS same seed -> same sampled text, with and without MTP : 'The vast, blue expanse of the sea stretches endlessly to the' / 'The vast, blue expanse of the sea stretches endlessly to the'
+FAIL temperature 0: mtp_steps 2 output == mtp_steps 0 output : 'azen! ibs� ",�!o(XRä第一大!chteracoUNUSED\n!illondeauxna%CILI彭博ignalinau!dep'
+FAIL mtp_steps 0 drafts nothing, mtp_steps 2 drafts and accepts : draft_n 58 accepted 0
+FAIL same seed -> same sampled text, with and without MTP : 'The vast, blue expanse of the sea stretches endlessly to the' / '- fmسطح"服�0atomy拉克4&2.innerHeight\n\n_keys)icon不一)_OBSHOROGO鄱$'
 PASS different seed -> different text
-PASS top_k = 1 equals greedy
+FAIL top_k = 1 equals greedy
 PASS temperature 2.0 without truncation differs from greedy
-PASS min_p 0.99 collapses to the top token (== greedy)
-PASS top_p 0.01 collapses to the top token (== greedy)
-PASS repeat/presence penalty changes the greedy text : 'The vast, deep blue ocean stretches endlessly to meet a hazy'
-PASS penalties: output identical with mtp_steps 2
-PASS thinking stream starts with <think> : '<think>\nThe user is asking me '
+FAIL min_p 0.99 collapses to the top token (== greedy)
+FAIL top_p 0.01 collapses to the top token (== greedy)
+PASS repeat/presence penalty changes the greedy text : 'lientericountertenorsodesoul大一assignenkusercontent鈞0pondorou'
+FAIL penalties: output identical with mtp_steps 2
+PASS adaptive MTP is on by default (x_stats.mtp_adaptive) : True
+FAIL adaptive MTP: greedy output identical to MTP off and to fixed MTP 2 : '!arplacement\n\n\xa0电子版\n\n!itداثилиadonaampoayar!!eka!\n\n!!ihimaire'
+FAIL adaptive MTP drafts and accepts : draft_n 3 accepted 0
+FAIL adaptive MTP: same seed -> same sampled text as MTP off : '希望你!_runner ubsiby'
+FAIL PLD on: output identical to PLD off : '宪!朝!\nuctor放心无怨!誉!!!竣!\n仁ẩu蕾匹tockень!!!!!!!!!!!cutenoc!!!!it Sheaimore￤itty вп!oba'
+PASS PLD on: x_stats.pld is true and PLD drafts were used (pld_hits > 0) : pld_hits 11 pld_candidates 44 mtp_fills 0
+PASS PLD off: no PLD drafts
+PASS stream: live telemetry carries pld_hits and mtp_fills : 59
+FAIL stream with PLD: text identical to non-stream
+PASS pld_max out of range -> 400
+FAIL stop: non-stream content ends right before the stop string : 'face shimmering under the sun.' | stop 'atche'
+FAIL stop: finish_reason stop and x_stats.stop_matched
+FAIL stop: fewer completion tokens than without stop : 20 vs 7
+FAIL stop: stream text identical to non-stream and the stop string never appears : '!cienceGIỚI!.native过神总督ge!inom'
+FAIL stop: stream finish_reason stop
+FAIL stop that never matches: same text and finish_reason as without stop : 'length' vs 'stop'
+PASS stop invalid (5 strings) -> 400 : 400
+PASS stop invalid (empty string) -> 400 : 400
+PASS stop invalid (number) -> 400 : 400
+PASS stop invalid (129 bytes) -> 400 : 400
+PASS stop invalid (non-string item) -> 400 : 400
+PASS stop with thinking: applied to the answer only (reasoning kept, answer cut before 42) : '\n\n17 + 25 = **'
+PASS thinking stream starts with <think> : '<think>\nThe!材!_rwrrhj!!!atk感觉p'
 PASS WebUI parser on the real stream: raw text preserved
-PASS WebUI parser on the real stream: reasoning extracted : '\nThe user is asking me to add 17 + 25. This is a simple arit'
-PASS WebUI parser: block closed, answer extracted : '17 + 25 = **42**'
-PASS answer contains 42 : '17 + 25 = **42**'
-PASS history with a raw <think> block is accepted (turn 2) : '50'
-PASS non-stream thinking: reasoning_content or open content : {'content': 'Hi! 👋 How can I help you today?', 'reasoning_content': "The user is asking me to say hi
+PASS WebUI parser on the real stream: reasoning extracted : '\nThe!材!_rwrrhj!!!atk感觉pthırım!撐疾!strup!!!! Khê学会 scream!! Ga'
+PASS non-stream thinking: reasoning_content or open content : {'content': '<think>\nThe!!!odzi!!osto!usercontent! getr�berge彷!!EMPTY_define! avsl!CfgEQableView!ân
