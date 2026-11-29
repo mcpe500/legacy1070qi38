@@ -4,7 +4,7 @@ Dedicated engineering workspace for a hardware-locked inference engine for **Qwe
 This file is also reachable as `CLAUDE.md` (symlink). Domain skills live in `.agents/skills/`
 and are linked from `.opencode/skills/` and `.claude/skills/`.
 
-**Current stage: 5 DONE (all stages), plus the Ternary Bonsai path, 131072-position attention, ternary kernel v2, GPU head/MTP plumbing, and MTP training tools. Hybrid engine with MTP, sampler, chunked prefill, HTTP/SSE server with embedded WebUI (`scripts/serve.sh`), head-to-head benchmark in bench/results/final_comparison.md. See docs/AFK_STATUS.md.**
+**Current stage: 5 DONE (all stages), plus the Ternary Bonsai path, 131072-position attention, ternary kernel v2, GPU head/MTP plumbing, and MTP training tools. Hybrid engine with MTP, sampler, chunked prefill, HTTP/SSE server with embedded WebUI (`scripts/serve.sh`), head-to-head benchmark in bench/results/final_comparison.md. See docs/AFK_STATUS.md. Latest position (2026-11-29, Bonsai 2.5 at 102K, E46 package, completeness): docs/STATUS.md; reproduction: scripts/get_models.sh + bench/repro/repro_102k.sh.**
 
 ## Hardware lock
 
