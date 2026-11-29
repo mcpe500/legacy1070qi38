@@ -92,6 +92,12 @@ add_library(iso3_ref STATIC src/common/iso3_ref.cpp)
 target_include_directories(iso3_ref PUBLIC src/common)
 target_compile_options(iso3_ref PRIVATE -ffp-contract=off)
 
+# DFly2 shared-KV selection core (issue #70 E-D2b): pure-CPU test of the exact header the device kernel uses.
+add_executable(dfly2_select_test tests/dfly2_select_test.cpp)
+set_target_properties(dfly2_select_test PROPERTIES CXX_STANDARD 17)
+target_compile_options(dfly2_select_test PRIVATE -DDFLY2_HOST_ONLY)
+target_include_directories(dfly2_select_test PRIVATE src/cuda)
+
 add_executable(foundation_test tests/foundation_test.cpp)
 target_compile_options(foundation_test PRIVATE -mf16c)
 target_include_directories(foundation_test PRIVATE src/common "${LLAMA_SRC}/ggml/include")
@@ -101,7 +107,7 @@ set_target_properties(foundation_test PROPERTIES BUILD_RPATH "${LLAMA_BUILD}/bin
 # Stage 3 CUDA kernels (sm_61): quantized GEMV, FP32 operators, iso3 KV store, and the GPU layer runner.
 add_library(gpu_cuda STATIC
   src/cuda/gemv.cu src/cuda/dp4a_gemv.cu src/cuda/ops.cu src/cuda/iso3_quant.cu src/cuda/q8_gemv.cu src/cuda/gpu_layers.cu src/cuda/ternary_gemv.cu src/cuda/head_topk.cu
-  src/cuda/ternary_f16.cu)
+  src/cuda/ternary_f16.cu src/cuda/attn_i8_qres.cu)
 target_include_directories(gpu_cuda PUBLIC src/cuda src/common src/packer)
 target_link_libraries(gpu_cuda PUBLIC CUDA::cudart CUDA::cublas)
 # The iso3 quantizer must reproduce the CPU bytes exactly, so fused multiply-add contraction is off in that file only.

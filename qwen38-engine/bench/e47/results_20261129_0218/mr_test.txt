@@ -1,0 +1,7 @@
+bit-exactness: 32 (n, T) cases, multi-row partials vs per-row QRES partials: 0 differing
+n=102400, one attention layer incl. combine (best of 20, ms):  T | FP32 decode v2 | QRES per-row | QRES multi-row
+  1 |    1.582 |    1.225 |    -  
+  2 |    2.916 |    2.312 | 2.7944
+  3 |    4.266 |    3.384 | 3.5276
+  4 |    5.612 |    4.442 | 3.9331
+  5 |    6.920 |    5.465 | 5.6422

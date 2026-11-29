@@ -1,0 +1,9 @@
+
+
+End of the source listing.
+Task: explain in detail, in English, what this program does and how its main parts (GGUF packer, CUDA kernels, CPU path, engine, HTTP server) work together. Write at least 300 words.<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+

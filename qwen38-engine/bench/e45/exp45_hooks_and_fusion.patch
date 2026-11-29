@@ -1,0 +1,176 @@
+diff -ru /tmp/pristine45/qwen38-engine/src/cuda/gpu_layers.cu qwen38-engine/src/cuda/gpu_layers.cu
+--- /tmp/pristine45/qwen38-engine/src/cuda/gpu_layers.cu	2026-11-28 15:30:14.000000000 +0000
++++ qwen38-engine/src/cuda/gpu_layers.cu	2026-11-28 18:13:28.428508164 +0000
+@@ -27,6 +27,12 @@
+ #define CK(x) do { cudaError_t e_ = (x); if (e_ != cudaSuccess) \
+     throw std::runtime_error(std::string("CUDA error: ") + cudaGetErrorString(e_) + " at " + __FILE__ + ":" + std::to_string(__LINE__)); } while (0)
+ 
++// ---- E45 debug hooks (exp45 copy only, never in production): layer skip mask, post-SwiGLU activations, attention q/K/V.
++#include <cstdint>
++uint64_t g_dbg_skip = 0;
++static const bool g_fuse_norm = [] { const char * e = std::getenv("QWEN_FUSE_NORM"); return e && std::atoi(e) != 0; }();
++void (*g_dbg_ffn)(int il, const float * fg_dev, int n) = nullptr;
++void (*g_dbg_attn)(int il, const float * q_dev, const uint8_t * k_dev, const uint8_t * v_dev, int n_pos) = nullptr;
+ namespace {
+ double g_wait_s = 0, g_pread_s = 0, g_up_s = 0, g_comp_s = 0, g_fetch_s = 0;
+ double now_s() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+@@ -503,24 +509,39 @@
+         }
+     }
+ 
++    const float * pend_ = nullptr;   // E45: residual add waiting to be fused into the next RMSNorm
++    void add_resid(const float * pr, int T) {
++        if (g_fuse_norm) { pend_ = pr; return; }
++        CK(op_add_inplace(x, pr, static_cast<int64_t>(T) * kHidden, st));
++    }
++    void norm(const float * w, int T) {
++        if (g_fuse_norm) { CK(op_add_rmsnorm_rows(x, pend_, w, xn, kHidden, T, eps, st)); pend_ = nullptr; return; }
++        CK(op_rmsnorm_rows(x, w, xn, kHidden, T, eps, st));
++    }
++    void flush_resid(int T) {
++        if (pend_) { CK(op_add_inplace(x, pend_, static_cast<int64_t>(T) * kHidden, st)); pend_ = nullptr; }
++    }
+     void run_layers(int T, int pos0) {
+         for (int il = 0; il < cfg.n_layers; ++il) {
++            if ((g_dbg_skip >> il) & 1u) continue;
+             const LayerD & l = L[static_cast<size_t>(il)];
+             if (l.is_attn) attention(l, T, pos0, cfg.kv_iso3);
+             else deltanet(l, T);
+             ffn(l, T);
+         }
++        flush_resid(T);
+     }
+ 
+     void ffn(const LayerD & l, int T) {
+-        CK(op_rmsnorm_rows(x, l.post_norm, xn, kHidden, T, eps, st));
++        norm(l.post_norm, T);
+         quant_rot({&l.ffn_gate, &l.ffn_up}, xn, kHidden, T, 0);
+         gemv(l.ffn_gate, xn, T, fg);
+         gemv(l.ffn_up, xn, T, fu);
+         CK(op_silu_mul(fg, fu, static_cast<int64_t>(T) * kFFN, st));
++        if (g_dbg_ffn) { CK(cudaStreamSynchronize(st)); g_dbg_ffn(static_cast<int>(&l - L.data()), fg, T * kFFN); }
+         quant_rot({&l.ffn_down}, fg, kFFN, T, 2);
+         gemv(l.ffn_down, fg, T, proj);
+-        CK(op_add_inplace(x, proj, static_cast<int64_t>(T) * kHidden, st));
++        add_resid(proj, T);
+     }
+ 
+     void deltanet(const LayerD & l, int T) {
+@@ -528,7 +549,7 @@
+             CK(cudaMemcpyAsync(l.snap_conv, l.conv_state, sizeof(float) * kConvCh * (kConvK - 1), cudaMemcpyDeviceToDevice, st));
+             CK(cudaMemcpyAsync(l.snap_ssm, l.ssm_state, sizeof(float) * kVH * kDH * kDH, cudaMemcpyDeviceToDevice, st));
+         }
+-        CK(op_rmsnorm_rows(x, l.attn_norm, xn, kHidden, T, eps, st));
++        norm(l.attn_norm, T);
+         quant_rot({&l.qkv, &l.gate_z}, xn, kHidden, T, 0);
+         gemv(l.qkv, xn, T, bufA);
+         gemv(l.gate_z, xn, T, bufB);
+@@ -562,11 +583,11 @@
+             quant_rot({&l.ssm_out}, attn_o, kInner, T, 1);
+         }
+         gemv(l.ssm_out, attn_o, T, proj);
+-        CK(op_add_inplace(x, proj, static_cast<int64_t>(T) * kHidden, st));
++        add_resid(proj, T);
+     }
+ 
+     void attention(const LayerD & l, int T, int pos0, bool iso3) {
+-        CK(op_rmsnorm_rows(x, l.attn_norm, xn, kHidden, T, eps, st));
++        norm(l.attn_norm, T);
+         quant_rot({&l.wq, &l.wk, &l.wv}, xn, kHidden, T, 0);
+         gemv(l.wq, xn, T, bufA);
+         gemv(l.wk, xn, T, kproj);
+@@ -576,9 +597,10 @@
+         CK(op_kv_store(kout, l.kcache, T, pos0, iso3, st, pd));
+         CK(op_kv_store(vproj, l.vcache, T, pos0, iso3, st, pd));
+         CK(op_attention(qbuf, bufA, l.kcache, l.vcache, attn_o, T, pos0, iso3, cfg.ctx_max, st, pd, attn_part, tmode));
++        if (g_dbg_attn && T == 1) { CK(cudaStreamSynchronize(st)); g_dbg_attn(static_cast<int>(&l - L.data()), qbuf, l.kcache, l.vcache, pos0 + T); }
+         quant_rot({&l.wo}, attn_o, kInner, T, 1);
+         gemv(l.wo, attn_o, T, proj);
+-        CK(op_add_inplace(x, proj, static_cast<int64_t>(T) * kHidden, st));
++        add_resid(proj, T);
+     }
+ };
+ 
+@@ -749,15 +771,18 @@
+         return;
+     }
+     for (int il = 0; il < m.cfg.n_layers; ++il) {
++        if ((g_dbg_skip >> il) & 1u) continue;
+         const LayerD & l = m.L[static_cast<size_t>(il)];
+         if (l.is_attn) m.attention(l, T, pos0, m.cfg.kv_iso3);
+         else m.deltanet(l, T);
+         m.ffn(l, T);
++        if (tap) m.flush_resid(T);
+         if (tap) {
+             CK(cudaMemcpy(m.h_stage, m.x, bytes, cudaMemcpyDeviceToHost));
+             (*tap)(il, m.h_stage, T);
+         }
+     }
++    m.flush_resid(T);
+     CK(cudaMemcpy(x_host, m.x, bytes, cudaMemcpyDeviceToHost));
+ }
+ 
+diff -ru /tmp/pristine45/qwen38-engine/src/cuda/ops.cu qwen38-engine/src/cuda/ops.cu
+--- /tmp/pristine45/qwen38-engine/src/cuda/ops.cu	2026-11-28 15:30:14.000000000 +0000
++++ qwen38-engine/src/cuda/ops.cu	2026-11-28 18:13:28.428508164 +0000
+@@ -987,6 +987,35 @@
+     return rows * NH * (HD + 2);
+ }
+ 
++namespace {
++// E45 Area B: residual add + RMSNorm in one launch and RMSNorm with all 20 loads per thread in flight. Same per-thread element
++// order (t, t+256, ...), the same FP32 add, the same block_sum and the same scale expression as add_kernel + rmsnorm_rows_kernel,
++// so x and y are bit-identical (bench/fuse_bench.cu: 0 of 1500 rows differ).
++template <int PER>
++__global__ void __launch_bounds__(256) add_rmsnorm_v2_kernel(float * __restrict__ x, const float * __restrict__ yadd, const float * __restrict__ w,
++                                                             float * __restrict__ out, int n, float eps) {
++    __shared__ float red[8];
++    float * xr = x + static_cast<int64_t>(blockIdx.x) * n;
++    const float * yr = yadd ? yadd + static_cast<int64_t>(blockIdx.x) * n : nullptr;
++    float * orow = out + static_cast<int64_t>(blockIdx.x) * n;
++    float v[PER];
++#pragma unroll
++    for (int k = 0; k < PER; ++k) v[k] = yr ? xr[threadIdx.x + k * 256] + yr[threadIdx.x + k * 256] : xr[threadIdx.x + k * 256];
++    float ss = 0.0f;
++#pragma unroll
++    for (int k = 0; k < PER; ++k) { if (yr) xr[threadIdx.x + k * 256] = v[k]; ss += v[k] * v[k]; }
++    ss = block_sum(ss, red);
++    const float scale = 1.0f / sqrtf(ss / static_cast<float>(n) + eps);
++#pragma unroll
++    for (int k = 0; k < PER; ++k) orow[threadIdx.x + k * 256] = v[k] * scale * (w ? w[threadIdx.x + k * 256] : 1.0f);
++}
++}  // namespace
++// x += yadd (when not null), y = rmsnorm(x) * w, rows of n = 5120 floats
++cudaError_t op_add_rmsnorm_rows(float * x, const float * yadd, const float * w, float * y, int n, int rows, float eps, cudaStream_t s) {
++    if (n != 5120) return cudaErrorInvalidValue;
++    add_rmsnorm_v2_kernel<20><<<rows, 256, 0, s>>>(x, yadd, w, y, n, eps);
++    return cudaGetLastError();
++}
+ cudaError_t op_rmsnorm_rows(const float * x, const float * w, float * y, int n, int rows, float eps, cudaStream_t s) {
+     rmsnorm_rows_kernel<<<rows, 256, 0, s>>>(x, w, y, n, eps);
+     return cudaGetLastError();
+diff -ru /tmp/pristine45/qwen38-engine/src/cuda/ops.cuh qwen38-engine/src/cuda/ops.cuh
+--- /tmp/pristine45/qwen38-engine/src/cuda/ops.cuh	2026-11-28 15:30:14.000000000 +0000
++++ qwen38-engine/src/cuda/ops.cuh	2026-11-28 18:13:28.428508164 +0000
+@@ -8,7 +8,8 @@
+ 
+ // y[r] = x[r] / sqrt(mean(x[r]^2) + eps) * w   (w may be null). Rows are `n` floats; x may alias y.
+ cudaError_t op_rmsnorm_rows(const float * x, const float * w, float * y, int n, int rows, float eps, cudaStream_t s);
+-cudaError_t op_add_inplace(float * x, const float * y, int64_t n, cudaStream_t s);          // x += y
++cudaError_t op_add_inplace(float * x, const float * y, int64_t n, cudaStream_t s);
++cudaError_t op_add_rmsnorm_rows(float * x, const float * yadd, const float * w, float * y, int n, int rows, float eps, cudaStream_t s);   // E45 (exp45 only)          // x += y
+ cudaError_t op_silu_mul(float * g, const float * u, int64_t n, cudaStream_t s);              // g = silu(g) * u
+ // ssm_out of a Gated DeltaNet layer (gdn_v_grouped=1): permute the value heads of attn_o [T][6144] from tiled
+ // order v into grouped order v' = 3 * (v % 16) + v / 16, in place into dst (src may not alias dst).
+diff -ru /tmp/pristine45/qwen38-engine/scripts/sass_gate.sh qwen38-engine/scripts/sass_gate.sh
+--- /tmp/pristine45/qwen38-engine/scripts/sass_gate.sh	2026-11-28 15:30:14.000000000 +0000
++++ qwen38-engine/scripts/sass_gate.sh	2026-11-28 18:19:16.294839974 +0000
+@@ -56,7 +56,7 @@
+ done
+ 
+ # 4. linked executable
+-EXE="build/qwen38-engine"
++EXE="${EXE:-build/qwen38-engine}"
+ if [ -x "$EXE" ]; then
+   cuobjdump -sass "$EXE" > "$OUT/engine.sass" 2>/dev/null
+   ed=$(grep -c 'IDP\.4A' "$OUT/engine.sass"); eh=$(grep -cE "$HALF_RE" "$OUT/engine.sass")

@@ -773,6 +773,65 @@ cudaError_t launch_ptq1_tile2(const uint8_t * W, int64_t in, int64_t out, const 
 // rotated values while they are still in shared memory (one launch and one global round trip less per GEMV input).
 // Warp w of the block handles positions 256 i + 32 w + lane, i.e. Q8_1 block 8 i + w of the 1024-value block, with the
 // same shuffles and the same rounding as actq8_kernel, so qx / dx / sx are bit-identical to rotate -> quantize.
+// Same rotation + Q8_1 as rotate_q8_kernel below, bit-identical (E46, bench/e46/rot_bench.cu: y, qx, dx, sx equal in 720 of 720
+// cases): thread t holds elements 4t .. 4t+3; FWHT stages h = 1, 2 in registers, h = 4 .. 64 with __shfl_xor between lanes t and
+// t ^ (h / 4), h = 128 .. 512 through double-buffered shared memory (3 barriers instead of 10); every stage computes the same a + b /
+// a - b of the same pair; amax (fmaxf) and the integer qsum of a 32-block do not depend on the order. 0.83 -> 0.45 ms per decode token.
+__global__ void __launch_bounds__(256) rotate_q8_v2(const float * __restrict__ x, const float * __restrict__ signs, float * __restrict__ y, int width,
+                                                    int8_t * __restrict__ qx, float * __restrict__ dx, float * __restrict__ sx) {
+    __shared__ float4 sb[2][256];
+    const int t = blockIdx.y, blk = blockIdx.x, tid = threadIdx.x;
+    const int64_t base = static_cast<int64_t>(t) * width + static_cast<int64_t>(blk) * 1024;
+    const float4 xa = reinterpret_cast<const float4 *>(x + base)[tid];
+    const float4 sa = reinterpret_cast<const float4 *>(signs + static_cast<int64_t>(blk) * 1024)[tid];
+    float v0 = xa.x * sa.x, v1 = xa.y * sa.y, v2 = xa.z * sa.z, v3 = xa.w * sa.w;
+    {   // h = 1: pairs (0,1), (2,3)
+        const float a0 = v0, b0 = v1, a1 = v2, b1 = v3;
+        v0 = a0 + b0; v1 = a0 - b0; v2 = a1 + b1; v3 = a1 - b1;
+    }
+    {   // h = 2: pairs (0,2), (1,3)
+        const float a0 = v0, b0 = v2, a1 = v1, b1 = v3;
+        v0 = a0 + b0; v2 = a0 - b0; v1 = a1 + b1; v3 = a1 - b1;
+    }
+#pragma unroll
+    for (int m = 1; m < 32; m <<= 1) {   // h = 4 m: partner thread tid ^ m, same slot
+        const bool lo = (tid & m) == 0;
+        const float p0 = __shfl_xor_sync(0xffffffffu, v0, m), p1 = __shfl_xor_sync(0xffffffffu, v1, m);
+        const float p2 = __shfl_xor_sync(0xffffffffu, v2, m), p3 = __shfl_xor_sync(0xffffffffu, v3, m);
+        v0 = lo ? v0 + p0 : p0 - v0; v1 = lo ? v1 + p1 : p1 - v1;
+        v2 = lo ? v2 + p2 : p2 - v2; v3 = lo ? v3 + p3 : p3 - v3;
+    }
+#pragma unroll
+    for (int st = 0; st < 3; ++st) {   // h = 128, 256, 512: partner thread tid ^ (32 << st), through shared memory
+        const int m = 32 << st;
+        float4 * buf = sb[st & 1];
+        buf[tid] = make_float4(v0, v1, v2, v3);
+        __syncthreads();
+        const float4 p = buf[tid ^ m];
+        const bool lo = (tid & m) == 0;
+        v0 = lo ? v0 + p.x : p.x - v0; v1 = lo ? v1 + p.y : p.y - v1;
+        v2 = lo ? v2 + p.z : p.z - v2; v3 = lo ? v3 + p.w : p.w - v3;
+    }
+    const float r0 = v0 * 0.03125f, r1 = v1 * 0.03125f, r2 = v2 * 0.03125f, r3 = v3 * 0.03125f;
+    reinterpret_cast<float4 *>(y + base)[tid] = make_float4(r0, r1, r2, r3);
+    float amax = fmaxf(fmaxf(fabsf(r0), fabsf(r1)), fmaxf(fabsf(r2), fabsf(r3)));
+#pragma unroll
+    for (int off = 1; off < 8; off <<= 1) amax = fmaxf(amax, __shfl_xor_sync(0xffffffffu, amax, off));
+    const float dq = amax / 127.0f;
+    const float inv = dq > 0.0f ? 1.0f / dq : 0.0f;
+    const int q0 = max(-127, min(127, __float2int_rn(r0 * inv))), q1 = max(-127, min(127, __float2int_rn(r1 * inv)));
+    const int q2 = max(-127, min(127, __float2int_rn(r2 * inv))), q3 = max(-127, min(127, __float2int_rn(r3 * inv)));
+    reinterpret_cast<char4 *>(qx + base)[tid] = make_char4(static_cast<signed char>(q0), static_cast<signed char>(q1), static_cast<signed char>(q2), static_cast<signed char>(q3));
+    int qsum = q0 + q1 + q2 + q3;
+#pragma unroll
+    for (int off = 1; off < 8; off <<= 1) qsum += __shfl_xor_sync(0xffffffffu, qsum, off);
+    if ((tid & 7) == 0) {
+        const int64_t b = static_cast<int64_t>(t) * (width / 32) + static_cast<int64_t>(blk) * 32 + (tid >> 3);
+        dx[b] = dq;
+        sx[b] = dq * static_cast<float>(qsum);
+    }
+}
+
 __global__ void rotate_q8_kernel(const float * __restrict__ x, const float * __restrict__ signs, float * __restrict__ y, int width,
                                  int8_t * __restrict__ qx, float * __restrict__ dx, float * __restrict__ sx) {
     __shared__ float v[1024];
@@ -1199,6 +1258,9 @@ cudaError_t gemv_ptq1_0_dp4a_ref(const uint8_t * W, int64_t in, int64_t out, con
 
 cudaError_t ternary_rotate_q8(const float * x, const float * signs, float * y, int width, int T, const ActQ8 & a, cudaStream_t s) {
     if (width % 1024 != 0 || T < 1 || T > a.T_max || width > a.in_max) return cudaErrorInvalidValue;
+    static const bool v2 = [] { const char * e = std::getenv("QWEN_ROT_V2"); return !e || std::atoi(e) != 0; }();   // default on
+    if (v2) rotate_q8_v2<<<dim3(static_cast<unsigned>(width / 1024), static_cast<unsigned>(T)), 256, 0, s>>>(x, signs, y, width, a.qx, a.dx, a.sx);
+    else
     rotate_q8_kernel<<<dim3(static_cast<unsigned>(width / 1024), static_cast<unsigned>(T)), 256, 0, s>>>(x, signs, y, width, a.qx, a.dx, a.sx);
     return cudaGetLastError();
 }

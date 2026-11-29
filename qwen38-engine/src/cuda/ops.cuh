@@ -6,9 +6,16 @@
 
 #include <cstdint>
 
+#include "dfly2_select.cuh"
+
 // y[r] = x[r] / sqrt(mean(x[r]^2) + eps) * w   (w may be null). Rows are `n` floats; x may alias y.
 cudaError_t op_rmsnorm_rows(const float * x, const float * w, float * y, int n, int rows, float eps, cudaStream_t s);
-cudaError_t op_add_inplace(float * x, const float * y, int64_t n, cudaStream_t s);          // x += y
+cudaError_t op_add_inplace(float * x, const float * y, int64_t n, cudaStream_t s);
+// x += yadd (when not null), y = rmsnorm(x) * w for rows of 5120 floats; bit-identical to op_add_inplace + op_rmsnorm_rows
+cudaError_t op_add_rmsnorm_rows(float * x, const float * yadd, const float * w, float * y, int n, int rows, float eps, cudaStream_t s);
+// int8 K decode attention (QWEN_ATTN_I8=1, off by default) and the decode slice count (tests only, 0 = default)
+void op_attention_set_i8(int mode);
+void op_attention_set_nsl(int nsl);          // x += y
 cudaError_t op_silu_mul(float * g, const float * u, int64_t n, cudaStream_t s);              // g = silu(g) * u
 // ssm_out of a Gated DeltaNet layer (gdn_v_grouped=1): permute the value heads of attn_o [T][6144] from tiled
 // order v into grouped order v' = 3 * (v % 16) + v / 16, in place into dst (src may not alias dst).
@@ -54,3 +61,20 @@ int op_attention_verify_t();
 void op_attention_set_tiled_ref(bool on);
 // Decode attention (T <= 8, long-context path, iso3): true = the v2 slice kernel (default), false = the split-K kernel.
 void op_attention_set_dec2(bool on);
+// Sideband block-max scores of the decode v2 kernel (issue #70 P0.a, default off): one float per 64-position block per KV
+// group, laid out as (block * 4 + kv_group); size = ceil(positions/64) * 4 floats. Initialize every element to -infinity
+// before each decoded position (the kernel only ever raises values with atomicMax). Null = the kernel runs unchanged.
+void op_attention_set_blockmax(float * buf);
+// Sparse decode attention (issue #70 E-D2b): each KV group reads only the positions of its list — dfly2::kStride ints at
+// lists[group * pl_stride], length counts[group] (op_blockmax_select output). Rows keep dense causality: entries above
+// pos0 + t + 1 are skipped. Falls back to the dense op_attention when the decode-v2 path is not what would run.
+cudaError_t op_attention_sparse(const float * qbuf, const float * qfull, const void * kcache, const void * vcache, float * attn_o,
+                                int T, int pos0, bool iso3, int ctx_max, cudaStream_t s, const int * pos_dev = nullptr,
+                                float * part = nullptr, bool long_kernels = false, const int * plist = nullptr,
+                                const int * plcount = nullptr, int pl_stride = dfly2::kStride);
+// Selector over the sideband block-max scores: top-32 blocks + window 128 + sink block 0 per KV group, expanded to an
+// ascending causal-clamped position list (lists) and its length (counts). nblocks = ceil((pos_max + 1) / 64); flags is
+// scratch of nblocks * 4 ints (the rank phase's per-candidate verdicts). Two tiny kernels, both graph-capturable.
+cudaError_t op_blockmax_select(const float * bmax, int nblocks, int pos_max, int * lists, int * counts, int * flags, cudaStream_t s);
+// Stream-ordered arm/disarm of the sideband pointer slot (CUDA-graph capturable; buf = null disarms).
+void op_attention_arm_blockmax(const float * buf, cudaStream_t s);
