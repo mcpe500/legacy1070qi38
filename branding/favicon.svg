@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="legacy1070qi38">
+  <!-- simplified mark for 16-64 px: tombstone, chip eyes, one rising node -->
+  <path d="M12 60 V28 A20 20 0 0 1 52 28 V60 Z" fill="#2A2540" stroke="#8B5CF6" stroke-width="3" stroke-linejoin="round"/>
+  <rect x="20" y="30" width="24" height="20" rx="4" fill="#1B1730" stroke="#8B5CF6" stroke-width="2.5"/>
+  <ellipse cx="27" cy="40" rx="3" ry="4.2" fill="#7CFF6B"/>
+  <ellipse cx="37" cy="40" rx="3" ry="4.2" fill="#7CFF6B"/>
+  <path d="M32 8 V2" stroke="#7CFF6B" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="32" cy="4" r="3.2" fill="#7CFF6B"/>
+  <path d="M10 61 H54" stroke="#FF7A1A" stroke-width="3" stroke-linecap="round"/>
+</svg>
