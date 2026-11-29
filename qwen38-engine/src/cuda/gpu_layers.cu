@@ -525,24 +525,44 @@ struct GpuLayers::Impl {
         }
     }
 
+    // Residual add fused into the next RMSNorm (E45/E46, default on; QWEN_FUSE_NORM=0 restores the separate kernels). Only the two
+    // layer loops (run_layers, the uncaptured loop of forward) defer the add and flush it before x is read; every other caller of
+    // attention() / deltanet() / ffn() (MTP head, prefill streaming) runs the plain add as before.
+    bool defer_ = false;
+    const float * pend_ = nullptr;
+    static bool fuse_norm_on() { static const bool on = [] { const char * e = std::getenv("QWEN_FUSE_NORM"); return !e || std::atoi(e) != 0; }(); return on; }
+    void add_resid(const float * pr, int T) {
+        if (defer_) { flush_resid(T); pend_ = pr; return; }
+        CK(op_add_inplace(x, pr, static_cast<int64_t>(T) * kHidden, st));
+    }
+    void norm(const float * w, int T) {
+        if (pend_) { CK(op_add_rmsnorm_rows(x, pend_, w, xn, kHidden, T, eps, st)); pend_ = nullptr; return; }
+        CK(op_rmsnorm_rows(x, w, xn, kHidden, T, eps, st));
+    }
+    void flush_resid(int T) {
+        if (pend_) { CK(op_add_inplace(x, pend_, static_cast<int64_t>(T) * kHidden, st)); pend_ = nullptr; }
+    }
     void run_layers(int T, int pos0) {
+        defer_ = fuse_norm_on();
         for (int il = 0; il < cfg.n_layers; ++il) {
             const LayerD & l = L[static_cast<size_t>(il)];
             if (l.is_attn) attention(l, T, pos0, cfg.kv_iso3);
             else deltanet(l, T);
             ffn(l, T);
         }
+        flush_resid(T);
+        defer_ = false;
     }
 
     void ffn(const LayerD & l, int T) {
-        CK(op_rmsnorm_rows(x, l.post_norm, xn, kHidden, T, eps, st));
+        norm(l.post_norm, T);
         quant_rot({&l.ffn_gate, &l.ffn_up}, xn, kHidden, T, 0);
         gemv(l.ffn_gate, xn, T, fg);
         gemv(l.ffn_up, xn, T, fu);
         CK(op_silu_mul(fg, fu, static_cast<int64_t>(T) * kFFN, st));
         quant_rot({&l.ffn_down}, fg, kFFN, T, 2);
         gemv(l.ffn_down, fg, T, proj);
-        CK(op_add_inplace(x, proj, static_cast<int64_t>(T) * kHidden, st));
+        add_resid(proj, T);
     }
 
     void deltanet(const LayerD & l, int T) {
@@ -550,7 +570,7 @@ struct GpuLayers::Impl {
             CK(cudaMemcpyAsync(l.snap_conv, l.conv_state, sizeof(float) * kConvCh * (kConvK - 1), cudaMemcpyDeviceToDevice, st));
             CK(cudaMemcpyAsync(l.snap_ssm, l.ssm_state, sizeof(float) * kVH * kDH * kDH, cudaMemcpyDeviceToDevice, st));
         }
-        CK(op_rmsnorm_rows(x, l.attn_norm, xn, kHidden, T, eps, st));
+        norm(l.attn_norm, T);
         quant_rot({&l.qkv, &l.gate_z}, xn, kHidden, T, 0);
         gemv(l.qkv, xn, T, bufA);
         gemv(l.gate_z, xn, T, bufB);
@@ -584,12 +604,12 @@ struct GpuLayers::Impl {
             quant_rot({&l.ssm_out}, attn_o, kInner, T, 1);
         }
         gemv(l.ssm_out, attn_o, T, proj);
-        CK(op_add_inplace(x, proj, static_cast<int64_t>(T) * kHidden, st));
+        add_resid(proj, T);
     }
 
     void attention(const LayerD & l, int T, int pos0, bool iso3, const uint8_t * rk = nullptr, const uint8_t * rv = nullptr,
                    int pos_att = -1) {
-        CK(op_rmsnorm_rows(x, l.attn_norm, xn, kHidden, T, eps, st));
+        norm(l.attn_norm, T);
         if (rk) {   // shared-KV (issue #70 P0.d zero-shot): the head reads another layer's cache, so only q is projected
             quant_rot({&l.wq}, xn, kHidden, T, 0);
             gemv(l.wq, xn, T, bufA);
@@ -620,7 +640,7 @@ struct GpuLayers::Impl {
         if (sb) op_attention_arm_blockmax(nullptr, st);
         quant_rot({&l.wo}, attn_o, kInner, T, 1);
         gemv(l.wo, attn_o, T, proj);
-        CK(op_add_inplace(x, proj, static_cast<int64_t>(T) * kHidden, st));
+        add_resid(proj, T);
     }
 };
 
@@ -802,16 +822,20 @@ void GpuLayers::forward(float * x_host, int T, int pos0, const std::function<voi
         CK(cudaMemcpy(x_host, m.x, bytes, cudaMemcpyDeviceToHost));
         return;
     }
+    m.defer_ = Impl::fuse_norm_on();
     for (int il = 0; il < m.cfg.n_layers; ++il) {
         const LayerD & l = m.L[static_cast<size_t>(il)];
         if (l.is_attn) m.attention(l, T, pos0, m.cfg.kv_iso3);
         else m.deltanet(l, T);
         m.ffn(l, T);
         if (tap) {
+            m.flush_resid(T);
             CK(cudaMemcpy(m.h_stage, m.x, bytes, cudaMemcpyDeviceToHost));
             (*tap)(il, m.h_stage, T);
         }
     }
+    m.flush_resid(T);
+    m.defer_ = false;
     CK(cudaMemcpy(x_host, m.x, bytes, cudaMemcpyDeviceToHost));
 }
 

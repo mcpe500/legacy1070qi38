@@ -107,7 +107,7 @@ set_target_properties(foundation_test PROPERTIES BUILD_RPATH "${LLAMA_BUILD}/bin
 # Stage 3 CUDA kernels (sm_61): quantized GEMV, FP32 operators, iso3 KV store, and the GPU layer runner.
 add_library(gpu_cuda STATIC
   src/cuda/gemv.cu src/cuda/dp4a_gemv.cu src/cuda/ops.cu src/cuda/iso3_quant.cu src/cuda/q8_gemv.cu src/cuda/gpu_layers.cu src/cuda/ternary_gemv.cu src/cuda/head_topk.cu
-  src/cuda/ternary_f16.cu)
+  src/cuda/ternary_f16.cu src/cuda/attn_i8_qres.cu)
 target_include_directories(gpu_cuda PUBLIC src/cuda src/common src/packer)
 target_link_libraries(gpu_cuda PUBLIC CUDA::cudart CUDA::cublas)
 # The iso3 quantizer must reproduce the CPU bytes exactly, so fused multiply-add contraction is off in that file only.

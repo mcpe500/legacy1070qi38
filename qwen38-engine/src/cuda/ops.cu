@@ -1010,6 +1010,15 @@ __global__ void __launch_bounds__(kDecWarps * 32, 3) attention_kernel_decode_iso
 
 bool g_attn_tiled_ref = false;
 // iso3 decode v2 (QWEN_ATTN_DEC=1, default) or the split-K kernel (0); op_attention_set_dec2 for tests
+// int8 K decode attention (E32-E46, "QRES": q quantized to int8 with a residual term, iso3 codes as int8, dp4a dots in attn_i8_qres.cu), opt-in with
+// QWEN_ATTN_I8=1: 102K decode 16.2 -> 18.2 tok/s, teacher-forced KLD at the FP32 summation-order noise floor (E46). Not bit-identical
+// to the FP32 kernel, so it stays off by default; verify rows use the same kernel per row, so MTP stays lossless within the mode.
+int g_attn_i8 = [] { const char * e = std::getenv("QWEN_ATTN_I8"); return e ? std::atoi(e) : 0; }();
+void op_attention_set_i8(int m) { g_attn_i8 = m; }
+int g_dec_nsl_override = 0;   // tests only (bench/kld_decode.cpp, bench/e46/kld102k.cpp): decode slice count, 0 = kDecSlices
+void op_attention_set_nsl(int n) { g_dec_nsl_override = n; }
+bool g_blockmax_armed = false;   // host mirror of the sideband slot at enqueue time: the int8 kernel has no sideband write
+cudaError_t launch_attn_i8_qres(const float *, const uint8_t *, const uint8_t *, float *, int, int, const int *, int, cudaStream_t);
 bool g_attn_dec2 = [] { const char * e = std::getenv("QWEN_ATTN_DEC"); return e ? std::atoi(e) != 0 : true; }();
 void op_attention_set_dec2(bool on) { g_attn_dec2 = on; }
 void op_attention_set_tiled_ref(bool on) { g_attn_tiled_ref = on; }
@@ -1018,6 +1027,7 @@ void op_attention_set_tiled_ref(bool on) { g_attn_tiled_ref = on; }
 // defined above the kernels: the engine arms it with cudaMemcpyToSymbolAsync (a stream op, so a captured graph replays
 // the arm/disarm correctly), while host tests and benches use this setter. Null = off (default), unchanged kernel.
 void op_attention_set_blockmax(float * buf) {
+    g_blockmax_armed = buf != nullptr;
     cudaError_t e = cudaMemcpyToSymbol(g_attn_blockmax_dev, &buf, sizeof(float *));
     if (e != cudaSuccess) { std::fprintf(stderr, "op_attention_set_blockmax: %s\n", cudaGetErrorString(e)); std::abort(); }
 }
@@ -1026,6 +1036,7 @@ void op_attention_set_blockmax(float * buf) {
 void op_attention_arm_blockmax(const float * buf, cudaStream_t s) {
     static float * slot_val = nullptr;
     slot_val = const_cast<float *>(buf);
+    g_blockmax_armed = buf != nullptr;
     cudaMemcpyToSymbolAsync(g_attn_blockmax_dev, &slot_val, sizeof(float *), 0, cudaMemcpyHostToDevice, s);
 }
 // Largest batch the partial-attention buffer is sized for. It is the MTP verification batch (1 target row plus the
@@ -1044,6 +1055,35 @@ size_t op_attention_part_floats() {
     return rows * NH * (HD + 2);
 }
 
+namespace {
+// Residual add + RMSNorm in one launch (E45/E46): x += yadd (when not null), y = rmsnorm(x) * w, with all 20 elements of a thread
+// loaded before any is used. Same per-thread element order (t, t + 256, ...), the same FP32 add, the same block_sum and the same
+// scale expression as add_kernel followed by rmsnorm_rows_kernel, so x and y are bit-identical (bench/e45/fuse_bench.cu: 0 of 1500
+// rows differ; 102K decode: 256/256 identical tokens). About 11 us -> 2.5 us per layer boundary at T = 1.
+template <int PER>
+__global__ void __launch_bounds__(256) add_rmsnorm_v2_kernel(float * __restrict__ x, const float * __restrict__ yadd, const float * __restrict__ w,
+                                                             float * __restrict__ out, int n, float eps) {
+    __shared__ float red[8];
+    float * xr = x + static_cast<int64_t>(blockIdx.x) * n;
+    const float * yr = yadd ? yadd + static_cast<int64_t>(blockIdx.x) * n : nullptr;
+    float * orow = out + static_cast<int64_t>(blockIdx.x) * n;
+    float v[PER];
+#pragma unroll
+    for (int k = 0; k < PER; ++k) v[k] = yr ? xr[threadIdx.x + k * 256] + yr[threadIdx.x + k * 256] : xr[threadIdx.x + k * 256];
+    float ss = 0.0f;
+#pragma unroll
+    for (int k = 0; k < PER; ++k) { if (yr) xr[threadIdx.x + k * 256] = v[k]; ss += v[k] * v[k]; }
+    ss = block_sum(ss, red);
+    const float scale = 1.0f / sqrtf(ss / static_cast<float>(n) + eps);
+#pragma unroll
+    for (int k = 0; k < PER; ++k) orow[threadIdx.x + k * 256] = v[k] * scale * (w ? w[threadIdx.x + k * 256] : 1.0f);
+}
+}  // namespace
+cudaError_t op_add_rmsnorm_rows(float * x, const float * yadd, const float * w, float * y, int n, int rows, float eps, cudaStream_t s) {
+    if (n != 5120) return cudaErrorInvalidValue;
+    add_rmsnorm_v2_kernel<20><<<rows, 256, 0, s>>>(x, yadd, w, y, n, eps);
+    return cudaGetLastError();
+}
 cudaError_t op_rmsnorm_rows(const float * x, const float * w, float * y, int n, int rows, float eps, cudaStream_t s) {
     rmsnorm_rows_kernel<<<rows, 256, 0, s>>>(x, w, y, n, eps);
     return cudaGetLastError();
@@ -1117,11 +1157,16 @@ cudaError_t op_attention(const float * qbuf, const float * qfull, const void * k
         // device), at least 256 positions per warp, at most kVerifySlices slices (the part buffer holds vt x kVerifySlices rows per head)
         // The slice count must not depend on T for T <= vt: an MTP verify row then sums exactly like the single-token
         // decode row of the same position, so speculative decoding stays lossless.
-        int nsl = std::min(ctx_max / 256, kDecSlices);
+        int nsl = std::min(ctx_max / 256, g_dec_nsl_override > 0 ? g_dec_nsl_override : kDecSlices);
         nsl = std::max(kDecWarps, nsl / kDecWarps * kDecWarps);
         const dim3 g2(T * NKV, nsl / kDecWarps);
-        attention_kernel_decode_iso3<false><<<g2, kDecWarps * 32, 0, s>>>(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache),
-                                                                        part, pos0, pos_dev, nsl, nullptr, nullptr, 0);
+        if (g_attn_i8 == 1 && !g_blockmax_armed) {
+            const cudaError_t e = launch_attn_i8_qres(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache), part, T, pos0, pos_dev, nsl, s);
+            if (e != cudaSuccess) return e;
+        } else {
+            attention_kernel_decode_iso3<false><<<g2, kDecWarps * 32, 0, s>>>(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache),
+                                                                            part, pos0, pos_dev, nsl, nullptr, nullptr, 0);
+        }
         attention_combine_n<<<grid, 256, 0, s>>>(part, qfull, attn_o, nsl);
         return cudaGetLastError();
     }
