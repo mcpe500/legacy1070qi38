@@ -11,7 +11,7 @@ format the kernels consume (iso3, 400 B/position/tensor).
 |---|---|---|
 | sideband block-max + off/on bench | `src/cuda/ops.cu`, `bench/attn_dec_bench.cu` | E-D1: bit-identical, +0.033 ms/layer @ 102K |
 | zero-shot shared-KV flag | `QWEN_MTP_SHARED_KV=1` | E-D2a: lossless, acceptance 2.6 % (expected pre-training) |
-| selector + sparse decode | `src/cuda/dfly2_select.cuh`, `op_attention_sparse`, `QWEN_MTP_SPARSE=1` | `dfly2_select_test` PASS (CPU); GPU test pending |
+| selector + sparse decode | `src/cuda/dfly2_select.cuh`, `op_attention_sparse`, `QWEN_MTP_SPARSE=1` | `dfly2_select_test` PASS (CPU); E-D2c GPU: parity lossless (bits IDENTICAL full-list), 0,392 ms vs 1,755 ms dense @ 102K (4,5×, list 2,17 %) |
 | teacher K/V dump | engine `--dump-kv63` (kv63_k/v.npy per shard) | compiles; run on the T4 (below) |
 | dequant + selection (python) | `tools/bonsai_mtp_train/iso3_kv.py` | selftest PASS (round-trip exact, quaternions orthogonal) |
 | shared-KV training path | `train_bonsai_mtp.py --kv63` | `kv63_smoke.py` PASS (finite, causal, grads reach q/o) |
@@ -35,6 +35,12 @@ scripts/gpu_isolate.sh taskset -c 0-3 ./build/qwen38-engine \
 
 Size: hidden int4g64 ≈ 22.3 GB + top-64 ≈ 3.1 GB + **kv63 = 2000 × 1024 × 800 B ≈ 1.6 GB**.
 On Colab mount the same Drive paths; the dump is resumable (complete shard dirs are skipped).
+
+Corpus note (28 Nov): the full mix in `prepare_corpus.py` needs gated HF repos (starcoderdata,
+CulturaX, aya_collection) and no HF login exists on this machine. The dump was prepared from a
+non-gated mix (`mix_nongated.json`: OpenCodeInstruct 40 %, ultrachat 28 %, OpenThoughts 22 %,
+wikipedia-id 10 %) — same ChatML formatters, smaller code share. If the gated mix is wanted,
+re-run prepare_corpus with a login and re-tokenize; the dump itself is unchanged.
 
 ## 2. Train on a T4 (Colab)
 

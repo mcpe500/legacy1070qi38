@@ -827,7 +827,10 @@ __device__ __forceinline__ void iso3_codes8(const uint8_t * blk, int gi0, const 
     }
 }
 
-template <int NSL_MAX>
+// SPARSE (compile time, issue #70 E-D2b): the per-warp ranges tile the group's position LIST (plist) instead of
+// 0..n-1. Compile-time on purpose: a runtime plist branch would put a dependent load on the kb/vb address chain of
+// every tile, and that is the critical path of this latency-bound kernel (measured +85 % on the dense path).
+template <bool SPARSE>
 __global__ void __launch_bounds__(kDecWarps * 32, 3) attention_kernel_decode_iso3(const float * __restrict__ qbuf, const uint8_t * __restrict__ kc,
                                                                                   const uint8_t * __restrict__ vc, float * __restrict__ part,
                                                                                   int pos0, const int * pos_dev, int nsl,
@@ -845,12 +848,13 @@ __global__ void __launch_bounds__(kDecWarps * 32, 3) attention_kernel_decode_iso
     const int t = blockIdx.x / NKV, g = blockIdx.x % NKV;
     const int sl = blockIdx.y * kDecWarps + warp;           // slice of this warp
     const int n = pos0 + t + 1;
-    // Sparse mode (issue #70 E-D2b): the slice ranges cover the position LIST of this KV group, the per-row causal
-    // limit stays n = pos0 + t + 1 (list entries above it are skipped), so a sparse row sums exactly the positions
-    // a dense row of the same (pos0, t) would. Dense mode: total == n, unchanged.
-    const int total = plist ? plcount[g] : n;
+    // Sparse mode (issue #70 E-D2b): the slice ranges cover the position LIST of this KV group (clamped to its
+    // length, entries beyond it are never written), the per-row causal limit stays n = pos0 + t + 1 (list entries
+    // above it are skipped), so a sparse row sums exactly the positions a dense row of the same (pos0, t) would.
+    const int total = SPARSE ? plcount[g] : n;
     const int chunk = ((total + nsl - 1) / nsl + 15) / 16 * 16;
-    const int js = min(n, sl * chunk), je = min(n, js + chunk);
+    const int top = SPARSE ? total : n;
+    const int js = min(top, sl * chunk), je = min(top, js + chunk);
     const int hf = lane >> 4, gi0 = (2 * lane) & 31;
     const float kq_scale = 1.0f / sqrtf(static_cast<float>(HD));
     // rotation of the lane's two groups: M = L(p), p = (w, -x, -y, -z) as in iso3_group
@@ -887,10 +891,15 @@ __global__ void __launch_bounds__(kDecWarps * 32, 3) attention_kernel_decode_iso
 #pragma unroll
             for (int pp = 0; pp < 8; ++pp) {
                 const int j = j0 + c * 8 + pp;
-                const int ja = plist ? plist[g * pl_stride + j] : j;   // absolute position (list mode: entry j)
+                int ja = j;   // dense: the loop index is the position; sparse overwrites it below
                 float cv[8];
                 float nm = 0.0f;
-                if ((FULL || j < je) && ja < n) {
+                bool live = FULL || j < je;
+                if constexpr (SPARSE) {
+                    ja = plist[g * pl_stride + j];
+                    live = live && ja < n;
+                }
+                if (live) {
                     const uint8_t * kb = kc + (static_cast<int64_t>(ja) * 8 + g * 2 + hf) * 50;
                     iso3_codes8(kb, gi0, s_cb, cv);
                     nm = f16_to_f32(__ldg(reinterpret_cast<const unsigned short *>(kb)));
@@ -907,7 +916,7 @@ __global__ void __launch_bounds__(kDecWarps * 32, 3) attention_kernel_decode_iso
                 }
             }
             const int jo = j0 + c * 8 + ((lane >> 2) & 7);
-            const bool ok = (FULL || jo < je) && (!plist || plist[g * pl_stride + jo] < n);
+            const bool ok = (FULL || jo < je) && (!SPARSE || plist[g * pl_stride + jo] < n);
 #pragma unroll
             for (int r = 0; r < QG; ++r) {
                 const float v = reduce_scatter8(pv[r], lane);
@@ -935,7 +944,7 @@ __global__ void __launch_bounds__(kDecWarps * 32, 3) attention_kernel_decode_iso
 #pragma unroll
             for (int k = 0; k < 8; ++k) o[r][k] *= corr;
         }
-        if (!plist) {   // sideband write (issue #70 P0.a, default off): max score per 64-position block per KV group,
+        if constexpr (!SPARSE) {   // sideband write (issue #70 P0.a, default off): max score per 64-position block per KV group,
             float * sbw = g_attn_blockmax_dev;   // device-side slot so CUDA graphs capture a pointer copy, not the host value;
             if (sbw && gridDim.x == NKV && lane == 0) {   // gridDim.x == NKV means T = 1 (verify rows must not touch it)
                 float * a = sbw + (static_cast<int64_t>(j0) >> 6) * NKV + g;   // one float CAS per 16-position tile; a block may
@@ -948,8 +957,12 @@ __global__ void __launch_bounds__(kDecWarps * 32, 3) attention_kernel_decode_iso
             }
         }
         auto vstep = [&](const int p) {
-            const int ja = plist ? plist[g * pl_stride + j0 + p] : j0 + p;
-            const float von = ja < n ? 1.0f : 0.0f;   // per-row causal trim: the list is shared by all T rows of the call
+            int ja = j0 + p;                       // dense: the loop index is the position
+            float von = 1.0f;                      // dense rows never see an out-of-range position
+            if constexpr (SPARSE) {
+                ja = plist[g * pl_stride + j0 + p];
+                von = ja < n ? 1.0f : 0.0f;   // per-row causal trim: the list is shared by all T rows of the call
+            }
             const uint8_t * vb = vc + (static_cast<int64_t>(ja) * 8 + g * 2 + hf) * 50;
             float cv[8];
             iso3_codes8(vb, gi0, s_cb, cv);
@@ -957,7 +970,8 @@ __global__ void __launch_bounds__(kDecWarps * 32, 3) attention_kernel_decode_iso
             const int src = (p & 7) * 4;
 #pragma unroll
             for (int r = 0; r < QG; ++r) {
-                const float w = __shfl_sync(0xffffffffu, p < 8 ? pr[0][r] : pr[1][r], src) * nm * von;
+                const float w0 = __shfl_sync(0xffffffffu, p < 8 ? pr[0][r] : pr[1][r], src) * nm;
+                const float w = SPARSE ? w0 * von : w0;
 #pragma unroll
                 for (int k = 0; k < 8; ++k) o[r][k] += w * cv[k];
             }
@@ -1106,7 +1120,7 @@ cudaError_t op_attention(const float * qbuf, const float * qfull, const void * k
         int nsl = std::min(ctx_max / 256, kDecSlices);
         nsl = std::max(kDecWarps, nsl / kDecWarps * kDecWarps);
         const dim3 g2(T * NKV, nsl / kDecWarps);
-        attention_kernel_decode_iso3<0><<<g2, kDecWarps * 32, 0, s>>>(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache),
+        attention_kernel_decode_iso3<false><<<g2, kDecWarps * 32, 0, s>>>(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache),
                                                                         part, pos0, pos_dev, nsl, nullptr, nullptr, 0);
         attention_combine_n<<<grid, 256, 0, s>>>(part, qfull, attn_o, nsl);
         return cudaGetLastError();
@@ -1168,24 +1182,43 @@ cudaError_t op_attention(const float * qbuf, const float * qfull, const void * k
     return cudaGetLastError();
 }
 
-// ---- DFly2 shared-KV selection (issue #70 E-D2b) ----
+// ---- DFly2 shared-KV selection (issue #70 E-D2b / E-D2c) ----
 
-// Selector: grid.x = KV groups, 256 threads. Threads precompute the top-k flags in shared memory (the rank rule is
-// O(nblocks) per block), then thread 0 expands sink + window + flags into the ascending position list of the group
-// (dfly2_select.cuh). nblocks is derived from pos_max by the caller, so unwritten blocks never enter the ranking.
-__global__ void dfly2_select_kernel(const float * __restrict__ bmax, int nblocks, int pos_max, int * __restrict__ lists,
+// Rank phase: one WARP per candidate block (grid (ceil(nblocks/32), NKV), 256 threads = 8 warps). The serial
+// version (one thread per candidate scanning all nblocks, 256 threads total) measured 1.5 ms at ctx 102400 —
+// it ate the whole sparse-attention win. Warp-parallel: 50 strided loads + one reduce per candidate, ~us.
+__global__ void dfly2_rank_kernel(const float * __restrict__ bmax, int nblocks, int * __restrict__ flags) {
+    const int g = blockIdx.y, warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+    const int b = blockIdx.x * (blockDim.x >> 5) + warp;
+    if (b >= nblocks) return;
+    const float s = bmax[static_cast<int64_t>(b) * NKV + g];
+    int cnt = 0;
+    for (int c = lane; c < nblocks; c += 32) {
+        const float t = bmax[static_cast<int64_t>(c) * NKV + g];
+        cnt += (t > s) + (t == s && c < b);   // the deterministic rank rule of dfly2::topk_selected
+    }
+#pragma unroll
+    for (int o = 16; o; o >>= 1) cnt += __shfl_down_sync(0xffffffffu, cnt, o);
+    if (lane == 0) flags[static_cast<int64_t>(b) * NKV + g] = cnt < dfly2::kBlocks ? 1 : 0;
+}
+
+// Expand phase: one thread block per KV group; the flags land in shared memory and thread 0 expands
+// sink + window + top-k into the ascending position list (dfly2_select.cuh).
+__global__ void dfly2_expand_kernel(const int * __restrict__ flags, int nblocks, int pos_max, int * __restrict__ lists,
                                     int * __restrict__ counts, int stride) {
     __shared__ unsigned char s_topk[2048];   // ctx_max 131072 / 64 = 2048 blocks max
     const int g = blockIdx.x;
     for (int b = threadIdx.x; b < nblocks; b += blockDim.x)
-        s_topk[b] = dfly2::topk_selected(bmax, nblocks, NKV, g, b) ? 1 : 0;
+        s_topk[b] = flags[static_cast<int64_t>(b) * NKV + g] ? 1 : 0;
     __syncthreads();
     if (threadIdx.x == 0) counts[g] = dfly2::expand_list(s_topk, nblocks, pos_max, lists + static_cast<int64_t>(g) * stride);
 }
 
-cudaError_t op_blockmax_select(const float * bmax, int nblocks, int pos_max, int * lists, int * counts, cudaStream_t s) {
+cudaError_t op_blockmax_select(const float * bmax, int nblocks, int pos_max, int * lists, int * counts, int * flags, cudaStream_t s) {
     if (nblocks < 1 || nblocks > 2048 || pos_max < 0) return cudaErrorInvalidValue;
-    dfly2_select_kernel<<<NKV, 256, 0, s>>>(bmax, nblocks, pos_max, lists, counts, dfly2::kStride);
+    const int gx = (nblocks + 7) / 8;   // 256 threads = 8 warps = 8 candidate blocks per thread block
+    dfly2_rank_kernel<<<dim3(gx, NKV), 256, 0, s>>>(bmax, nblocks, flags);
+    dfly2_expand_kernel<<<NKV, 256, 0, s>>>(flags, nblocks, pos_max, lists, counts, dfly2::kStride);
     return cudaGetLastError();
 }
 
@@ -1201,8 +1234,8 @@ cudaError_t op_attention_sparse(const float * qbuf, const float * qfull, const v
     int nsl = std::min(ctx_max / 256, kDecSlices);
     nsl = std::max(kDecWarps, nsl / kDecWarps * kDecWarps);
     const dim3 g2(T * NKV, nsl / kDecWarps);
-    attention_kernel_decode_iso3<0><<<g2, kDecWarps * 32, 0, s>>>(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache),
-                                                                    part, pos0, pos_dev, nsl, plist, plcount, pl_stride);
+    attention_kernel_decode_iso3<true><<<g2, kDecWarps * 32, 0, s>>>(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache),
+                                                                     part, pos0, pos_dev, nsl, plist, plcount, pl_stride);
     attention_combine_n<<<dim3(T * NH), 256, 0, s>>>(part, qfull, attn_o, nsl);
     return cudaGetLastError();
 }
