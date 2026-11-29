@@ -1,0 +1,983 @@
+diff -ruN /tmp/pristine46/qwen38-engine/src/cuda/attn_i8_cb2.cu qwen38-engine/src/cuda/attn_i8_cb2.cu
+--- /tmp/pristine46/qwen38-engine/src/cuda/attn_i8_cb2.cu	1970-01-01 00:00:00.000000000 +0000
++++ qwen38-engine/src/cuda/attn_i8_cb2.cu	2026-11-28 18:28:04.593031226 +0000
+@@ -0,0 +1,348 @@
++// E46 (exp45 copy only): int8 dp4a K path of the iso3 decode attention, variant CB2, generated from bench/attn_int8_bench.cu.
++#include <cuda_runtime.h>
++#include <cstdint>
++#include <type_traits>
++#include "f16bits.hpp"
++#define CB2 1
++#define MINB 3
++namespace i8cb2 {
++#define QT_BEGIN(type, name, size) static __device__ const type name[size] = {
++#define QT_END() };
++#include "tables.inc"
++#undef QT_BEGIN
++#undef QT_END
++// codebook scale of the int8 table: T = round(cb / cbmax * A). A = 124.75 gives T = {14, 43, 77, 125}: rms relative rounding error
++// 0.18 % (A = 127 gives {14, 44, 78, 127}: 1.1 %, found by an offline scan, log E32).
++#ifndef CB_A
++#define CB_A 124.75f
++#endif
++constexpr int NH = 24, NKV = 4, HD = 256, KVW = NKV * HD, kDecWarps = 4, kNsl = 56;
++
++// ------------------------------------------------------------------------------------------------------------- device
++__device__ __forceinline__ float f16f(unsigned short h) { return f16_to_f32(h); }
++
++// 8 positions' int32 partials (this lane's 8 dims) -> sum over the 16 lanes of the half for position (lane >> 1) & 7, every lane
++// of the half ends with it (8 shuffles).
++__device__ __forceinline__ int reduce_scatter8_half(const int (&v)[8], int lane) {
++    const bool b3 = lane & 8, b2 = lane & 4, b1 = lane & 2;
++    int a[4];
++#pragma unroll
++    for (int i = 0; i < 4; ++i) {
++        const int send = b3 ? v[i] : v[i + 4], keep = b3 ? v[i + 4] : v[i];
++        a[i] = keep + __shfl_xor_sync(0xffffffffu, send, 8);
++    }
++    int c[2];
++#pragma unroll
++    for (int i = 0; i < 2; ++i) {
++        const int send = b2 ? a[i] : a[i + 2], keep = b2 ? a[i + 2] : a[i];
++        c[i] = keep + __shfl_xor_sync(0xffffffffu, send, 4);
++    }
++    const int send = b1 ? c[0] : c[1], keep = b1 ? c[1] : c[0];
++    int e = keep + __shfl_xor_sync(0xffffffffu, send, 2);
++    e += __shfl_xor_sync(0xffffffffu, e, 1);
++    return e;
++}
++
++__device__ __forceinline__ void iso3_codes8(const uint8_t * blk, int gi0, const float2 * cb2, float (&c)[8]) {
++    const uint32_t qs = __ldg(reinterpret_cast<const unsigned short *>(blk + 2 + gi0));
++    const uint32_t sg = __ldg(blk + 34 + (gi0 >> 1));
++#pragma unroll
++    for (int p = 0; p < 4; ++p) {
++        const float2 v = cb2[((qs >> (4 * p)) & 15u) | (((sg >> (2 * p)) & 3u) << 4)];
++        c[2 * p] = v.x; c[2 * p + 1] = v.y;
++    }
++}
++
++template <int VM>
++__global__ void __launch_bounds__(kDecWarps * 32, MINB) attn_i8(const float * __restrict__ qbuf, const uint8_t * __restrict__ kc,
++                                                                 const uint8_t * __restrict__ vc, float * __restrict__ part, int pos0, const int * pos_dev, int nsl) {
++    if (pos_dev) pos0 = *pos_dev;
++    constexpr int QG = NH / NKV;
++    __shared__ float2 s_cb[64];
++    __shared__ unsigned s_c8[4096];   // (8 code bits | 4 sign bits << 8) -> 4 int8 codebook values (byte k = element k)
++    __shared__ int s_t8[8];
++#ifdef CB2
++    __shared__ unsigned s_c2[64];   // pair index (as s_cb) -> bytes [T1(el0), T1(el1), T2(el0), T2(el1)]: c = cbmax/A * (T1 + T2/256)
++#endif
++    const int tid = threadIdx.x, warp = tid >> 5, lane = tid & 31;
++    const float cbmax = iso3_codebook[7];
++    if (tid < 64) {
++        const int e = tid;
++        s_cb[e] = make_float2(iso3_codebook[(e & 3) | (((e >> 4) & 1) << 2)], iso3_codebook[((e >> 2) & 3) | (((e >> 5) & 1) << 2)]);
++    }
++    if (tid < 8) s_t8[tid] = __float2int_rn(iso3_codebook[tid] * (CB_A / cbmax));
++    __syncthreads();
++#ifdef CB2
++    if (tid < 64) {
++        const int e = tid, k0 = (e & 3) | (((e >> 4) & 1) << 2), k1 = ((e >> 2) & 3) | (((e >> 5) & 1) << 2);
++        const float u0 = iso3_codebook[k0] * (CB_A / cbmax), u1 = iso3_codebook[k1] * (CB_A / cbmax);
++        const int a0 = s_t8[k0], a1 = s_t8[k1];
++        const int b0 = max(-127, min(127, __float2int_rn((u0 - static_cast<float>(a0)) * 256.0f)));
++        const int b1 = max(-127, min(127, __float2int_rn((u1 - static_cast<float>(a1)) * 256.0f)));
++        s_c2[e] = (a0 & 0xFF) | ((a1 & 0xFF) << 8) | ((b0 & 0xFF) << 16) | (static_cast<unsigned>(b1 & 0xFF) << 24);
++    }
++    __syncthreads();
++#endif
++    for (int e = tid; e < 4096; e += kDecWarps * 32) {
++        unsigned w = 0;
++#pragma unroll
++        for (int k = 0; k < 4; ++k) w |= (static_cast<unsigned>(s_t8[((e >> (2 * k)) & 3) | (((e >> (8 + k)) & 1) << 2)]) & 0xFFu) << (8 * k);
++        s_c8[e] = w;
++    }
++    __syncthreads();
++    const int t = blockIdx.x / NKV, g = blockIdx.x % NKV;
++    const int sl = blockIdx.y * kDecWarps + warp;
++    const int n = pos0 + t + 1;
++    const int chunk = ((n + nsl - 1) / nsl + 15) / 16 * 16;
++    const int js = min(n, sl * chunk), je = min(n, js + chunk);
++    const int hf = lane >> 4, gi0 = (2 * lane) & 31;
++    const int P = (lane >> 1) & 7;   // position of this lane after the int reduce-scatter
++    const float kq_scale = 1.0f / sqrtf(static_cast<float>(HD));
++    float pw[2], px[2], py[2], pz[2];
++#pragma unroll
++    for (int k = 0; k < 2; ++k) {
++        pw[k] = iso3_quat_w[gi0 + k]; px[k] = -iso3_quat_x[gi0 + k]; py[k] = -iso3_quat_y[gi0 + k]; pz[k] = -iso3_quat_z[gi0 + k];
++    }
++    int q8lo[QG], q8hi[QG];
++#if defined(QRES) || defined(CB2)
++    int q8blo[QG], q8bhi[QG];
++#endif
++    float ksc[QG], m[QG], l[QG], o[QG][8];
++    float pmx[QG];
++#pragma unroll
++    for (int r = 0; r < QG; ++r) {
++        const float4 * qp = reinterpret_cast<const float4 *>(qbuf + (static_cast<int64_t>(t) * NH + g * QG + r) * HD + lane * 8);
++        const float4 a = qp[0], b = qp[1];
++        const float v[8] = {a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w};
++        float qf[8];
++#pragma unroll
++        for (int k = 0; k < 2; ++k) {   // q' = M^T q (scaled)
++            const float q0 = v[4 * k] * kq_scale, q1 = v[4 * k + 1] * kq_scale, q2 = v[4 * k + 2] * kq_scale, q3 = v[4 * k + 3] * kq_scale;
++            qf[4 * k + 0] = pw[k] * q0 + px[k] * q1 + py[k] * q2 + pz[k] * q3;
++            qf[4 * k + 1] = -px[k] * q0 + pw[k] * q1 + pz[k] * q2 - py[k] * q3;
++            qf[4 * k + 2] = -py[k] * q0 - pz[k] * q1 + pw[k] * q2 + px[k] * q3;
++            qf[4 * k + 3] = -pz[k] * q0 + py[k] * q1 - px[k] * q2 + pw[k] * q3;
++        }
++        float amax = 0.0f;
++#pragma unroll
++        for (int k = 0; k < 8; ++k) amax = fmaxf(amax, fabsf(qf[k]));
++#pragma unroll
++        for (int off = 1; off < 32; off <<= 1) amax = fmaxf(amax, __shfl_xor_sync(0xffffffffu, amax, off));   // head-wide scale
++        const float inv = amax > 0.0f ? 127.0f / amax : 0.0f;
++        int qi[8];
++#pragma unroll
++        for (int k = 0; k < 8; ++k) qi[k] = __float2int_rn(qf[k] * inv);
++#if defined(QRES) || defined(CB2)
++        int qb[8];
++#pragma unroll
++        for (int k = 0; k < 8; ++k) qb[k] = max(-127, min(127, __float2int_rn((qf[k] * inv - static_cast<float>(qi[k])) * 256.0f)));
++        q8blo[r] = (qb[0] & 0xFF) | ((qb[1] & 0xFF) << 8) | ((qb[2] & 0xFF) << 16) | (qb[3] << 24);
++        q8bhi[r] = (qb[4] & 0xFF) | ((qb[5] & 0xFF) << 8) | ((qb[6] & 0xFF) << 16) | (qb[7] << 24);
++#endif
++        q8lo[r] = (qi[0] & 0xFF) | ((qi[1] & 0xFF) << 8) | ((qi[2] & 0xFF) << 16) | (qi[3] << 24);
++        q8hi[r] = (qi[4] & 0xFF) | ((qi[5] & 0xFF) << 8) | ((qi[6] & 0xFF) << 16) | (qi[7] << 24);
++#if defined(QRES) || defined(CB2)
++        ksc[r] = amax * cbmax * (1.0f / (127.0f * 256.0f * CB_A));
++#else
++        ksc[r] = amax * cbmax * (1.0f / (127.0f * CB_A));
++#endif   // q' ~ q8 * amax / 127, c ~ T * cbmax / A
++        m[r] = -INFINITY;
++        l[r] = 0.0f;
++#pragma unroll
++        for (int k = 0; k < 8; ++k) o[r][k] = 0.0f;
++    }
++    auto tile = [&](const int j0, auto full_tag) {
++        constexpr bool FULL = decltype(full_tag)::value;
++        float s[2][QG];
++#pragma unroll
++        for (int c = 0; c < 2; ++c) {
++            int pv[QG][8];
++#pragma unroll
++            for (int pp = 0; pp < 8; ++pp) {
++                const int j = j0 + c * 8 + pp;
++                unsigned wlo = 0, whi = 0;
++#ifdef CB2
++                unsigned t1lo = 0, t1hi = 0, t2lo = 0, t2hi = 0;
++#endif
++                if (FULL || j < je) {
++                    const uint8_t * kb = kc + (static_cast<int64_t>(j) * 8 + g * 2 + hf) * 50;
++                    const uint32_t qs = __ldg(reinterpret_cast<const unsigned short *>(kb + 2 + gi0));
++                    const uint32_t sg = __ldg(kb + 34 + (gi0 >> 1));
++#ifdef CB2
++                    const unsigned e0 = s_c2[(qs & 15u) | ((sg & 3u) << 4)], e1 = s_c2[((qs >> 4) & 15u) | (((sg >> 2) & 3u) << 4)];
++                    const unsigned e2 = s_c2[((qs >> 8) & 15u) | (((sg >> 4) & 3u) << 4)], e3 = s_c2[((qs >> 12) & 15u) | (((sg >> 6) & 3u) << 4)];
++                    t1lo = __byte_perm(e0, e1, 0x5410); t2lo = __byte_perm(e0, e1, 0x7632);
++                    t1hi = __byte_perm(e2, e3, 0x5410); t2hi = __byte_perm(e2, e3, 0x7632);
++#else
++                    wlo = s_c8[(qs & 0xFFu) | ((sg & 0xFu) << 8)];
++                    whi = s_c8[((qs >> 8) & 0xFFu) | ((sg >> 4) << 8)];
++#endif
++                }
++#pragma unroll
++#if defined(CB2)
++                for (int r = 0; r < QG; ++r) {
++                    const int d1 = __dp4a(static_cast<int>(t1hi), q8hi[r], __dp4a(static_cast<int>(t1lo), q8lo[r], 0));
++                    int d2 = __dp4a(static_cast<int>(t1hi), q8bhi[r], __dp4a(static_cast<int>(t1lo), q8blo[r], 0));
++                    d2 = __dp4a(static_cast<int>(t2hi), q8hi[r], __dp4a(static_cast<int>(t2lo), q8lo[r], d2));
++                    pv[r][pp] = (d1 << 8) + d2;
++                }
++#elif defined(QRES)
++                for (int r = 0; r < QG; ++r) {
++                    const int d1 = __dp4a(static_cast<int>(whi), q8hi[r], __dp4a(static_cast<int>(wlo), q8lo[r], 0));
++                    const int d2 = __dp4a(static_cast<int>(whi), q8bhi[r], __dp4a(static_cast<int>(wlo), q8blo[r], 0));
++                    pv[r][pp] = (d1 << 8) + d2;
++                }
++#else
++                for (int r = 0; r < QG; ++r) pv[r][pp] = __dp4a(static_cast<int>(whi), q8hi[r], __dp4a(static_cast<int>(wlo), q8lo[r], 0));
++#endif
++            }
++            const int jP = j0 + c * 8 + P;
++            const bool ok = FULL || jP < je;
++            const float nmP = f16f(__ldg(reinterpret_cast<const unsigned short *>(kc + (static_cast<int64_t>(min(jP, je - 1)) * 8 + g * 2 + hf) * 50)));
++#pragma unroll
++            for (int r = 0; r < QG; ++r) {
++                const int e = reduce_scatter8_half(pv[r], lane);
++                float f = static_cast<float>(e) * (nmP * ksc[r]);
++                f += __shfl_xor_sync(0xffffffffu, f, 16);   // add the two 128-dim halves
++                s[c][r] = ok ? f : -INFINITY;
++            }
++        }
++        float pr[2][QG];
++#pragma unroll
++        for (int r = 0; r < QG; ++r) {
++            float tm = fmaxf(s[0][r], s[1][r]);
++            tm = fmaxf(tm, __shfl_xor_sync(0xffffffffu, tm, 2));
++            tm = fmaxf(tm, __shfl_xor_sync(0xffffffffu, tm, 4));
++            tm = fmaxf(tm, __shfl_xor_sync(0xffffffffu, tm, 8));
++            const float mn = fmaxf(m[r], tm);
++            pmx[r] = expf(tm - mn);   // largest probability of this tile (<= 1): scale of the int8 weights
++            pr[0][r] = expf(s[0][r] - mn);
++            pr[1][r] = expf(s[1][r] - mn);
++            float ts = pr[0][r] + pr[1][r];
++            ts += __shfl_xor_sync(0xffffffffu, ts, 2);
++            ts += __shfl_xor_sync(0xffffffffu, ts, 4);
++            ts += __shfl_xor_sync(0xffffffffu, ts, 8);
++            const float corr = expf(m[r] - mn);
++            l[r] = l[r] * corr + ts;
++            m[r] = mn;
++#pragma unroll
++            for (int k = 0; k < 8; ++k) o[r][k] *= corr;
++        }
++        auto vstep = [&](const int p) {
++            const uint8_t * vb = vc + (static_cast<int64_t>(j0 + p) * 8 + g * 2 + hf) * 50;
++            float cv[8];
++            iso3_codes8(vb, gi0, s_cb, cv);
++            const float nm = f16f(__ldg(reinterpret_cast<const unsigned short *>(vb)));
++            const int src = (p & 7) * 2;
++#pragma unroll
++            for (int r = 0; r < QG; ++r) {
++                const float w = __shfl_sync(0xffffffffu, p < 8 ? pr[0][r] : pr[1][r], src) * nm;
++#pragma unroll
++                for (int k = 0; k < 8; ++k) o[r][k] += w * cv[k];
++            }
++        };
++        if constexpr (VM == 1) {
++            // ---- int8 V: weights w = p * nm_v quantized to int8 (scale = tile max p * tile max nm_v), codes transposed over 4 positions
++            const int jn = min(j0 + (lane & 15), je - 1);
++            float nmreg = f16f(__ldg(reinterpret_cast<const unsigned short *>(vc + (static_cast<int64_t>(jn) * 8 + g * 2 + hf) * 50)));
++            nmreg = (FULL || j0 + (lane & 15) < je) ? nmreg : 0.0f;
++            float nmmax = nmreg;
++            nmmax = fmaxf(nmmax, __shfl_xor_sync(0xffffffffu, nmmax, 1));
++            nmmax = fmaxf(nmmax, __shfl_xor_sync(0xffffffffu, nmmax, 2));
++            nmmax = fmaxf(nmmax, __shfl_xor_sync(0xffffffffu, nmmax, 4));
++            nmmax = fmaxf(nmmax, __shfl_xor_sync(0xffffffffu, nmmax, 8));
++            float invsw[QG], sc[QG];
++#pragma unroll
++            for (int r = 0; r < QG; ++r) {
++                const float wmax = pmx[r] * nmmax;
++                invsw[r] = wmax > 0.0f ? 127.0f / wmax : 0.0f;
++                sc[r] = wmax * (1.0f / 127.0f) * (cbmax / CB_A);
++            }
++            int acc[QG][8];
++#pragma unroll
++            for (int r = 0; r < QG; ++r)
++#pragma unroll
++                for (int d = 0; d < 8; ++d) acc[r][d] = 0;
++            const int ngrp = FULL ? 4 : (min(16, je - j0) + 3) >> 2;
++#pragma unroll
++            for (int pg = 0; pg < 4; ++pg) {
++                if (!FULL && pg >= ngrp) break;
++                unsigned alo[4], ahi[4];
++#pragma unroll
++                for (int k = 0; k < 4; ++k) {
++                    const int jj = min(j0 + pg * 4 + k, je - 1);
++                    const uint8_t * vb = vc + (static_cast<int64_t>(jj) * 8 + g * 2 + hf) * 50;
++                    const uint32_t qs = __ldg(reinterpret_cast<const unsigned short *>(vb + 2 + gi0));
++                    const uint32_t sg = __ldg(vb + 34 + (gi0 >> 1));
++                    alo[k] = s_c8[(qs & 0xFFu) | ((sg & 0xFu) << 8)];
++                    ahi[k] = s_c8[((qs >> 8) & 0xFFu) | ((sg >> 4) << 8)];
++                }
++                unsigned tl[4], th[4];   // 4x4 byte transposes: tl[d] = bytes (alo[0].d, alo[1].d, alo[2].d, alo[3].d)
++                {
++                    const unsigned u0 = __byte_perm(alo[0], alo[1], 0x5140), u1 = __byte_perm(alo[0], alo[1], 0x7362);
++                    const unsigned u2 = __byte_perm(alo[2], alo[3], 0x5140), u3 = __byte_perm(alo[2], alo[3], 0x7362);
++                    tl[0] = __byte_perm(u0, u2, 0x5410); tl[1] = __byte_perm(u0, u2, 0x7632);
++                    tl[2] = __byte_perm(u1, u3, 0x5410); tl[3] = __byte_perm(u1, u3, 0x7632);
++                    const unsigned w0 = __byte_perm(ahi[0], ahi[1], 0x5140), w1 = __byte_perm(ahi[0], ahi[1], 0x7362);
++                    const unsigned w2 = __byte_perm(ahi[2], ahi[3], 0x5140), w3 = __byte_perm(ahi[2], ahi[3], 0x7362);
++                    th[0] = __byte_perm(w0, w2, 0x5410); th[1] = __byte_perm(w0, w2, 0x7632);
++                    th[2] = __byte_perm(w1, w3, 0x5410); th[3] = __byte_perm(w1, w3, 0x7632);
++                }
++                float nmp[4];
++#pragma unroll
++                for (int k = 0; k < 4; ++k) nmp[k] = __shfl_sync(0xffffffffu, nmreg, (lane & 16) | (pg * 4 + k));
++#pragma unroll
++                for (int r = 0; r < QG; ++r) {
++                    unsigned u[4];
++#pragma unroll
++                    for (int k = 0; k < 4; ++k) {
++                        const int p = pg * 4 + k;
++                        const float wf = __shfl_sync(0xffffffffu, p < 8 ? pr[0][r] : pr[1][r], (p & 7) * 2) * nmp[k];
++                        u[k] = __float_as_uint(fmaf(wf, invsw[r], 12582912.0f));   // low byte = round(wf * invsw) as int8
++                    }
++                    const unsigned wq = __byte_perm(__byte_perm(u[0], u[1], 0x0040), __byte_perm(u[2], u[3], 0x0040), 0x5410);
++#pragma unroll
++                    for (int d = 0; d < 4; ++d) { acc[r][d] = __dp4a(static_cast<int>(tl[d]), static_cast<int>(wq), acc[r][d]);
++                                                  acc[r][d + 4] = __dp4a(static_cast<int>(th[d]), static_cast<int>(wq), acc[r][d + 4]); }
++                }
++            }
++#pragma unroll
++            for (int r = 0; r < QG; ++r)
++#pragma unroll
++                for (int d = 0; d < 8; ++d) o[r][d] += static_cast<float>(acc[r][d]) * sc[r];
++        } else if constexpr (FULL) {
++#pragma unroll 4
++            for (int p = 0; p < 16; ++p) vstep(p);
++        } else {
++            const int nv = min(16, je - j0);
++            for (int p = 0; p < nv; ++p) vstep(p);
++        }
++    };
++    int j0 = js;
++    for (; j0 + 16 <= je; j0 += 16) tile(j0, std::true_type{});
++    if (j0 < je) tile(j0, std::false_type{});
++#pragma unroll
++    for (int r = 0; r < QG; ++r) {
++        float * dst = part + ((static_cast<int64_t>(t) * NH + g * QG + r) * nsl + sl) * (HD + 2);
++        float out[8];
++#pragma unroll
++        for (int k = 0; k < 2; ++k) {   // o = M o'
++            const float c0 = o[r][4 * k], c1 = o[r][4 * k + 1], c2 = o[r][4 * k + 2], c3 = o[r][4 * k + 3];
++            out[4 * k + 0] = pw[k] * c0 - px[k] * c1 - py[k] * c2 - pz[k] * c3;
++            out[4 * k + 1] = pw[k] * c1 + px[k] * c0 + py[k] * c3 - pz[k] * c2;
++            out[4 * k + 2] = pw[k] * c2 - px[k] * c3 + py[k] * c0 + pz[k] * c1;
++            out[4 * k + 3] = pw[k] * c3 + px[k] * c2 - py[k] * c1 + pz[k] * c0;
++        }
++        float * d8 = dst + 2 + lane * 8;
++#pragma unroll
++        for (int k = 0; k < 8; ++k) d8[k] = out[k];
++        if (lane == 0) { dst[0] = js < je ? m[r] : -INFINITY; dst[1] = l[r]; }
++    }
++}
++
++
++}  // namespace i8cb2
++cudaError_t launch_attn_i8_cb2(const float * q, const uint8_t * k, const uint8_t * v, float * part, int T, int pos0, const int * pos_dev, int nsl, cudaStream_t s) {
++    i8cb2::attn_i8<0><<<dim3(T * i8cb2::NKV, nsl / i8cb2::kDecWarps), i8cb2::kDecWarps * 32, 0, s>>>(q, k, v, part, pos0, pos_dev, nsl);
++    return cudaGetLastError();
++}
+diff -ruN /tmp/pristine46/qwen38-engine/src/cuda/attn_i8_qres.cu qwen38-engine/src/cuda/attn_i8_qres.cu
+--- /tmp/pristine46/qwen38-engine/src/cuda/attn_i8_qres.cu	1970-01-01 00:00:00.000000000 +0000
++++ qwen38-engine/src/cuda/attn_i8_qres.cu	2026-11-28 18:28:04.589031241 +0000
+@@ -0,0 +1,348 @@
++// E46 (exp45 copy only): int8 dp4a K path of the iso3 decode attention, variant QRES, generated from bench/attn_int8_bench.cu.
++#include <cuda_runtime.h>
++#include <cstdint>
++#include <type_traits>
++#include "f16bits.hpp"
++#define QRES 1
++#define MINB 3
++namespace i8qres {
++#define QT_BEGIN(type, name, size) static __device__ const type name[size] = {
++#define QT_END() };
++#include "tables.inc"
++#undef QT_BEGIN
++#undef QT_END
++// codebook scale of the int8 table: T = round(cb / cbmax * A). A = 124.75 gives T = {14, 43, 77, 125}: rms relative rounding error
++// 0.18 % (A = 127 gives {14, 44, 78, 127}: 1.1 %, found by an offline scan, log E32).
++#ifndef CB_A
++#define CB_A 124.75f
++#endif
++constexpr int NH = 24, NKV = 4, HD = 256, KVW = NKV * HD, kDecWarps = 4, kNsl = 56;
++
++// ------------------------------------------------------------------------------------------------------------- device
++__device__ __forceinline__ float f16f(unsigned short h) { return f16_to_f32(h); }
++
++// 8 positions' int32 partials (this lane's 8 dims) -> sum over the 16 lanes of the half for position (lane >> 1) & 7, every lane
++// of the half ends with it (8 shuffles).
++__device__ __forceinline__ int reduce_scatter8_half(const int (&v)[8], int lane) {
++    const bool b3 = lane & 8, b2 = lane & 4, b1 = lane & 2;
++    int a[4];
++#pragma unroll
++    for (int i = 0; i < 4; ++i) {
++        const int send = b3 ? v[i] : v[i + 4], keep = b3 ? v[i + 4] : v[i];
++        a[i] = keep + __shfl_xor_sync(0xffffffffu, send, 8);
++    }
++    int c[2];
++#pragma unroll
++    for (int i = 0; i < 2; ++i) {
++        const int send = b2 ? a[i] : a[i + 2], keep = b2 ? a[i + 2] : a[i];
++        c[i] = keep + __shfl_xor_sync(0xffffffffu, send, 4);
++    }
++    const int send = b1 ? c[0] : c[1], keep = b1 ? c[1] : c[0];
++    int e = keep + __shfl_xor_sync(0xffffffffu, send, 2);
++    e += __shfl_xor_sync(0xffffffffu, e, 1);
++    return e;
++}
++
++__device__ __forceinline__ void iso3_codes8(const uint8_t * blk, int gi0, const float2 * cb2, float (&c)[8]) {
++    const uint32_t qs = __ldg(reinterpret_cast<const unsigned short *>(blk + 2 + gi0));
++    const uint32_t sg = __ldg(blk + 34 + (gi0 >> 1));
++#pragma unroll
++    for (int p = 0; p < 4; ++p) {
++        const float2 v = cb2[((qs >> (4 * p)) & 15u) | (((sg >> (2 * p)) & 3u) << 4)];
++        c[2 * p] = v.x; c[2 * p + 1] = v.y;
++    }
++}
++
++template <int VM>
++__global__ void __launch_bounds__(kDecWarps * 32, MINB) attn_i8(const float * __restrict__ qbuf, const uint8_t * __restrict__ kc,
++                                                                 const uint8_t * __restrict__ vc, float * __restrict__ part, int pos0, const int * pos_dev, int nsl) {
++    if (pos_dev) pos0 = *pos_dev;
++    constexpr int QG = NH / NKV;
++    __shared__ float2 s_cb[64];
++    __shared__ unsigned s_c8[4096];   // (8 code bits | 4 sign bits << 8) -> 4 int8 codebook values (byte k = element k)
++    __shared__ int s_t8[8];
++#ifdef CB2
++    __shared__ unsigned s_c2[64];   // pair index (as s_cb) -> bytes [T1(el0), T1(el1), T2(el0), T2(el1)]: c = cbmax/A * (T1 + T2/256)
++#endif
++    const int tid = threadIdx.x, warp = tid >> 5, lane = tid & 31;
++    const float cbmax = iso3_codebook[7];
++    if (tid < 64) {
++        const int e = tid;
++        s_cb[e] = make_float2(iso3_codebook[(e & 3) | (((e >> 4) & 1) << 2)], iso3_codebook[((e >> 2) & 3) | (((e >> 5) & 1) << 2)]);
++    }
++    if (tid < 8) s_t8[tid] = __float2int_rn(iso3_codebook[tid] * (CB_A / cbmax));
++    __syncthreads();
++#ifdef CB2
++    if (tid < 64) {
++        const int e = tid, k0 = (e & 3) | (((e >> 4) & 1) << 2), k1 = ((e >> 2) & 3) | (((e >> 5) & 1) << 2);
++        const float u0 = iso3_codebook[k0] * (CB_A / cbmax), u1 = iso3_codebook[k1] * (CB_A / cbmax);
++        const int a0 = s_t8[k0], a1 = s_t8[k1];
++        const int b0 = max(-127, min(127, __float2int_rn((u0 - static_cast<float>(a0)) * 256.0f)));
++        const int b1 = max(-127, min(127, __float2int_rn((u1 - static_cast<float>(a1)) * 256.0f)));
++        s_c2[e] = (a0 & 0xFF) | ((a1 & 0xFF) << 8) | ((b0 & 0xFF) << 16) | (static_cast<unsigned>(b1 & 0xFF) << 24);
++    }
++    __syncthreads();
++#endif
++    for (int e = tid; e < 4096; e += kDecWarps * 32) {
++        unsigned w = 0;
++#pragma unroll
++        for (int k = 0; k < 4; ++k) w |= (static_cast<unsigned>(s_t8[((e >> (2 * k)) & 3) | (((e >> (8 + k)) & 1) << 2)]) & 0xFFu) << (8 * k);
++        s_c8[e] = w;
++    }
++    __syncthreads();
++    const int t = blockIdx.x / NKV, g = blockIdx.x % NKV;
++    const int sl = blockIdx.y * kDecWarps + warp;
++    const int n = pos0 + t + 1;
++    const int chunk = ((n + nsl - 1) / nsl + 15) / 16 * 16;
++    const int js = min(n, sl * chunk), je = min(n, js + chunk);
++    const int hf = lane >> 4, gi0 = (2 * lane) & 31;
++    const int P = (lane >> 1) & 7;   // position of this lane after the int reduce-scatter
++    const float kq_scale = 1.0f / sqrtf(static_cast<float>(HD));
++    float pw[2], px[2], py[2], pz[2];
++#pragma unroll
++    for (int k = 0; k < 2; ++k) {
++        pw[k] = iso3_quat_w[gi0 + k]; px[k] = -iso3_quat_x[gi0 + k]; py[k] = -iso3_quat_y[gi0 + k]; pz[k] = -iso3_quat_z[gi0 + k];
++    }
++    int q8lo[QG], q8hi[QG];
++#if defined(QRES) || defined(CB2)
++    int q8blo[QG], q8bhi[QG];
++#endif
++    float ksc[QG], m[QG], l[QG], o[QG][8];
++    float pmx[QG];
++#pragma unroll
++    for (int r = 0; r < QG; ++r) {
++        const float4 * qp = reinterpret_cast<const float4 *>(qbuf + (static_cast<int64_t>(t) * NH + g * QG + r) * HD + lane * 8);
++        const float4 a = qp[0], b = qp[1];
++        const float v[8] = {a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w};
++        float qf[8];
++#pragma unroll
++        for (int k = 0; k < 2; ++k) {   // q' = M^T q (scaled)
++            const float q0 = v[4 * k] * kq_scale, q1 = v[4 * k + 1] * kq_scale, q2 = v[4 * k + 2] * kq_scale, q3 = v[4 * k + 3] * kq_scale;
++            qf[4 * k + 0] = pw[k] * q0 + px[k] * q1 + py[k] * q2 + pz[k] * q3;
++            qf[4 * k + 1] = -px[k] * q0 + pw[k] * q1 + pz[k] * q2 - py[k] * q3;
++            qf[4 * k + 2] = -py[k] * q0 - pz[k] * q1 + pw[k] * q2 + px[k] * q3;
++            qf[4 * k + 3] = -pz[k] * q0 + py[k] * q1 - px[k] * q2 + pw[k] * q3;
++        }
++        float amax = 0.0f;
++#pragma unroll
++        for (int k = 0; k < 8; ++k) amax = fmaxf(amax, fabsf(qf[k]));
++#pragma unroll
++        for (int off = 1; off < 32; off <<= 1) amax = fmaxf(amax, __shfl_xor_sync(0xffffffffu, amax, off));   // head-wide scale
++        const float inv = amax > 0.0f ? 127.0f / amax : 0.0f;
++        int qi[8];
++#pragma unroll
++        for (int k = 0; k < 8; ++k) qi[k] = __float2int_rn(qf[k] * inv);
++#if defined(QRES) || defined(CB2)
++        int qb[8];
++#pragma unroll
++        for (int k = 0; k < 8; ++k) qb[k] = max(-127, min(127, __float2int_rn((qf[k] * inv - static_cast<float>(qi[k])) * 256.0f)));
++        q8blo[r] = (qb[0] & 0xFF) | ((qb[1] & 0xFF) << 8) | ((qb[2] & 0xFF) << 16) | (qb[3] << 24);
++        q8bhi[r] = (qb[4] & 0xFF) | ((qb[5] & 0xFF) << 8) | ((qb[6] & 0xFF) << 16) | (qb[7] << 24);
++#endif
++        q8lo[r] = (qi[0] & 0xFF) | ((qi[1] & 0xFF) << 8) | ((qi[2] & 0xFF) << 16) | (qi[3] << 24);
++        q8hi[r] = (qi[4] & 0xFF) | ((qi[5] & 0xFF) << 8) | ((qi[6] & 0xFF) << 16) | (qi[7] << 24);
++#if defined(QRES) || defined(CB2)
++        ksc[r] = amax * cbmax * (1.0f / (127.0f * 256.0f * CB_A));
++#else
++        ksc[r] = amax * cbmax * (1.0f / (127.0f * CB_A));
++#endif   // q' ~ q8 * amax / 127, c ~ T * cbmax / A
++        m[r] = -INFINITY;
++        l[r] = 0.0f;
++#pragma unroll
++        for (int k = 0; k < 8; ++k) o[r][k] = 0.0f;
++    }
++    auto tile = [&](const int j0, auto full_tag) {
++        constexpr bool FULL = decltype(full_tag)::value;
++        float s[2][QG];
++#pragma unroll
++        for (int c = 0; c < 2; ++c) {
++            int pv[QG][8];
++#pragma unroll
++            for (int pp = 0; pp < 8; ++pp) {
++                const int j = j0 + c * 8 + pp;
++                unsigned wlo = 0, whi = 0;
++#ifdef CB2
++                unsigned t1lo = 0, t1hi = 0, t2lo = 0, t2hi = 0;
++#endif
++                if (FULL || j < je) {
++                    const uint8_t * kb = kc + (static_cast<int64_t>(j) * 8 + g * 2 + hf) * 50;
++                    const uint32_t qs = __ldg(reinterpret_cast<const unsigned short *>(kb + 2 + gi0));
++                    const uint32_t sg = __ldg(kb + 34 + (gi0 >> 1));
++#ifdef CB2
++                    const unsigned e0 = s_c2[(qs & 15u) | ((sg & 3u) << 4)], e1 = s_c2[((qs >> 4) & 15u) | (((sg >> 2) & 3u) << 4)];
++                    const unsigned e2 = s_c2[((qs >> 8) & 15u) | (((sg >> 4) & 3u) << 4)], e3 = s_c2[((qs >> 12) & 15u) | (((sg >> 6) & 3u) << 4)];
++                    t1lo = __byte_perm(e0, e1, 0x5410); t2lo = __byte_perm(e0, e1, 0x7632);
++                    t1hi = __byte_perm(e2, e3, 0x5410); t2hi = __byte_perm(e2, e3, 0x7632);
++#else
++                    wlo = s_c8[(qs & 0xFFu) | ((sg & 0xFu) << 8)];
++                    whi = s_c8[((qs >> 8) & 0xFFu) | ((sg >> 4) << 8)];
++#endif
++                }
++#pragma unroll
++#if defined(CB2)
++                for (int r = 0; r < QG; ++r) {
++                    const int d1 = __dp4a(static_cast<int>(t1hi), q8hi[r], __dp4a(static_cast<int>(t1lo), q8lo[r], 0));
++                    int d2 = __dp4a(static_cast<int>(t1hi), q8bhi[r], __dp4a(static_cast<int>(t1lo), q8blo[r], 0));
++                    d2 = __dp4a(static_cast<int>(t2hi), q8hi[r], __dp4a(static_cast<int>(t2lo), q8lo[r], d2));
++                    pv[r][pp] = (d1 << 8) + d2;
++                }
++#elif defined(QRES)
++                for (int r = 0; r < QG; ++r) {
++                    const int d1 = __dp4a(static_cast<int>(whi), q8hi[r], __dp4a(static_cast<int>(wlo), q8lo[r], 0));
++                    const int d2 = __dp4a(static_cast<int>(whi), q8bhi[r], __dp4a(static_cast<int>(wlo), q8blo[r], 0));
++                    pv[r][pp] = (d1 << 8) + d2;
++                }
++#else
++                for (int r = 0; r < QG; ++r) pv[r][pp] = __dp4a(static_cast<int>(whi), q8hi[r], __dp4a(static_cast<int>(wlo), q8lo[r], 0));
++#endif
++            }
++            const int jP = j0 + c * 8 + P;
++            const bool ok = FULL || jP < je;
++            const float nmP = f16f(__ldg(reinterpret_cast<const unsigned short *>(kc + (static_cast<int64_t>(min(jP, je - 1)) * 8 + g * 2 + hf) * 50)));
++#pragma unroll
++            for (int r = 0; r < QG; ++r) {
++                const int e = reduce_scatter8_half(pv[r], lane);
++                float f = static_cast<float>(e) * (nmP * ksc[r]);
++                f += __shfl_xor_sync(0xffffffffu, f, 16);   // add the two 128-dim halves
++                s[c][r] = ok ? f : -INFINITY;
++            }
++        }
++        float pr[2][QG];
++#pragma unroll
++        for (int r = 0; r < QG; ++r) {
++            float tm = fmaxf(s[0][r], s[1][r]);
++            tm = fmaxf(tm, __shfl_xor_sync(0xffffffffu, tm, 2));
++            tm = fmaxf(tm, __shfl_xor_sync(0xffffffffu, tm, 4));
++            tm = fmaxf(tm, __shfl_xor_sync(0xffffffffu, tm, 8));
++            const float mn = fmaxf(m[r], tm);
++            pmx[r] = expf(tm - mn);   // largest probability of this tile (<= 1): scale of the int8 weights
++            pr[0][r] = expf(s[0][r] - mn);
++            pr[1][r] = expf(s[1][r] - mn);
++            float ts = pr[0][r] + pr[1][r];
++            ts += __shfl_xor_sync(0xffffffffu, ts, 2);
++            ts += __shfl_xor_sync(0xffffffffu, ts, 4);
++            ts += __shfl_xor_sync(0xffffffffu, ts, 8);
++            const float corr = expf(m[r] - mn);
++            l[r] = l[r] * corr + ts;
++            m[r] = mn;
++#pragma unroll
++            for (int k = 0; k < 8; ++k) o[r][k] *= corr;
++        }
++        auto vstep = [&](const int p) {
++            const uint8_t * vb = vc + (static_cast<int64_t>(j0 + p) * 8 + g * 2 + hf) * 50;
++            float cv[8];
++            iso3_codes8(vb, gi0, s_cb, cv);
++            const float nm = f16f(__ldg(reinterpret_cast<const unsigned short *>(vb)));
++            const int src = (p & 7) * 2;
++#pragma unroll
++            for (int r = 0; r < QG; ++r) {
++                const float w = __shfl_sync(0xffffffffu, p < 8 ? pr[0][r] : pr[1][r], src) * nm;
++#pragma unroll
++                for (int k = 0; k < 8; ++k) o[r][k] += w * cv[k];
++            }
++        };
++        if constexpr (VM == 1) {
++            // ---- int8 V: weights w = p * nm_v quantized to int8 (scale = tile max p * tile max nm_v), codes transposed over 4 positions
++            const int jn = min(j0 + (lane & 15), je - 1);
++            float nmreg = f16f(__ldg(reinterpret_cast<const unsigned short *>(vc + (static_cast<int64_t>(jn) * 8 + g * 2 + hf) * 50)));
++            nmreg = (FULL || j0 + (lane & 15) < je) ? nmreg : 0.0f;
++            float nmmax = nmreg;
++            nmmax = fmaxf(nmmax, __shfl_xor_sync(0xffffffffu, nmmax, 1));
++            nmmax = fmaxf(nmmax, __shfl_xor_sync(0xffffffffu, nmmax, 2));
++            nmmax = fmaxf(nmmax, __shfl_xor_sync(0xffffffffu, nmmax, 4));
++            nmmax = fmaxf(nmmax, __shfl_xor_sync(0xffffffffu, nmmax, 8));
++            float invsw[QG], sc[QG];
++#pragma unroll
++            for (int r = 0; r < QG; ++r) {
++                const float wmax = pmx[r] * nmmax;
++                invsw[r] = wmax > 0.0f ? 127.0f / wmax : 0.0f;
++                sc[r] = wmax * (1.0f / 127.0f) * (cbmax / CB_A);
++            }
++            int acc[QG][8];
++#pragma unroll
++            for (int r = 0; r < QG; ++r)
++#pragma unroll
++                for (int d = 0; d < 8; ++d) acc[r][d] = 0;
++            const int ngrp = FULL ? 4 : (min(16, je - j0) + 3) >> 2;
++#pragma unroll
++            for (int pg = 0; pg < 4; ++pg) {
++                if (!FULL && pg >= ngrp) break;
++                unsigned alo[4], ahi[4];
++#pragma unroll
++                for (int k = 0; k < 4; ++k) {
++                    const int jj = min(j0 + pg * 4 + k, je - 1);
++                    const uint8_t * vb = vc + (static_cast<int64_t>(jj) * 8 + g * 2 + hf) * 50;
++                    const uint32_t qs = __ldg(reinterpret_cast<const unsigned short *>(vb + 2 + gi0));
++                    const uint32_t sg = __ldg(vb + 34 + (gi0 >> 1));
++                    alo[k] = s_c8[(qs & 0xFFu) | ((sg & 0xFu) << 8)];
++                    ahi[k] = s_c8[((qs >> 8) & 0xFFu) | ((sg >> 4) << 8)];
++                }
++                unsigned tl[4], th[4];   // 4x4 byte transposes: tl[d] = bytes (alo[0].d, alo[1].d, alo[2].d, alo[3].d)
++                {
++                    const unsigned u0 = __byte_perm(alo[0], alo[1], 0x5140), u1 = __byte_perm(alo[0], alo[1], 0x7362);
++                    const unsigned u2 = __byte_perm(alo[2], alo[3], 0x5140), u3 = __byte_perm(alo[2], alo[3], 0x7362);
++                    tl[0] = __byte_perm(u0, u2, 0x5410); tl[1] = __byte_perm(u0, u2, 0x7632);
++                    tl[2] = __byte_perm(u1, u3, 0x5410); tl[3] = __byte_perm(u1, u3, 0x7632);
++                    const unsigned w0 = __byte_perm(ahi[0], ahi[1], 0x5140), w1 = __byte_perm(ahi[0], ahi[1], 0x7362);
++                    const unsigned w2 = __byte_perm(ahi[2], ahi[3], 0x5140), w3 = __byte_perm(ahi[2], ahi[3], 0x7362);
++                    th[0] = __byte_perm(w0, w2, 0x5410); th[1] = __byte_perm(w0, w2, 0x7632);
++                    th[2] = __byte_perm(w1, w3, 0x5410); th[3] = __byte_perm(w1, w3, 0x7632);
++                }
++                float nmp[4];
++#pragma unroll
++                for (int k = 0; k < 4; ++k) nmp[k] = __shfl_sync(0xffffffffu, nmreg, (lane & 16) | (pg * 4 + k));
++#pragma unroll
++                for (int r = 0; r < QG; ++r) {
++                    unsigned u[4];
++#pragma unroll
++                    for (int k = 0; k < 4; ++k) {
++                        const int p = pg * 4 + k;
++                        const float wf = __shfl_sync(0xffffffffu, p < 8 ? pr[0][r] : pr[1][r], (p & 7) * 2) * nmp[k];
++                        u[k] = __float_as_uint(fmaf(wf, invsw[r], 12582912.0f));   // low byte = round(wf * invsw) as int8
++                    }
++                    const unsigned wq = __byte_perm(__byte_perm(u[0], u[1], 0x0040), __byte_perm(u[2], u[3], 0x0040), 0x5410);
++#pragma unroll
++                    for (int d = 0; d < 4; ++d) { acc[r][d] = __dp4a(static_cast<int>(tl[d]), static_cast<int>(wq), acc[r][d]);
++                                                  acc[r][d + 4] = __dp4a(static_cast<int>(th[d]), static_cast<int>(wq), acc[r][d + 4]); }
++                }
++            }
++#pragma unroll
++            for (int r = 0; r < QG; ++r)
++#pragma unroll
++                for (int d = 0; d < 8; ++d) o[r][d] += static_cast<float>(acc[r][d]) * sc[r];
++        } else if constexpr (FULL) {
++#pragma unroll 4
++            for (int p = 0; p < 16; ++p) vstep(p);
++        } else {
++            const int nv = min(16, je - j0);
++            for (int p = 0; p < nv; ++p) vstep(p);
++        }
++    };
++    int j0 = js;
++    for (; j0 + 16 <= je; j0 += 16) tile(j0, std::true_type{});
++    if (j0 < je) tile(j0, std::false_type{});
++#pragma unroll
++    for (int r = 0; r < QG; ++r) {
++        float * dst = part + ((static_cast<int64_t>(t) * NH + g * QG + r) * nsl + sl) * (HD + 2);
++        float out[8];
++#pragma unroll
++        for (int k = 0; k < 2; ++k) {   // o = M o'
++            const float c0 = o[r][4 * k], c1 = o[r][4 * k + 1], c2 = o[r][4 * k + 2], c3 = o[r][4 * k + 3];
++            out[4 * k + 0] = pw[k] * c0 - px[k] * c1 - py[k] * c2 - pz[k] * c3;
++            out[4 * k + 1] = pw[k] * c1 + px[k] * c0 + py[k] * c3 - pz[k] * c2;
++            out[4 * k + 2] = pw[k] * c2 - px[k] * c3 + py[k] * c0 + pz[k] * c1;
++            out[4 * k + 3] = pw[k] * c3 + px[k] * c2 - py[k] * c1 + pz[k] * c0;
++        }
++        float * d8 = dst + 2 + lane * 8;
++#pragma unroll
++        for (int k = 0; k < 8; ++k) d8[k] = out[k];
++        if (lane == 0) { dst[0] = js < je ? m[r] : -INFINITY; dst[1] = l[r]; }
++    }
++}
++
++
++}  // namespace i8qres
++cudaError_t launch_attn_i8_qres(const float * q, const uint8_t * k, const uint8_t * v, float * part, int T, int pos0, const int * pos_dev, int nsl, cudaStream_t s) {
++    i8qres::attn_i8<0><<<dim3(T * i8qres::NKV, nsl / i8qres::kDecWarps), i8qres::kDecWarps * 32, 0, s>>>(q, k, v, part, pos0, pos_dev, nsl);
++    return cudaGetLastError();
++}
+diff -ruN /tmp/pristine46/qwen38-engine/src/cuda/gpu_layers.cu qwen38-engine/src/cuda/gpu_layers.cu
+--- /tmp/pristine46/qwen38-engine/src/cuda/gpu_layers.cu	2026-11-28 15:30:14.000000000 +0000
++++ qwen38-engine/src/cuda/gpu_layers.cu	2026-11-28 18:13:28.428508164 +0000
+@@ -27,6 +27,12 @@
+ #define CK(x) do { cudaError_t e_ = (x); if (e_ != cudaSuccess) \
+     throw std::runtime_error(std::string("CUDA error: ") + cudaGetErrorString(e_) + " at " + __FILE__ + ":" + std::to_string(__LINE__)); } while (0)
+ 
++// ---- E45 debug hooks (exp45 copy only, never in production): layer skip mask, post-SwiGLU activations, attention q/K/V.
++#include <cstdint>
++uint64_t g_dbg_skip = 0;
++static const bool g_fuse_norm = [] { const char * e = std::getenv("QWEN_FUSE_NORM"); return e && std::atoi(e) != 0; }();
++void (*g_dbg_ffn)(int il, const float * fg_dev, int n) = nullptr;
++void (*g_dbg_attn)(int il, const float * q_dev, const uint8_t * k_dev, const uint8_t * v_dev, int n_pos) = nullptr;
+ namespace {
+ double g_wait_s = 0, g_pread_s = 0, g_up_s = 0, g_comp_s = 0, g_fetch_s = 0;
+ double now_s() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+@@ -503,24 +509,39 @@
+         }
+     }
+ 
++    const float * pend_ = nullptr;   // E45: residual add waiting to be fused into the next RMSNorm
++    void add_resid(const float * pr, int T) {
++        if (g_fuse_norm) { pend_ = pr; return; }
++        CK(op_add_inplace(x, pr, static_cast<int64_t>(T) * kHidden, st));
++    }
++    void norm(const float * w, int T) {
++        if (g_fuse_norm) { CK(op_add_rmsnorm_rows(x, pend_, w, xn, kHidden, T, eps, st)); pend_ = nullptr; return; }
++        CK(op_rmsnorm_rows(x, w, xn, kHidden, T, eps, st));
++    }
++    void flush_resid(int T) {
++        if (pend_) { CK(op_add_inplace(x, pend_, static_cast<int64_t>(T) * kHidden, st)); pend_ = nullptr; }
++    }
+     void run_layers(int T, int pos0) {
+         for (int il = 0; il < cfg.n_layers; ++il) {
++            if ((g_dbg_skip >> il) & 1u) continue;
+             const LayerD & l = L[static_cast<size_t>(il)];
+             if (l.is_attn) attention(l, T, pos0, cfg.kv_iso3);
+             else deltanet(l, T);
+             ffn(l, T);
+         }
++        flush_resid(T);
+     }
+ 
+     void ffn(const LayerD & l, int T) {
+-        CK(op_rmsnorm_rows(x, l.post_norm, xn, kHidden, T, eps, st));
++        norm(l.post_norm, T);
+         quant_rot({&l.ffn_gate, &l.ffn_up}, xn, kHidden, T, 0);
+         gemv(l.ffn_gate, xn, T, fg);
+         gemv(l.ffn_up, xn, T, fu);
+         CK(op_silu_mul(fg, fu, static_cast<int64_t>(T) * kFFN, st));
++        if (g_dbg_ffn) { CK(cudaStreamSynchronize(st)); g_dbg_ffn(static_cast<int>(&l - L.data()), fg, T * kFFN); }
+         quant_rot({&l.ffn_down}, fg, kFFN, T, 2);
+         gemv(l.ffn_down, fg, T, proj);
+-        CK(op_add_inplace(x, proj, static_cast<int64_t>(T) * kHidden, st));
++        add_resid(proj, T);
+     }
+ 
+     void deltanet(const LayerD & l, int T) {
+@@ -528,7 +549,7 @@
+             CK(cudaMemcpyAsync(l.snap_conv, l.conv_state, sizeof(float) * kConvCh * (kConvK - 1), cudaMemcpyDeviceToDevice, st));
+             CK(cudaMemcpyAsync(l.snap_ssm, l.ssm_state, sizeof(float) * kVH * kDH * kDH, cudaMemcpyDeviceToDevice, st));
+         }
+-        CK(op_rmsnorm_rows(x, l.attn_norm, xn, kHidden, T, eps, st));
++        norm(l.attn_norm, T);
+         quant_rot({&l.qkv, &l.gate_z}, xn, kHidden, T, 0);
+         gemv(l.qkv, xn, T, bufA);
+         gemv(l.gate_z, xn, T, bufB);
+@@ -562,11 +583,11 @@
+             quant_rot({&l.ssm_out}, attn_o, kInner, T, 1);
+         }
+         gemv(l.ssm_out, attn_o, T, proj);
+-        CK(op_add_inplace(x, proj, static_cast<int64_t>(T) * kHidden, st));
++        add_resid(proj, T);
+     }
+ 
+     void attention(const LayerD & l, int T, int pos0, bool iso3) {
+-        CK(op_rmsnorm_rows(x, l.attn_norm, xn, kHidden, T, eps, st));
++        norm(l.attn_norm, T);
+         quant_rot({&l.wq, &l.wk, &l.wv}, xn, kHidden, T, 0);
+         gemv(l.wq, xn, T, bufA);
+         gemv(l.wk, xn, T, kproj);
+@@ -576,9 +597,10 @@
+         CK(op_kv_store(kout, l.kcache, T, pos0, iso3, st, pd));
+         CK(op_kv_store(vproj, l.vcache, T, pos0, iso3, st, pd));
+         CK(op_attention(qbuf, bufA, l.kcache, l.vcache, attn_o, T, pos0, iso3, cfg.ctx_max, st, pd, attn_part, tmode));
++        if (g_dbg_attn && T == 1) { CK(cudaStreamSynchronize(st)); g_dbg_attn(static_cast<int>(&l - L.data()), qbuf, l.kcache, l.vcache, pos0 + T); }
+         quant_rot({&l.wo}, attn_o, kInner, T, 1);
+         gemv(l.wo, attn_o, T, proj);
+-        CK(op_add_inplace(x, proj, static_cast<int64_t>(T) * kHidden, st));
++        add_resid(proj, T);
+     }
+ };
+ 
+@@ -749,15 +771,18 @@
+         return;
+     }
+     for (int il = 0; il < m.cfg.n_layers; ++il) {
++        if ((g_dbg_skip >> il) & 1u) continue;
+         const LayerD & l = m.L[static_cast<size_t>(il)];
+         if (l.is_attn) m.attention(l, T, pos0, m.cfg.kv_iso3);
+         else m.deltanet(l, T);
+         m.ffn(l, T);
++        if (tap) m.flush_resid(T);
+         if (tap) {
+             CK(cudaMemcpy(m.h_stage, m.x, bytes, cudaMemcpyDeviceToHost));
+             (*tap)(il, m.h_stage, T);
+         }
+     }
++    m.flush_resid(T);
+     CK(cudaMemcpy(x_host, m.x, bytes, cudaMemcpyDeviceToHost));
+ }
+ 
+diff -ruN /tmp/pristine46/qwen38-engine/src/cuda/ops.cu qwen38-engine/src/cuda/ops.cu
+--- /tmp/pristine46/qwen38-engine/src/cuda/ops.cu	2026-11-28 15:30:14.000000000 +0000
++++ qwen38-engine/src/cuda/ops.cu	2026-11-28 18:27:41.905117800 +0000
+@@ -968,6 +968,13 @@
+ 
+ bool g_attn_tiled_ref = false;
+ // iso3 decode v2 (QWEN_ATTN_DEC=1, default) or the split-K kernel (0); op_attention_set_dec2 for tests
++// E46 (exp45 only): 0 = production FP32 decode v2, 1 = int8 K QRES, 2 = int8 K two-term codebook (CB2); QWEN_ATTN_I8 or the setter
++int g_attn_i8 = [] { const char * e = std::getenv("QWEN_ATTN_I8"); return e ? std::atoi(e) : 0; }();
++void op_attention_set_i8(int m) { g_attn_i8 = m; }
++int g_dec_nsl_override = 0;   // 0 = kDecSlices
++void op_attention_set_nsl(int n) { g_dec_nsl_override = n; }
++cudaError_t launch_attn_i8_qres(const float *, const uint8_t *, const uint8_t *, float *, int, int, const int *, int, cudaStream_t);
++cudaError_t launch_attn_i8_cb2(const float *, const uint8_t *, const uint8_t *, float *, int, int, const int *, int, cudaStream_t);
+ bool g_attn_dec2 = [] { const char * e = std::getenv("QWEN_ATTN_DEC"); return e ? std::atoi(e) != 0 : true; }();
+ void op_attention_set_dec2(bool on) { g_attn_dec2 = on; }
+ void op_attention_set_tiled_ref(bool on) { g_attn_tiled_ref = on; }
+@@ -987,6 +994,35 @@
+     return rows * NH * (HD + 2);
+ }
+ 
++namespace {
++// E45 Area B: residual add + RMSNorm in one launch and RMSNorm with all 20 loads per thread in flight. Same per-thread element
++// order (t, t+256, ...), the same FP32 add, the same block_sum and the same scale expression as add_kernel + rmsnorm_rows_kernel,
++// so x and y are bit-identical (bench/fuse_bench.cu: 0 of 1500 rows differ).
++template <int PER>
++__global__ void __launch_bounds__(256) add_rmsnorm_v2_kernel(float * __restrict__ x, const float * __restrict__ yadd, const float * __restrict__ w,
++                                                             float * __restrict__ out, int n, float eps) {
++    __shared__ float red[8];
++    float * xr = x + static_cast<int64_t>(blockIdx.x) * n;
++    const float * yr = yadd ? yadd + static_cast<int64_t>(blockIdx.x) * n : nullptr;
++    float * orow = out + static_cast<int64_t>(blockIdx.x) * n;
++    float v[PER];
++#pragma unroll
++    for (int k = 0; k < PER; ++k) v[k] = yr ? xr[threadIdx.x + k * 256] + yr[threadIdx.x + k * 256] : xr[threadIdx.x + k * 256];
++    float ss = 0.0f;
++#pragma unroll
++    for (int k = 0; k < PER; ++k) { if (yr) xr[threadIdx.x + k * 256] = v[k]; ss += v[k] * v[k]; }
++    ss = block_sum(ss, red);
++    const float scale = 1.0f / sqrtf(ss / static_cast<float>(n) + eps);
++#pragma unroll
++    for (int k = 0; k < PER; ++k) orow[threadIdx.x + k * 256] = v[k] * scale * (w ? w[threadIdx.x + k * 256] : 1.0f);
++}
++}  // namespace
++// x += yadd (when not null), y = rmsnorm(x) * w, rows of n = 5120 floats
++cudaError_t op_add_rmsnorm_rows(float * x, const float * yadd, const float * w, float * y, int n, int rows, float eps, cudaStream_t s) {
++    if (n != 5120) return cudaErrorInvalidValue;
++    add_rmsnorm_v2_kernel<20><<<rows, 256, 0, s>>>(x, yadd, w, y, n, eps);
++    return cudaGetLastError();
++}
+ cudaError_t op_rmsnorm_rows(const float * x, const float * w, float * y, int n, int rows, float eps, cudaStream_t s) {
+     rmsnorm_rows_kernel<<<rows, 256, 0, s>>>(x, w, y, n, eps);
+     return cudaGetLastError();
+@@ -1060,9 +1096,12 @@
+         // device), at least 256 positions per warp, at most kVerifySlices slices (the part buffer holds vt x kVerifySlices rows per head)
+         // The slice count must not depend on T for T <= vt: an MTP verify row then sums exactly like the single-token
+         // decode row of the same position, so speculative decoding stays lossless.
+-        int nsl = std::min(ctx_max / 256, kDecSlices);
++        int nsl = std::min(ctx_max / 256, g_dec_nsl_override > 0 ? g_dec_nsl_override : kDecSlices);
+         nsl = std::max(kDecWarps, nsl / kDecWarps * kDecWarps);
+         const dim3 g2(T * NKV, nsl / kDecWarps);
++        if (g_attn_i8 == 1) { const cudaError_t e = launch_attn_i8_qres(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache), part, T, pos0, pos_dev, nsl, s); if (e != cudaSuccess) return e; }
++        else if (g_attn_i8 == 2) { const cudaError_t e = launch_attn_i8_cb2(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache), part, T, pos0, pos_dev, nsl, s); if (e != cudaSuccess) return e; }
++        else
+         attention_kernel_decode_iso3<0><<<g2, kDecWarps * 32, 0, s>>>(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache),
+                                                                         part, pos0, pos_dev, nsl);
+         attention_combine_n<<<grid, 256, 0, s>>>(part, qfull, attn_o, nsl);
+diff -ruN /tmp/pristine46/qwen38-engine/src/cuda/ops.cuh qwen38-engine/src/cuda/ops.cuh
+--- /tmp/pristine46/qwen38-engine/src/cuda/ops.cuh	2026-11-28 15:30:14.000000000 +0000
++++ qwen38-engine/src/cuda/ops.cuh	2026-11-28 18:13:28.428508164 +0000
+@@ -8,7 +8,8 @@
+ 
+ // y[r] = x[r] / sqrt(mean(x[r]^2) + eps) * w   (w may be null). Rows are `n` floats; x may alias y.
+ cudaError_t op_rmsnorm_rows(const float * x, const float * w, float * y, int n, int rows, float eps, cudaStream_t s);
+-cudaError_t op_add_inplace(float * x, const float * y, int64_t n, cudaStream_t s);          // x += y
++cudaError_t op_add_inplace(float * x, const float * y, int64_t n, cudaStream_t s);
++cudaError_t op_add_rmsnorm_rows(float * x, const float * yadd, const float * w, float * y, int n, int rows, float eps, cudaStream_t s);   // E45 (exp45 only)          // x += y
+ cudaError_t op_silu_mul(float * g, const float * u, int64_t n, cudaStream_t s);              // g = silu(g) * u
+ // ssm_out of a Gated DeltaNet layer (gdn_v_grouped=1): permute the value heads of attn_o [T][6144] from tiled
+ // order v into grouped order v' = 3 * (v % 16) + v / 16, in place into dst (src may not alias dst).
+diff -ruN /tmp/pristine46/qwen38-engine/src/cuda/ternary_gemv.cu qwen38-engine/src/cuda/ternary_gemv.cu
+--- /tmp/pristine46/qwen38-engine/src/cuda/ternary_gemv.cu	2026-11-28 15:30:14.000000000 +0000
++++ qwen38-engine/src/cuda/ternary_gemv.cu	2026-11-28 18:39:15.102192835 +0000
+@@ -773,6 +773,62 @@
+ // rotated values while they are still in shared memory (one launch and one global round trip less per GEMV input).
+ // Warp w of the block handles positions 256 i + 32 w + lane, i.e. Q8_1 block 8 i + w of the 1024-value block, with the
+ // same shuffles and the same rounding as actq8_kernel, so qx / dx / sx are bit-identical to rotate -> quantize.
++// E46 (exp45 only): bit-exact register/shuffle FWHT, see bench/rot_bench.cu
++__global__ void __launch_bounds__(256) rotate_q8_v2(const float * __restrict__ x, const float * __restrict__ signs, float * __restrict__ y, int width,
++                                                    int8_t * __restrict__ qx, float * __restrict__ dx, float * __restrict__ sx) {
++    __shared__ float4 sb[2][256];
++    const int t = blockIdx.y, blk = blockIdx.x, tid = threadIdx.x;
++    const int64_t base = static_cast<int64_t>(t) * width + static_cast<int64_t>(blk) * 1024;
++    const float4 xa = reinterpret_cast<const float4 *>(x + base)[tid];
++    const float4 sa = reinterpret_cast<const float4 *>(signs + static_cast<int64_t>(blk) * 1024)[tid];
++    float v0 = xa.x * sa.x, v1 = xa.y * sa.y, v2 = xa.z * sa.z, v3 = xa.w * sa.w;
++    {   // h = 1: pairs (0,1), (2,3)
++        const float a0 = v0, b0 = v1, a1 = v2, b1 = v3;
++        v0 = a0 + b0; v1 = a0 - b0; v2 = a1 + b1; v3 = a1 - b1;
++    }
++    {   // h = 2: pairs (0,2), (1,3)
++        const float a0 = v0, b0 = v2, a1 = v1, b1 = v3;
++        v0 = a0 + b0; v2 = a0 - b0; v1 = a1 + b1; v3 = a1 - b1;
++    }
++#pragma unroll
++    for (int m = 1; m < 32; m <<= 1) {   // h = 4 m: partner thread tid ^ m, same slot
++        const bool lo = (tid & m) == 0;
++        const float p0 = __shfl_xor_sync(0xffffffffu, v0, m), p1 = __shfl_xor_sync(0xffffffffu, v1, m);
++        const float p2 = __shfl_xor_sync(0xffffffffu, v2, m), p3 = __shfl_xor_sync(0xffffffffu, v3, m);
++        v0 = lo ? v0 + p0 : p0 - v0; v1 = lo ? v1 + p1 : p1 - v1;
++        v2 = lo ? v2 + p2 : p2 - v2; v3 = lo ? v3 + p3 : p3 - v3;
++    }
++#pragma unroll
++    for (int st = 0; st < 3; ++st) {   // h = 128, 256, 512: partner thread tid ^ (32 << st), through shared memory
++        const int m = 32 << st;
++        float4 * buf = sb[st & 1];
++        buf[tid] = make_float4(v0, v1, v2, v3);
++        __syncthreads();
++        const float4 p = buf[tid ^ m];
++        const bool lo = (tid & m) == 0;
++        v0 = lo ? v0 + p.x : p.x - v0; v1 = lo ? v1 + p.y : p.y - v1;
++        v2 = lo ? v2 + p.z : p.z - v2; v3 = lo ? v3 + p.w : p.w - v3;
++    }
++    const float r0 = v0 * 0.03125f, r1 = v1 * 0.03125f, r2 = v2 * 0.03125f, r3 = v3 * 0.03125f;
++    reinterpret_cast<float4 *>(y + base)[tid] = make_float4(r0, r1, r2, r3);
++    float amax = fmaxf(fmaxf(fabsf(r0), fabsf(r1)), fmaxf(fabsf(r2), fabsf(r3)));
++#pragma unroll
++    for (int off = 1; off < 8; off <<= 1) amax = fmaxf(amax, __shfl_xor_sync(0xffffffffu, amax, off));
++    const float dq = amax / 127.0f;
++    const float inv = dq > 0.0f ? 1.0f / dq : 0.0f;
++    const int q0 = max(-127, min(127, __float2int_rn(r0 * inv))), q1 = max(-127, min(127, __float2int_rn(r1 * inv)));
++    const int q2 = max(-127, min(127, __float2int_rn(r2 * inv))), q3 = max(-127, min(127, __float2int_rn(r3 * inv)));
++    reinterpret_cast<char4 *>(qx + base)[tid] = make_char4(static_cast<signed char>(q0), static_cast<signed char>(q1), static_cast<signed char>(q2), static_cast<signed char>(q3));
++    int qsum = q0 + q1 + q2 + q3;
++#pragma unroll
++    for (int off = 1; off < 8; off <<= 1) qsum += __shfl_xor_sync(0xffffffffu, qsum, off);
++    if ((tid & 7) == 0) {
++        const int64_t b = static_cast<int64_t>(t) * (width / 32) + static_cast<int64_t>(blk) * 32 + (tid >> 3);
++        dx[b] = dq;
++        sx[b] = dq * static_cast<float>(qsum);
++    }
++}
++
+ __global__ void rotate_q8_kernel(const float * __restrict__ x, const float * __restrict__ signs, float * __restrict__ y, int width,
+                                  int8_t * __restrict__ qx, float * __restrict__ dx, float * __restrict__ sx) {
+     __shared__ float v[1024];
+@@ -1199,6 +1255,9 @@
+ 
+ cudaError_t ternary_rotate_q8(const float * x, const float * signs, float * y, int width, int T, const ActQ8 & a, cudaStream_t s) {
+     if (width % 1024 != 0 || T < 1 || T > a.T_max || width > a.in_max) return cudaErrorInvalidValue;
++    static const bool v2 = [] { const char * e = std::getenv("QWEN_ROT_V2"); return e && std::atoi(e) != 0; }();
++    if (v2) rotate_q8_v2<<<dim3(static_cast<unsigned>(width / 1024), static_cast<unsigned>(T)), 256, 0, s>>>(x, signs, y, width, a.qx, a.dx, a.sx);
++    else
+     rotate_q8_kernel<<<dim3(static_cast<unsigned>(width / 1024), static_cast<unsigned>(T)), 256, 0, s>>>(x, signs, y, width, a.qx, a.dx, a.sx);
+     return cudaGetLastError();
+ }
+--- /tmp/pristine46/qwen38-engine/CMakeLists.txt	2026-11-28 15:30:14.000000000 +0000
++++ qwen38-engine/CMakeLists.txt	2026-11-28 18:27:41.905117800 +0000
+@@ -101,7 +101,7 @@
+ # Stage 3 CUDA kernels (sm_61): quantized GEMV, FP32 operators, iso3 KV store, and the GPU layer runner.
+ add_library(gpu_cuda STATIC
+   src/cuda/gemv.cu src/cuda/dp4a_gemv.cu src/cuda/ops.cu src/cuda/iso3_quant.cu src/cuda/q8_gemv.cu src/cuda/gpu_layers.cu src/cuda/ternary_gemv.cu src/cuda/head_topk.cu
+-  src/cuda/ternary_f16.cu)
++  src/cuda/ternary_f16.cu src/cuda/attn_i8_qres.cu src/cuda/attn_i8_cb2.cu)
+ target_include_directories(gpu_cuda PUBLIC src/cuda src/common src/packer)
+ target_link_libraries(gpu_cuda PUBLIC CUDA::cudart CUDA::cublas)
+ # The iso3 quantizer must reproduce the CPU bytes exactly, so fused multiply-add contraction is off in that file only.

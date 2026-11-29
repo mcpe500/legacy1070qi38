@@ -1,0 +1,6 @@
+state prefix 101957 tokens + continuation 64 + 128 teacher-forced decode steps (greedy ids of the production run), reference mode fp32
+fp32     mean NLL 0.28455 PPL 1.3292
+fp32:40  vs fp32: KLD mean 3.163e-04 median 6.814e-05 p95 1.398e-03 max 4.312e-03 | top-1 128/128 | PPL 1.3307 | dNLL +0.00117 +- 0.00122
+fp32:48  vs fp32: KLD mean 3.231e-04 median 7.210e-05 p95 1.392e-03 max 2.500e-03 | top-1 127/128 | PPL 1.3318 | dNLL +0.00195 +- 0.00167
+qres     vs fp32: KLD mean 3.652e-04 median 7.866e-05 p95 1.427e-03 max 4.071e-03 | top-1 128/128 | PPL 1.3297 | dNLL +0.00043 +- 0.00176
+cb2      vs fp32: KLD mean 3.114e-04 median 5.477e-05 p95 1.653e-03 max 3.170e-03 | top-1 128/128 | PPL 1.3304 | dNLL +0.00094 +- 0.00118

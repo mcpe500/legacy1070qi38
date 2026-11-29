@@ -1,0 +1,22 @@
+file Ternary-Bonsai-2.5-27B-PTQ1_0.gguf  data base 11120992  PTQ1_0 groups scanned 209920000 (all)
+weights 26869760000, zero weights 8802265084 = 32.759 %, invalid payload bytes 0, groups with scale 0: 0
+groups with >= 128 of 128 weights zero:          0 = 0.00000 %
+groups with >= 120 of 128 weights zero:          0 = 0.00000 %
+groups with >= 112 of 128 weights zero:          0 = 0.00000 %
+groups with >=  96 of 128 weights zero:          0 = 0.00000 %
+groups with >=  80 of 128 weights zero:          0 = 0.00000 %
+groups with >=  64 of 128 weights zero:          0 = 0.00000 %
+zeros per group: p5 42, p50 42, p95 42, p99.9 42, max 42
+tensor kind              zero %  all-0 grp >=96 zero grp
+attn_gate                32.745          0            0
+attn_k                   32.729          0            0
+attn_output              32.744          0            0
+attn_q                   32.716          0            0
+attn_qkv                 32.764          0            0
+attn_v                   32.742          0            0
+ffn_down                 32.765          0            0
+ffn_gate                 32.742          0            0
+ffn_up                   32.767          0            0
+output.weight            32.789          0            0
+ssm_out                  32.752          0            0
+token_embd.weight        32.800          0            0

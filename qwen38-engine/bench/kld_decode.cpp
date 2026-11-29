@@ -22,7 +22,8 @@
 #include "engine.hpp"
 
 void op_attention_set_dec2(bool on);
-void op_attention_set_i8(bool on);
+void op_attention_set_i8(int mode);   // src/cuda/ops.cu: 0 = FP32 decode v2, 1 = int8 K (QRES)
+void op_attention_set_nsl(int n);   // src/cuda/ops.cu (tests): decode slice count, 0 = default
 
 static std::vector<std::string> split(const std::string & s, char c) {
     std::vector<std::string> o; std::stringstream ss(s); std::string t;
@@ -59,8 +60,11 @@ int main(int argc, char ** argv) {
     std::vector<float> logits(V);
     std::vector<std::vector<float>> lp(modes.size());
     for (size_t mi = 0; mi < modes.size(); ++mi) {
-        const std::string & md = modes[mi];
-        op_attention_set_i8(md == "i8");
+        const std::string & mfull = modes[mi];
+        const size_t colon = mfull.find(':');
+        const std::string md = mfull.substr(0, colon);               // "fp32", "i8" or "split", optional ":NSL" slice count
+        op_attention_set_nsl(colon == std::string::npos ? 56 : std::atoi(mfull.c_str() + colon + 1));
+        op_attention_set_i8(md == "i8" ? 1 : 0);
         op_attention_set_dec2(md != "split");
         const auto t0 = std::chrono::steady_clock::now();
         eng.reset();
@@ -78,7 +82,7 @@ int main(int argc, char ** argv) {
             for (int v = 0; v < V; ++v) dst[v] = static_cast<float>(logits[v] - lse);
         }
         const auto t2 = std::chrono::steady_clock::now();
-        std::fprintf(stderr, "mode %-6s prefill %.1f s, %d decode steps %.1f s\n", md.c_str(), std::chrono::duration<double>(t1 - t0).count(), M,
+        std::fprintf(stderr, "mode %-9s prefill %.1f s, %d decode steps %.1f s\n", mfull.c_str(), std::chrono::duration<double>(t1 - t0).count(), M,
                      std::chrono::duration<double>(t2 - t1).count());
     }
     std::printf("context %d tokens + %d teacher-forced decode steps (positions %d .. %d), reference mode = %s\n", P, M, P, P + M - 1, modes[0].c_str());
