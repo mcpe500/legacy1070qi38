@@ -31,12 +31,13 @@ sudo apt install build-essential cmake ninja-build git python3 curl   # CUDA Too
 ### 1. Clone dan build
 
 ```bash
-git clone --recurse-submodules https://github.com/mcpe500/legacy1070qi38.git
+git clone --recurse-submodules --shallow-submodules https://github.com/mcpe500/legacy1070qi38.git
 cd legacy1070qi38                       # untuk hasil terbaru: git checkout exp/dfly2-shared-kv
 
 # a) ggml dari submodule engine/llama.cpp (fork iso3, commit 36dbad3), sekali saja (~20 menit)
 cmake -S engine/llama.cpp -B engine/llama.cpp/build-iso3 \
-  -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=61 -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF
+  -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=61 -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF \
+  -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF   # tanpa unduhan aset WebUI llama.cpp (gagal di clone shallow)
 cmake --build engine/llama.cpp/build-iso3 -j4
 
 # b) engine

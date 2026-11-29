@@ -156,7 +156,7 @@ dan diagram di atas.
 Butuh Python 3.8+ (3.10 yang diuji). Tidak ada dependensi pip.
 
 ```bash
-git clone --recurse-submodules https://github.com/mcpe500/legacy1070qi38.git
+git clone --recurse-submodules --shallow-submodules https://github.com/mcpe500/legacy1070qi38.git
 cd legacy1070qi38
 
 # Perkirakan budget tanpa memuat model
@@ -178,11 +178,12 @@ Prasyarat: CUDA Toolkit 12.x (`sm_61`), driver NVIDIA, CMake ≥ 3.20, Ninja, g+
 (fork iso3, commit `36dbad3`):
 
 ```bash
-git clone --recurse-submodules https://github.com/mcpe500/legacy1070qi38.git
+git clone --recurse-submodules --shallow-submodules https://github.com/mcpe500/legacy1070qi38.git
 cd legacy1070qi38                       # hasil terbaru: git checkout exp/dfly2-shared-kv
 
 cmake -S engine/llama.cpp -B engine/llama.cpp/build-iso3 \
-  -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=61 -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF
+  -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=61 -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF \
+  -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF   # tanpa unduhan aset WebUI llama.cpp (gagal di clone shallow)
 cmake --build engine/llama.cpp/build-iso3 -j4
 
 cd qwen38-engine
