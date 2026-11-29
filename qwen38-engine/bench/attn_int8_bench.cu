@@ -86,6 +86,9 @@ __global__ void __launch_bounds__(kDecWarps * 32, MINB) attn_i8(const float * __
     __shared__ float2 s_cb[64];
     __shared__ unsigned s_c8[4096];   // (8 code bits | 4 sign bits << 8) -> 4 int8 codebook values (byte k = element k)
     __shared__ int s_t8[8];
+#ifdef CB2
+    __shared__ unsigned s_c2[64];   // pair index (as s_cb) -> bytes [T1(el0), T1(el1), T2(el0), T2(el1)]: c = cbmax/A * (T1 + T2/256)
+#endif
     const int tid = threadIdx.x, warp = tid >> 5, lane = tid & 31;
     const float cbmax = iso3_codebook[7];
     if (tid < 64) {
@@ -94,6 +97,17 @@ __global__ void __launch_bounds__(kDecWarps * 32, MINB) attn_i8(const float * __
     }
     if (tid < 8) s_t8[tid] = __float2int_rn(iso3_codebook[tid] * (CB_A / cbmax));
     __syncthreads();
+#ifdef CB2
+    if (tid < 64) {
+        const int e = tid, k0 = (e & 3) | (((e >> 4) & 1) << 2), k1 = ((e >> 2) & 3) | (((e >> 5) & 1) << 2);
+        const float u0 = iso3_codebook[k0] * (CB_A / cbmax), u1 = iso3_codebook[k1] * (CB_A / cbmax);
+        const int a0 = s_t8[k0], a1 = s_t8[k1];
+        const int b0 = max(-127, min(127, __float2int_rn((u0 - static_cast<float>(a0)) * 256.0f)));
+        const int b1 = max(-127, min(127, __float2int_rn((u1 - static_cast<float>(a1)) * 256.0f)));
+        s_c2[e] = (a0 & 0xFF) | ((a1 & 0xFF) << 8) | ((b0 & 0xFF) << 16) | (static_cast<unsigned>(b1 & 0xFF) << 24);
+    }
+    __syncthreads();
+#endif
     for (int e = tid; e < 4096; e += kDecWarps * 32) {
         unsigned w = 0;
 #pragma unroll
@@ -115,7 +129,7 @@ __global__ void __launch_bounds__(kDecWarps * 32, MINB) attn_i8(const float * __
         pw[k] = iso3_quat_w[gi0 + k]; px[k] = -iso3_quat_x[gi0 + k]; py[k] = -iso3_quat_y[gi0 + k]; pz[k] = -iso3_quat_z[gi0 + k];
     }
     int q8lo[QG], q8hi[QG];
-#ifdef QRES
+#if defined(QRES) || defined(CB2)
     int q8blo[QG], q8bhi[QG];
 #endif
     float ksc[QG], m[QG], l[QG], o[QG][8];
@@ -143,7 +157,7 @@ __global__ void __launch_bounds__(kDecWarps * 32, MINB) attn_i8(const float * __
         int qi[8];
 #pragma unroll
         for (int k = 0; k < 8; ++k) qi[k] = __float2int_rn(qf[k] * inv);
-#ifdef QRES
+#if defined(QRES) || defined(CB2)
         int qb[8];
 #pragma unroll
         for (int k = 0; k < 8; ++k) qb[k] = max(-127, min(127, __float2int_rn((qf[k] * inv - static_cast<float>(qi[k])) * 256.0f)));
@@ -152,7 +166,7 @@ __global__ void __launch_bounds__(kDecWarps * 32, MINB) attn_i8(const float * __
 #endif
         q8lo[r] = (qi[0] & 0xFF) | ((qi[1] & 0xFF) << 8) | ((qi[2] & 0xFF) << 16) | (qi[3] << 24);
         q8hi[r] = (qi[4] & 0xFF) | ((qi[5] & 0xFF) << 8) | ((qi[6] & 0xFF) << 16) | (qi[7] << 24);
-#ifdef QRES
+#if defined(QRES) || defined(CB2)
         ksc[r] = amax * cbmax * (1.0f / (127.0f * 256.0f * CB_A));
 #else
         ksc[r] = amax * cbmax * (1.0f / (127.0f * CB_A));
@@ -172,15 +186,32 @@ __global__ void __launch_bounds__(kDecWarps * 32, MINB) attn_i8(const float * __
             for (int pp = 0; pp < 8; ++pp) {
                 const int j = j0 + c * 8 + pp;
                 unsigned wlo = 0, whi = 0;
+#ifdef CB2
+                unsigned t1lo = 0, t1hi = 0, t2lo = 0, t2hi = 0;
+#endif
                 if (FULL || j < je) {
                     const uint8_t * kb = kc + (static_cast<int64_t>(j) * 8 + g * 2 + hf) * 50;
                     const uint32_t qs = __ldg(reinterpret_cast<const unsigned short *>(kb + 2 + gi0));
                     const uint32_t sg = __ldg(kb + 34 + (gi0 >> 1));
+#ifdef CB2
+                    const unsigned e0 = s_c2[(qs & 15u) | ((sg & 3u) << 4)], e1 = s_c2[((qs >> 4) & 15u) | (((sg >> 2) & 3u) << 4)];
+                    const unsigned e2 = s_c2[((qs >> 8) & 15u) | (((sg >> 4) & 3u) << 4)], e3 = s_c2[((qs >> 12) & 15u) | (((sg >> 6) & 3u) << 4)];
+                    t1lo = __byte_perm(e0, e1, 0x5410); t2lo = __byte_perm(e0, e1, 0x7632);
+                    t1hi = __byte_perm(e2, e3, 0x5410); t2hi = __byte_perm(e2, e3, 0x7632);
+#else
                     wlo = s_c8[(qs & 0xFFu) | ((sg & 0xFu) << 8)];
                     whi = s_c8[((qs >> 8) & 0xFFu) | ((sg >> 4) << 8)];
+#endif
                 }
 #pragma unroll
-#ifdef QRES
+#if defined(CB2)
+                for (int r = 0; r < QG; ++r) {
+                    const int d1 = __dp4a(static_cast<int>(t1hi), q8hi[r], __dp4a(static_cast<int>(t1lo), q8lo[r], 0));
+                    int d2 = __dp4a(static_cast<int>(t1hi), q8bhi[r], __dp4a(static_cast<int>(t1lo), q8blo[r], 0));
+                    d2 = __dp4a(static_cast<int>(t2hi), q8hi[r], __dp4a(static_cast<int>(t2lo), q8lo[r], d2));
+                    pv[r][pp] = (d1 << 8) + d2;
+                }
+#elif defined(QRES)
                 for (int r = 0; r < QG; ++r) {
                     const int d1 = __dp4a(static_cast<int>(whi), q8hi[r], __dp4a(static_cast<int>(wlo), q8lo[r], 0));
                     const int d2 = __dp4a(static_cast<int>(whi), q8bhi[r], __dp4a(static_cast<int>(wlo), q8blo[r], 0));
