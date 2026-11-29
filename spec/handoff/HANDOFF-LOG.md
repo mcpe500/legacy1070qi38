@@ -444,3 +444,16 @@ Daftar open questions yang belum terjawab (update saat resolved):
 [Post-bootstrap] [UPDATE] PR #51 diperbarui dengan tabel kuantisasi, matriks konteks 512/4K/16K/32K/64K/128K, dan tabel intelligence
   → Lihat spec/specs/assets/qwen38-engine-128k-context.svg, spec/research/CLAIMS.md C-73..C-88
 ```
+
+### `exp/dfly2-shared-kv`: Bonsai 2.5 102K, paket E46 ke produksi, replikasi satu perintah (2026-11-29)
+
+```
+[Post-bootstrap] [FINDING] Bonsai 2.5 PTQ1_0 102K (request ChatML 102.021 token, 256 token): decode 16,06 → 16,46 tok/s default (fusi add+RMSNorm + rotasi FWHT register, bit-identik) dan 18,2 tok/s dengan QWEN_ATTN_I8=1 (KLD 3,65e-4 vs lantai noise FP32 3,16e-4); prefill 102K 55,4 tok/s (E45-E48)
+[Post-bootstrap] [FINDING] nsys 102K per token: GEMV 29,7 ms (dekat batas bandwidth 25,7) · attention 25,5 · DeltaNet 2,6 · rotasi 1,5 · RMSNorm 1,4; VRAM 7.252 MiB dari 7.373 (E45)
+[Post-bootstrap] [DECISION] Dicoret dengan bukti: trik bit-packing/SWAR/float8 GEMV, producer-consumer attention, sparsitas aktivasi, block-zero PTQ1_0, self-spec layer skip, page-sparse 10 %, V int8, optimasi DeltaNet (E27-E46)
+[Post-bootstrap] [DECISION] Kernel verify multi-baris dan PLD-only verify tidak masuk produksi: bit-exact/lossless tetapi tanpa gain (PLD hit 3 %, MR hanya T=4 lebih cepat); bukti di qwen38-engine/bench/e47/ (E47)
+[Post-bootstrap] [TEST] Produksi (ebdc9c6): SASS gate PASS, verify_t17 32/32, ptq1_lpg 57/57, ternary_ab 180/180, dn_rollback 9/9, attn_long_test PASS; 102K ids identik 256/256 dengan bb09b16 di semua konfigurasi (E48)
+[Post-bootstrap] [UPDATE] Replikasi: scripts/get_models.sh (unduh + sha256), bench/repro/repro_102k.sh (prompt persis + ids referensi + KLD opsional, diuji end-to-end), README root/engine dan docs/STATUS.md diperbarui
+[Post-bootstrap] [OPEN] Kualitas retrieval > 32K belum diukur; spekulasi di 102K belum menang (blok MTP tak muat VRAM); drafter DFly2 shared-KV (issue #70) masih eksperimen
+  → Lihat qwen38-engine/docs/STATUS.md, spec/AGENTS/KIRO-USAGE.md E37-E48, qwen38-engine/bench/repro/
+```
