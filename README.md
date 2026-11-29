@@ -8,7 +8,32 @@ Lisensi: Apache 2.0.
 
 ![Arsitektur qwen38-engine dan jalur konteks panjang](spec/specs/assets/qwen38-engine-128k-context.svg)
 
-## Status (2026-11-19)
+## Status terbaru (2026-11-29)
+
+Model utama sekarang **Ternary Bonsai 2.5 27B `PTQ1_0`** (1,75 bit/bobot, 5,99 GB): seluruh 64 layer muat di GPU 8 GB.
+Semua angka diukur di mesin acuan (GTX 1070 Ti, driver 580.178.04, CUDA 12.6, Ryzen 5 2400G, 16 GB), `temperature=0`,
+`seed=42`, satu proses GPU. Posisi lengkap, kelengkapan, dan ide yang dicoret beserta buktinya:
+[`qwen38-engine/docs/STATUS.md`](qwen38-engine/docs/STATUS.md).
+
+| Skenario (Bonsai 2.5, `qwen38-engine`) | Hasil |
+|---|---|
+| Request ChatML 102.021 token, decode 256 token — default | **16,5 tok/s**, token identik dengan versi sebelumnya |
+| idem, attention int8-K (`QWEN_ATTN_I8=1`) | **18,2 tok/s**, KLD 102K di lantai noise FP32 |
+| Prefill 102K | 55,4 tok/s |
+| Konteks 4K, coding, tanpa MTP / dengan MTP bawaan 2.5 | 26,65 / 44,13 tok/s (MTP lossless) |
+| Needle 32K + round-trip state | PASS, decode 18,94 tok/s |
+
+Perbandingan: llama.cpp + Qwen3.8-27B Q4_K_M mencapai 2,85 tok/s pada konteks pendek (C-54). Bonsai 2.5 lebih jauh dari
+referensi Qwen dalam perplexity (WikiText-2 10,245 vs Qwen Q4_K_M 5,916), jadi kecepatan ini dibayar dengan kualitas.
+
+**Replikasi satu jalur:** build (bagian *Mulai cepat*), `qwen38-engine/scripts/get_models.sh`, lalu
+`qwen38-engine/bench/repro/repro_102k.sh`. Prompt 102K dan ids keluaran referensi ikut di repo, jadi hasilnya bisa
+dicek token per token.
+
+Rantai riset lengkap setiap optimasi (hipotesis → aksi → angka → keputusan, E1–E48):
+[`spec/AGENTS/KIRO-USAGE.md`](spec/AGENTS/KIRO-USAGE.md).
+
+## Riwayat status (2026-11-19)
 
 Repositori sekarang berisi **dua jalur eksekusi** yang saling melengkapi:
 
@@ -131,7 +156,7 @@ dan diagram di atas.
 Butuh Python 3.8+ (3.10 yang diuji). Tidak ada dependensi pip.
 
 ```bash
-git clone --recurse-submodules https://github.com/mcpe500/legacy1070qi38.git
+git clone --recurse-submodules --shallow-submodules https://github.com/mcpe500/legacy1070qi38.git
 cd legacy1070qi38
 
 # Perkirakan budget tanpa memuat model
@@ -148,30 +173,41 @@ Daftar subcommand dan batasnya ada di [`tools/README.md`](tools/README.md).
 
 ### 2. Build engine khusus
 
-Engine memakai header dan pustaka `libggml` dari build llama.cpp yang sama. Contoh di bawah memakai
-submodule fork `iso3` yang sudah ada di repo:
+Prasyarat: CUDA Toolkit 12.x (`sm_61`), driver NVIDIA, CMake ≥ 3.20, Ninja, g++ ≥ 11, Python 3.8+ (tabel versi acuan di
+[`qwen38-engine/README.md`](qwen38-engine/README.md#prasyarat)). Engine memakai `libggml` dari submodule `engine/llama.cpp`
+(fork iso3, commit `36dbad3`):
 
 ```bash
-# Bangun baseline llama.cpp sekali
-cmake -S engine/llama.cpp -B "$HOME/llama.cpp/build-iso3" \
-  -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=61 -DCMAKE_BUILD_TYPE=Release
-cmake --build "$HOME/llama.cpp/build-iso3" -j4
+git clone --recurse-submodules --shallow-submodules https://github.com/mcpe500/legacy1070qi38.git
+cd legacy1070qi38                       # hasil terbaru: git checkout exp/dfly2-shared-kv
 
-# Bangun qwen38-engine
+cmake -S engine/llama.cpp -B engine/llama.cpp/build-iso3 \
+  -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=61 -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF \
+  -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF   # tanpa unduhan aset WebUI llama.cpp (gagal di clone shallow)
+cmake --build engine/llama.cpp/build-iso3 -j4
+
 cd qwen38-engine
 cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release \
-  -DLLAMA_SRC="$HOME/kiroween-2026/legacy1070qi38/engine/llama.cpp" \
-  -DLLAMA_BUILD="$HOME/llama.cpp/build-iso3"
+  -DLLAMA_SRC="$PWD/../engine/llama.cpp" -DLLAMA_BUILD="$PWD/../engine/llama.cpp/build-iso3"
 ninja -C build -j4
+scripts/sass_gate.sh                    # harus PASS
+scripts/get_models.sh                   # Bonsai 2.5 (5,99 GB) + sha256; "qwen" untuk Qwen Q4_K_M
 ```
 
-Sesuaikan `LLAMA_SRC` dengan lokasi checkout repo. Build wajib memakai `ninja -j4`; jalankan
-`scripts/setup.sh` lebih dahulu untuk memeriksa CUDA, driver, CPU, RAM, dan tool yang dibutuhkan.
+Build wajib memakai `ninja -j4`; `scripts/setup.sh` memeriksa CUDA, driver, CPU, RAM, dan tool yang dibutuhkan.
 
 ### 3. Jalankan Qwen atau Bonsai
 
 ```bash
 cd qwen38-engine
+
+# Ternary Bonsai 2.5 (model utama): template ChatML + --parse-special
+taskset -c 0-3 ./build/qwen38-engine -m "$HOME/models/27b-bonsai-2.5/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf" \
+  --gpu-layers auto --ctx 4096 --parse-special --temp 0 --seed 42 -n 128 \
+  -p $'<|im_start|>user\nExplain what a hash map is in two sentences.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n'
+
+# Reproduksi angka 102K (prefill sekali ~31 menit, lalu 3 konfigurasi decode)
+bench/repro/repro_102k.sh
 
 # Qwen K-quant: hybrid CPU/GPU, auto-fit, KV iso3
 taskset -c 0-3 ./build/qwen38-engine \
@@ -211,6 +247,10 @@ spec/handoff/      HANDOFF-LOG.md (append-only), catatan sesi
 qwen38-engine/     engine khusus: CUDA/CPU, loader, sampler, server, WebUI, tests, bench
 qwen38-engine/tools/bonsai_mtp_train/  korpus, distilasi, dan injeksi head MTP Bonsai
 qwen38-engine/docs/AFK_STATUS.md  status lengkap Stage 1–5 dan eksperimen
+qwen38-engine/docs/STATUS.md      posisi terbaru + kelengkapan (2026-11-29)
+qwen38-engine/scripts/get_models.sh  unduh + verifikasi model GGUF
+qwen38-engine/bench/repro/        reproduksi 102K: prompt persis, ids referensi, skrip satu perintah
+qwen38-engine/bench/e45..e47/     bukti eksperimen E45–E47 (profil nsys, KLD, kernel prototipe)
 tools/legacy.py    CLI satu file, hanya library standar
 tools/agent/       pemantau GitHub untuk komentar /kiro
 engine/llama.cpp  fork llama.cpp sebagai submodule (iso3)
