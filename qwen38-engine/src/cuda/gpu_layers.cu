@@ -107,6 +107,8 @@ struct GpuLayers::Impl {
     float * bmax_dev = nullptr;
     int * lists_dev = nullptr, * counts_dev = nullptr;
     const uint8_t * sparse_kc = nullptr;
+    const uint8_t * sparse_vc = nullptr;
+    int * flags_dev = nullptr;
     // MTP block (cfg.mtp)
     LayerD mtpL;
     WMat eh_w;
@@ -421,6 +423,7 @@ struct GpuLayers::Impl {
             bmax_dev = pl.take<float>(bmax_floats);
             lists_dev = pl.take<int>(static_cast<size_t>(dfly2::kStride) * kNKV);
             counts_dev = pl.take<int>(kNKV);
+            flags_dev = pl.take<int>(static_cast<size_t>((cfg.ctx_max + 63) / 64) * kNKV);
         }
         rope_cos = pl.take<float>(static_cast<size_t>(cfg.ctx_max) * kRope / 2);
         rope_sin = pl.take<float>(static_cast<size_t>(cfg.ctx_max) * kRope / 2);
@@ -831,7 +834,7 @@ void GpuLayers::mtp_forward(const float * concat_host, int T, int pos0, float * 
             const int pk = pos_kv < 0 ? pos0 : std::min(pos0, pos_kv);   // draft rows above pos_kv see no real keys
             if (m.sparse_on) {   // select from the sideband scores of the last decode step, then read only those positions
                 const int pos_max = pk + T - 1;
-                CK(op_blockmax_select(m.bmax_dev, (pos_max + 64) / 64, pos_max, m.lists_dev, m.counts_dev, m.st));
+                CK(op_blockmax_select(m.bmax_dev, (pos_max + 64) / 64, pos_max, m.lists_dev, m.counts_dev, m.flags_dev, m.st));
                 m.sparse_active = true;
             }
             m.attention(m.mtpL, T, pos0, m.cfg.kv_iso3, src->kcache, src->vcache, pk);

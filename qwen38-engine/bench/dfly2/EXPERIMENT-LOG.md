@@ -170,3 +170,103 @@ training di T4/Colab (user).
 **Keputusan.** Pipeline siap dieksekusi begitu GPU kosong: dump (±1,6 GB tambahan) → training
 4000 langkah (`--kv63 --unroll 3`) → gate = acceptance zero-shot naik dari 2,6 % mendekati 57,9 %
 dense (ambang −3 poin) dengan ids tetap lossless. Prosedur lengkap: `P1_SHARED_KV_RUNBOOK.md`.
+
+## E-D2c · timing + parity sparse nyata di GPU (28 Nov, GPU kosong: 3 MiB, tanpa compute process)
+
+**Hipotesis.** Jalur sparse decode `op_attention_sparse` (E-D2b) harus (1) lossless pada daftar
+penuh — bit-identik dengan dense, (2) menang besar pada ctx 102400 dengan list top-32 (±2 % konteks),
+(3) selektor `op_blockmax_select` cukup murah untuk per-langkah draft. Semua diukur dengan
+`bench/attn_dec_bench` (diperluas: parity daftar-penuh, timing selektor, timing + bits sparse top-32),
+`gpu_isolate` (VRAM 3/8192, budget 7373), 30 replika, `rtk bypass`.
+
+**Aksi + dua bug yang tertangkap sebelum angka sah:**
+- Versi pertama patch E-D2b membuat plist runtime-param TANPA template: predikat `ja < n` dan alamat
+  `plist[j]` masuk rantai alamat kb/vb di SEMUA instantiasi — kernel dense melambat 1,75 → 3,23 ms
+  (meski REG/STACK identik 168/80, LOCAL 0). Fix: `template <bool SPARSE>` — dense (`<false>`)
+  bebas logika list sama sekali; `bits` dense kembali dan timing pulih (A/B dipoles dengan binary
+  lama dari worktree `20bc96e` → bits `f9846cb756bd5548` IDENTIK lama vs baru, jadi edit E-D2b
+  tidak mengubah numerik dense; `05c1dd08…` di log E-D1 berasal dari binary lain, build E13 nsl=56).
+- Bench versi pertama salah mengukur: lambda `time()` menjalankan `run()` (dense), bukan `runs()`
+  (sparse) — fase "sparse" mengukur dan menyalin output dense, sehingga bits "identik" tautologis.
+  Fix: `timef(reps, callable)`; parity kini genuine. (Probe 128-list membuktikan list benar dibaca:
+  max diff 0,515 @ 8192.)
+- `js/je` dipotong ke `total` (bukan `n`) pada mode sparse — entri di luar panjang daftar tak pernah
+  dibaca (dulu bisa membaca posisi sampah).
+- Selektor serial (4×256 thread) terukur **1,524 ms** @ 102400 — memakan seluruh kemenangan sparse
+  (0,145 ms). Restrukturisasi dua kernel: `dfly2_rank_kernel` (satu WARP per kandidat, reduce hitung
+  rank; grid (⌈nblocks/8⌉, NKV)) + `dfly2_expand_kernel` (per grup, thread-0 ekspansi). Bug perjalanan:
+  grid pertama ⌈nblocks/32⌉ hanya menutup nblocks/4 kandidat (sisa flag sampah) — tertangkap probe
+  counts 512–1088, fix ke ⌈nblocks/8⌉; counts kini persis sama versi serial (deterministik tetap
+  terjaga, aturan rank sama).
+- Buffer flags baru `nblocks × NKV` int di arena engine (8 KB @ 131072) + bench + probe.
+
+**Angka final (`rtk bypass`, ctx_max 131072, 30 replika):**
+
+| n | dense off | sideband on | selektor | sparse top-32 | isi list | total sparse |
+|---|---|---|---|---|---|---|
+| 2304 | 0,109 ms | 0,109 ms (+0,0 %) | 0,035 ms | 0,144 ms | 2064 = 89,6 % | 0,179 ms |
+| 102400 | **1,755 ms** | 1,797 ms (+2,4 %) | **0,241 ms** | **0,151 ms** | **2224 = 2,17 %** | **0,392 ms** |
+
+- **Parity lossless**: daftar penuh (n=2304 ≤ kStride 2368) → checksum −3,715840 dan bits
+  `323de54f198afa90` = **persis dense off** → mesin plist/selector/sparse tak mengubah aritmetika
+  bila daftarnya lengkap.
+- **Sparse top-32 @ 102400: 0,392 ms vs dense 1,755 ms = 4,5× (−77,7 %)**, membaca 2,17 % konteks
+  (2224 dari 102400 posisi); bits `bd6913ed4b3cc12b` (berbeda by design — tercatat sebagai
+  referensi run trained-head). Draft 2 langkah/token: ~0,78 ms vs ~3,5 ms dense → hemat ~2,7 ms/token.
+- Sideband tetap noise (+2,4 % worst case, E-D1 +2,1 %).
+- Gate: SASS `HFMA2|HMUL2|HADD2` = 0 (rule 8); `dfly2_select_test` PASS setelah restrukturisasi;
+  ninja bersih; REG/STACK dense instantiasi kembali 168/80.
+- Catatan bits dense `f9846cb756bd5548` (bukan `05c1dd08be724870` di log E-D1): binary berbeda
+  (bench di-link berdiri vs build pair nsl=56 E13); paritas off-vs-on dalam satu binary tetap
+  dipertahankan dan itu yang jadi gate.
+
+**Keputusan.** Jalur sparse layak aktif untuk draft @ ctx panjang: kemenangan 4,5× per langkah
+draft dengan selektor 0,241 ms masih 7× lebih murah dari dense. Selektor bisa dioptimasi lagi
+(namun 0,241 ms sudah 7× di bawah dense — cukup untuk P1). Uji acceptance engine nyata
+(`QWEN_MTP_SPARSE=1` dengan head terlatih) tetap di gate P1.
+
+## E-D3b · dump kv63 nyata selesai — paket training P1 siap T4 (28–29 Nov, GPU bebas: 3 MiB saat mulai)
+
+**Hipotesis.** Dump K/V layer 63 dari GGUF PTQ1_0 yang dijalankan engine sendiri (byte iso3,
+800 B/posisi) menghasilkan paket training yang, setelah dequant Python (`iso3_kv.py`), identik secara
+statistik dengan K/V yang dibaca kernel saat inferensi — sehingga P1 bisa dilatih tanpa BF16 teacher.
+Korpus non-gated (tanpa login HF) cukup untuk 2000×1024 bila diambil beberapa ronde.
+
+**Aksi.**
+- Korpus: `prepare_corpus.py` ronde 1–3, mix non-gated (`mix_nongated.json`, lalu `mix_long.json`:
+  ultrachat 45 %, OpenThoughts 30 %, OpenCodeInstruct 10 %, wikipedia-id 15 %) — starcoderdata/
+  CulturaX/aya gated dan mesin ini tanpa HF_TOKEN. Tiga dir: 2300 + 4200 + 4200 sampel korpus.
+- Tokenize (`tokenize_for_engine.py`, tokenizer dari GGUF): bar 1024 token menyisakan hanya
+  **904** (p) + **958** (p2) + **95** (p3, sengaja `--samples 138` untuk menutup total 2000)
+  sampel ≥1024 token; OpenCodeInstruct nyaris tenggelam (yield ~2 %, kebanyakan <1024 token).
+- Dump (64 layer GPU, `gpu_isolate`, VRAM 6246/7373 MiB): **93 tok/s prefill** stabil; per sampel
+  1024 token ≈ 11 s. pkg1 9955 s, pkg2 10578 s, pkg3 1050 s.
+
+**Kejadian yang di dokumentasikan (dua kegagalan + satu race, semua tertangkap sebelum latihan):**
+1. *Gate manifest parsial*: driver dump menunggu `manifest.json` korpus3 — file itu ditulis
+   sejak sumber pertama selesai, jadi driver lolos saat openthoughts/wikipedia belum diambil dan
+   tokenize p3 pertama gagal aman ("no shard-*.jsonl") lalu lanjut dump tanpa `set -e`. Korpus
+   kemudian selesai utuh (4200/4200) dan p3 di-tokenize ulang.
+2. *Semantik resume antar-plan (akar masalah):* resume engine memetakan jumlah shard lama ke
+   indeks shard plan BARU — dump kedua ke pohon yang sama hanya memproses shard TERAKHIR plan2
+   ("resume: 29 of 30"; 30 sampel, bukan 958), dump ketiga di-skip total ("resume: 30 of 3").
+   Paket gabungan buntu di 934 baris. Keputusan: **paket terpisah per plan, dump penuh,
+   digabung via symlink** — satu baris tetap self-consistent dengan plan-nya sendiri.
+3. *SIGABRT teardown `datasets`* setiap akhir `prepare_corpus.py` (faulthandler, `<no Python
+   frame>`) — selalu TERJADI SETELAH "wrote N samples" dan shard utuh; bukan korupsi data.
+   Tiga kali terjadi dengan hasil identik; tidak ada retry torch-free yang dibutuhkan.
+
+**Angka akhir (`rtk bypass` + file):**
+- `pkg_all` = **63 shard, 1987 sampel × 1024 token = 2,034,688 token**, 7,5 GB on-disk
+  (symlink ke pkg1 934 + pkg2 958 + pkg3 95), hidden int4g64 + top-64 + **kv63_k/v.npy** per shard.
+- Dump pkg2: prefill 9,088,846 ms + head 1,465,628 ms (~1.7 TFLOPS efektif head), 92,7 tok/s.
+- Validasi shard nyata (CPU): byte `(S, 1024, 400)` per tensor ✓; dequant `iso3_kv.dequant_shard`
+  → `(S, 1024, 4, 256)` finite ✓; norm K 24,3 (p5–p95 22,9–25,3), V 91,4 (71–112) ✓;
+  `pc.load_shard` dari sisi trainer ✓ (hq/hs/ids/tk_* + meta kv63:true).
+- GPU: proses total 6246 MiB (budget 7373) sepanjang tiga dump; tidak ada pelanggaran isolate.
+
+**Keputusan.** Paket siap upload ke Colab T4: `/home/user/data/pkg_all` (+ `dims.json`).
+Training per runbook §2 (`train_bonsai_mtp.py --from-targets ... --kv63 --drafter mtp
+--unroll 3`); gate = acceptance zero-shot naik dari 2,6 % mendekati 57,9 % dense (ambang −3
+poin) dengan ids lossless. Catatan deviasi: mix non-gated (kode 10 %, bukan 45 %) — bila
+distribusi korpus jadi isu acceptance, ulangi dump dengan login HF + mix gated penuh.

@@ -68,7 +68,8 @@ cudaError_t op_attention_sparse(const float * qbuf, const float * qfull, const v
                                 float * part = nullptr, bool long_kernels = false, const int * plist = nullptr,
                                 const int * plcount = nullptr, int pl_stride = dfly2::kStride);
 // Selector over the sideband block-max scores: top-32 blocks + window 128 + sink block 0 per KV group, expanded to an
-// ascending causal-clamped position list (lists) and its length (counts). nblocks = ceil((pos_max + 1) / 64).
-cudaError_t op_blockmax_select(const float * bmax, int nblocks, int pos_max, int * lists, int * counts, cudaStream_t s);
+// ascending causal-clamped position list (lists) and its length (counts). nblocks = ceil((pos_max + 1) / 64); flags is
+// scratch of nblocks * 4 ints (the rank phase's per-candidate verdicts). Two tiny kernels, both graph-capturable.
+cudaError_t op_blockmax_select(const float * bmax, int nblocks, int pos_max, int * lists, int * counts, int * flags, cudaStream_t s);
 // Stream-ordered arm/disarm of the sideband pointer slot (CUDA-graph capturable; buf = null disarms).
 void op_attention_arm_blockmax(const float * buf, cudaStream_t s);
