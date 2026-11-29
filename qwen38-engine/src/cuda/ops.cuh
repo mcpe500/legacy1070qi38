@@ -10,7 +10,12 @@
 
 // y[r] = x[r] / sqrt(mean(x[r]^2) + eps) * w   (w may be null). Rows are `n` floats; x may alias y.
 cudaError_t op_rmsnorm_rows(const float * x, const float * w, float * y, int n, int rows, float eps, cudaStream_t s);
-cudaError_t op_add_inplace(float * x, const float * y, int64_t n, cudaStream_t s);          // x += y
+cudaError_t op_add_inplace(float * x, const float * y, int64_t n, cudaStream_t s);
+// x += yadd (when not null), y = rmsnorm(x) * w for rows of 5120 floats; bit-identical to op_add_inplace + op_rmsnorm_rows
+cudaError_t op_add_rmsnorm_rows(float * x, const float * yadd, const float * w, float * y, int n, int rows, float eps, cudaStream_t s);
+// int8 K decode attention (QWEN_ATTN_I8=1, off by default) and the decode slice count (tests only, 0 = default)
+void op_attention_set_i8(int mode);
+void op_attention_set_nsl(int nsl);          // x += y
 cudaError_t op_silu_mul(float * g, const float * u, int64_t n, cudaStream_t s);              // g = silu(g) * u
 // ssm_out of a Gated DeltaNet layer (gdn_v_grouped=1): permute the value heads of attn_o [T][6144] from tiled
 // order v into grouped order v' = 3 * (v % 16) + v / 16, in place into dst (src may not alias dst).
