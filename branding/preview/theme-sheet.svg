@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1180" width="1280" height="1180">
+<defs>
+ <radialGradient id="fog" cx="0.85" cy="0" r="0.6"><stop offset="0" stop-color="#8B5CF6" stop-opacity="0.25"/><stop offset="1" stop-color="#8B5CF6" stop-opacity="0"/></radialGradient>
+ <linearGradient id="tomb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A3358"/><stop offset="1" stop-color="#15121F"/></linearGradient>
+ <filter id="g" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<rect width="1280" height="1180" fill="#0B0A14"/><rect width="1280" height="1180" fill="url(#fog)"/>
+<text x="60" y="40" font-size="16" letter-spacing="3" fill="#A99BD6" font-family="&apos;Segoe UI&apos;,system-ui,&apos;DejaVu Sans&apos;,sans-serif">THEME PREVIEW · landing page / server UI / client</text>
+<path d="M200 600 V290 A440 210 0 0 1 1080 290 V600 Z" fill="url(#tomb)" stroke="#8B5CF6" stroke-width="3"/>
+<g transform="translate(580 130) scale(0.47)">
+  
+  <defs>
+    <linearGradient id="stone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3A3358"/>
+      <stop offset="1" stop-color="#15121F"/>
+    </linearGradient>
+    <radialGradient id="rim" cx="0.5" cy="0" r="0.8">
+      <stop offset="0" stop-color="#FF7A1A" stop-opacity="1"/>
+      <stop offset="1" stop-color="#FF7A1A" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="3.2" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <!-- ground with pumpkin rim light -->
+  <ellipse cx="128" cy="226" rx="116" ry="18" fill="url(#rim)"/>
+  <ellipse cx="128" cy="228" rx="96" ry="10" fill="#0F0D18"/>
+
+  <!-- tombstone -->
+  <path d="M58 226 V112 A70 70 0 0 1 198 112 V226 Z" fill="url(#stone)" stroke="#8B5CF6" stroke-width="4" stroke-linejoin="round"/>
+  <text x="128" y="100" text-anchor="middle" font-family="'JetBrains Mono','DejaVu Sans Mono',Consolas,monospace" font-weight="700" font-size="22" letter-spacing="3" fill="#FF7A1A">1070</text>
+
+  <!-- crack breaking open -->
+  <path d="M178 80 L170 94 L180 103 L170 120" fill="none" stroke="#7CFF6B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
+
+  <!-- chip with ghost eyes -->
+  <g stroke="#8B5CF6" stroke-width="3" stroke-linecap="round">
+    <path d="M84 132 H93 M84 148 H93 M84 164 H93 M163 132 H172 M163 148 H172 M163 164 H172 M108 180 V189 M128 180 V189 M148 180 V189"/>
+  </g>
+  <rect x="93" y="118" width="70" height="62" rx="9" fill="#1B1730" stroke="#8B5CF6" stroke-width="3"/>
+  <g fill="#7CFF6B" filter="url(#glow)">
+    <ellipse cx="115" cy="146" rx="7" ry="10"/>
+    <ellipse cx="141" cy="146" rx="7" ry="10"/>
+  </g>
+
+  <!-- heatsink grooves -->
+  <g stroke="#2A2540" stroke-width="3" stroke-linecap="round">
+    <path d="M76 204 H180 M76 214 H180"/>
+  </g>
+
+  <!-- neural soul rising -->
+  <g stroke="#7CFF6B" stroke-width="3" stroke-linecap="round" fill="none" filter="url(#glow)" opacity="0.95">
+    <path d="M128 42 V16"/>
+    <path d="M108 46 L96 30 V18"/>
+    <path d="M148 46 L160 30 V18"/>
+    <path d="M96 18 L128 16 L160 18" stroke-opacity="0.45" stroke-width="2"/>
+  </g>
+  <g fill="#7CFF6B" filter="url(#glow)">
+    <circle cx="128" cy="14" r="6"/>
+    <circle cx="96" cy="16" r="5"/>
+    <circle cx="160" cy="16" r="5"/>
+  </g>
+</g>
+<text x="428" y="330" font-size="52" textLength="424" lengthAdjust="spacingAndGlyphs" font-weight="700" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace"><tspan fill="#EDE6D6">legacy</tspan><tspan fill="#FF7A1A">1070</tspan><tspan fill="#7CFF6B">qi38</tspan></text>
+<text x="640" y="380" text-anchor="middle" font-size="19" fill="#A99BD6" font-family="&apos;Segoe UI&apos;,system-ui,&apos;DejaVu Sans&apos;,sans-serif">Model 27B dibangkitkan di GTX 1070 Ti 8 GB (Pascal 2017, tanpa Tensor Core).</text>
+<rect x="390" y="430" width="230" height="54" rx="12" fill="#FF7A1A"/><text x="505" y="464" text-anchor="middle" font-size="18" font-weight="600" fill="#0B0A14" font-family="&apos;Segoe UI&apos;,system-ui,&apos;DejaVu Sans&apos;,sans-serif">Download server</text>
+<rect x="640" y="430" width="300" height="54" rx="12" fill="none" stroke="#8B5CF6" stroke-width="2"/><text x="790" y="464" text-anchor="middle" font-size="18" font-weight="600" fill="#C4B5FD" font-family="&apos;Segoe UI&apos;,system-ui,&apos;DejaVu Sans&apos;,sans-serif">Download client (Windows)</text>
+<text x="640" y="545" text-anchor="middle" font-size="15" fill="#A99BD6" font-family="&apos;Segoe UI&apos;,system-ui,&apos;DejaVu Sans&apos;,sans-serif">tombol utama = oranye labu · tombol kedua = outline ungu hantu</text>
+<rect x="60" y="640" width="360" height="130" rx="12" fill="#15121F" stroke="#2A2540"/><text x="84" y="705" font-size="44" font-weight="700" fill="#7CFF6B" filter="url(#g)" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">27.7</text><text x="84" y="745" font-size="15" letter-spacing="2" fill="#A99BD6" font-family="&apos;Segoe UI&apos;,system-ui,&apos;DejaVu Sans&apos;,sans-serif">TOK/S DECODE · CTX 4096</text><rect x="460" y="640" width="360" height="130" rx="12" fill="#15121F" stroke="#2A2540"/><text x="484" y="705" font-size="44" font-weight="700" fill="#7CFF6B" filter="url(#g)" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">102K</text><text x="484" y="745" font-size="15" letter-spacing="2" fill="#A99BD6" font-family="&apos;Segoe UI&apos;,system-ui,&apos;DejaVu Sans&apos;,sans-serif">KONTEKS DI 8 GB VRAM</text><rect x="860" y="640" width="360" height="130" rx="12" fill="#15121F" stroke="#2A2540"/><text x="884" y="705" font-size="44" font-weight="700" fill="#7CFF6B" filter="url(#g)" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">0</text><text x="884" y="745" font-size="15" letter-spacing="2" fill="#A99BD6" font-family="&apos;Segoe UI&apos;,system-ui,&apos;DejaVu Sans&apos;,sans-serif">ARITMETIKA HALF (FP32 + DP4A)</text>
+<rect x="60" y="800" width="1160" height="170" rx="12" fill="#15121F" stroke="#2A2540"/>
+<text x="84" y="838" font-size="14" letter-spacing="2" fill="#A99BD6" font-family="&apos;Segoe UI&apos;,system-ui,&apos;DejaVu Sans&apos;,sans-serif">BASE URL SERVER</text>
+<rect x="84" y="852" width="560" height="44" rx="8" fill="#0B0A14" stroke="#8B5CF6" stroke-width="1.5"/><text x="100" y="881" font-size="17" fill="#EDE6D6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">http://192.168.1.10:8080</text>
+<rect x="670" y="856" width="84" height="30" rx="15" fill="none" stroke="#7CFF6B"/><text x="712" y="876" text-anchor="middle" font-size="14" fill="#7CFF6B" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">online</text>
+<rect x="766" y="856" width="140" height="30" rx="15" fill="none" stroke="#FF7A1A"/><text x="836" y="876" text-anchor="middle" font-size="14" fill="#FF7A1A" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">loading model</text>
+<rect x="918" y="856" width="90" height="30" rx="15" fill="none" stroke="#FF4D6D"/><text x="963" y="876" text-anchor="middle" font-size="14" fill="#FF4D6D" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">offline</text>
+<text x="84" y="940" font-size="17" fill="#EDE6D6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">A hash map stores key-value pairs</text><rect x="392" y="924" width="10" height="20" fill="#7CFF6B" filter="url(#g)"/>
+<text x="470" y="940" font-size="14" fill="#A99BD6" font-family="&apos;Segoe UI&apos;,system-ui,&apos;DejaVu Sans&apos;,sans-serif">← kursor streaming hijau berkedip</text>
+<text x="60" y="996" font-size="16" letter-spacing="3" fill="#A99BD6" font-family="&apos;Segoe UI&apos;,system-ui,&apos;DejaVu Sans&apos;,sans-serif">PALET</text>
+<rect x="60" y="1010" width="110" height="64" rx="10" fill="#0B0A14" stroke="#2A2540"/><text x="60" y="1098" font-size="15" fill="#A99BD6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">--night</text><text x="60" y="1118" font-size="15" fill="#EDE6D6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">#0B0A14</text><rect x="190" y="1010" width="110" height="64" rx="10" fill="#15121F" stroke="#2A2540"/><text x="190" y="1098" font-size="15" fill="#A99BD6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">--crypt</text><text x="190" y="1118" font-size="15" fill="#EDE6D6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">#15121F</text><rect x="320" y="1010" width="110" height="64" rx="10" fill="#2A2540" stroke="#2A2540"/><text x="320" y="1098" font-size="15" fill="#A99BD6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">--stone</text><text x="320" y="1118" font-size="15" fill="#EDE6D6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">#2A2540</text><rect x="450" y="1010" width="110" height="64" rx="10" fill="#8B5CF6" stroke="#2A2540"/><text x="450" y="1098" font-size="15" fill="#A99BD6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">--ghost</text><text x="450" y="1118" font-size="15" fill="#EDE6D6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">#8B5CF6</text><rect x="580" y="1010" width="110" height="64" rx="10" fill="#FF7A1A" stroke="#2A2540"/><text x="580" y="1098" font-size="15" fill="#A99BD6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">--pumpkin</text><text x="580" y="1118" font-size="15" fill="#EDE6D6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">#FF7A1A</text><rect x="710" y="1010" width="110" height="64" rx="10" fill="#7CFF6B" stroke="#2A2540"/><text x="710" y="1098" font-size="15" fill="#A99BD6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">--ecto</text><text x="710" y="1118" font-size="15" fill="#EDE6D6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">#7CFF6B</text><rect x="840" y="1010" width="110" height="64" rx="10" fill="#EDE6D6" stroke="#2A2540"/><text x="840" y="1098" font-size="15" fill="#A99BD6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">--bone</text><text x="840" y="1118" font-size="15" fill="#EDE6D6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">#EDE6D6</text><rect x="970" y="1010" width="110" height="64" rx="10" fill="#A99BD6" stroke="#2A2540"/><text x="970" y="1098" font-size="15" fill="#A99BD6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">--mist</text><text x="970" y="1118" font-size="15" fill="#EDE6D6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">#A99BD6</text><rect x="1100" y="1010" width="110" height="64" rx="10" fill="#FF4D6D" stroke="#2A2540"/><text x="1100" y="1098" font-size="15" fill="#A99BD6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">--blood</text><text x="1100" y="1118" font-size="15" fill="#EDE6D6" font-family="&apos;JetBrains Mono&apos;,&apos;DejaVu Sans Mono&apos;,Consolas,monospace">#FF4D6D</text>
+</svg>

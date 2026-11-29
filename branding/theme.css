@@ -1,0 +1,113 @@
+/* legacy1070qi38 theme: "Resurrection" (Kiroween 2026).
+   A dead 2017 GPU wakes up: night graveyard, ghost purple, pumpkin orange, ectoplasm green.
+   Plain CSS, no build step, no external fonts. Used by the landing page, server UI, and client. */
+
+:root {
+  /* palette */
+  --night:      #0B0A14;  /* page background */
+  --crypt:      #15121F;  /* surface */
+  --stone:      #2A2540;  /* raised surface, borders */
+  --stone-hi:   #3A3358;  /* hover surface */
+  --ghost:      #8B5CF6;  /* brand purple: outlines, links, focus */
+  --ghost-soft: #C4B5FD;  /* purple text on dark */
+  --pumpkin:    #FF7A1A;  /* primary action, "1070" */
+  --pumpkin-hi: #FF9A4D;
+  --ecto:       #7CFF6B;  /* alive: live numbers, success, streaming */
+  --bone:       #EDE6D6;  /* body text */
+  --mist:       #A99BD6;  /* secondary text */
+  --blood:      #FF4D6D;  /* errors */
+
+  /* type */
+  --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, "DejaVu Sans", sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, "DejaVu Sans Mono", monospace;
+
+  /* shape and depth */
+  --radius:      12px;
+  --radius-tomb: 999px 999px 12px 12px;  /* tombstone top, e.g. hero card */
+  --glow-ecto:    0 0 12px rgb(124 255 107 / .45);
+  --glow-ghost:   0 0 18px rgb(139 92 246 / .35);
+  --glow-pumpkin: 0 0 18px rgb(255 122 26 / .40);
+
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(1200px 500px at 50% 110%, rgb(255 122 26 / .10), transparent 70%),  /* pumpkin glow from the ground */
+    radial-gradient(900px 400px at 85% -10%, rgb(139 92 246 / .18), transparent 70%),   /* moonlit fog */
+    var(--night);
+  background-attachment: fixed;
+  color: var(--bone);
+  font: 16px/1.6 var(--font-sans);
+}
+
+h1, h2, h3 { line-height: 1.2; margin: 0 0 .5em; }
+h1 { font-size: clamp(2rem, 5vw, 3.5rem); letter-spacing: -.02em; }
+h2 { font-size: 1.6rem; color: var(--ghost-soft); }
+p  { margin: 0 0 1em; }
+small, .muted { color: var(--mist); }
+
+a { color: var(--ghost-soft); text-decoration-color: rgb(139 92 246 / .5); text-underline-offset: 3px; }
+a:hover { color: var(--ecto); }
+:focus-visible { outline: 2px solid var(--ghost); outline-offset: 3px; border-radius: 4px; }
+
+code, pre, kbd, .mono { font-family: var(--font-mono); }
+code { background: var(--crypt); border: 1px solid var(--stone); border-radius: 6px; padding: .1em .35em; font-size: .92em; }
+pre  { background: var(--crypt); border: 1px solid var(--stone); border-radius: var(--radius); padding: 1rem 1.2rem; overflow-x: auto; }
+pre code { background: none; border: 0; padding: 0; }
+
+/* brand wordmark colours: <span class="wm"><b>legacy</b><i>1070</i><u>qi38</u></span> */
+.wm   { font-family: var(--font-mono); font-weight: 700; }
+.wm b { color: var(--bone); font-weight: inherit; }
+.wm i { color: var(--pumpkin); font-style: normal; }
+.wm u { color: var(--ecto); text-decoration: none; }
+
+/* buttons */
+.btn {
+  display: inline-flex; align-items: center; gap: .5em;
+  padding: .7em 1.2em; border-radius: var(--radius); border: 2px solid transparent;
+  font: 600 1rem var(--font-sans); text-decoration: none; cursor: pointer;
+  transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
+}
+.btn-primary { background: var(--pumpkin); color: var(--night); }
+.btn-primary:hover { background: var(--pumpkin-hi); color: var(--night); box-shadow: var(--glow-pumpkin); transform: translateY(-1px); }
+.btn-ghost { background: transparent; color: var(--ghost-soft); border-color: var(--ghost); }
+.btn-ghost:hover { background: rgb(139 92 246 / .12); color: var(--bone); box-shadow: var(--glow-ghost); }
+
+/* surfaces */
+.card { background: var(--crypt); border: 1px solid var(--stone); border-radius: var(--radius); padding: 1.25rem; }
+.card:hover { border-color: var(--stone-hi); }
+.tomb { background: linear-gradient(var(--stone-hi), var(--crypt)); border: 2px solid var(--ghost); border-radius: var(--radius-tomb); padding: 3rem 1.5rem 1.5rem; text-align: center; }
+
+/* live numbers (tok/s, VRAM): green and glowing = the hardware is alive */
+.stat { font-family: var(--font-mono); font-weight: 700; font-size: 2rem; color: var(--ecto); text-shadow: var(--glow-ecto); }
+.stat-label { color: var(--mist); font-size: .85rem; text-transform: uppercase; letter-spacing: .12em; }
+
+/* status */
+.ok   { color: var(--ecto); }
+.warn { color: var(--pumpkin); }
+.err  { color: var(--blood); }
+.badge { display: inline-block; padding: .15em .6em; border-radius: 999px; font: 600 .78rem var(--font-mono); border: 1px solid currentColor; }
+
+/* forms (client and server UI: base URL, prompt box) */
+input, textarea, select {
+  width: 100%; background: var(--night); color: var(--bone);
+  border: 1px solid var(--stone); border-radius: 8px; padding: .6em .8em; font: inherit;
+}
+input:focus, textarea:focus, select:focus { border-color: var(--ghost); box-shadow: var(--glow-ghost); outline: none; }
+
+/* streaming cursor: a small ghost-green block that breathes */
+.cursor::after { content: ""; display: inline-block; width: .55em; height: 1.1em; margin-left: 2px; vertical-align: text-bottom; background: var(--ecto); box-shadow: var(--glow-ecto); animation: breathe 1.2s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .25; } }
+
+/* the "rising soul" float, for the logo on the hero */
+.rise { animation: rise 4s ease-in-out infinite; }
+@keyframes rise { 50% { transform: translateY(-6px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .cursor::after, .rise { animation: none; }
+  .btn { transition: none; }
+}

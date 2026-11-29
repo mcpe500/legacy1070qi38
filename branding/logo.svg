@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 256" width="980" height="256" role="img" aria-labelledby="t">
+  <title id="t">legacy1070qi38: Old Hardware, New Intelligence</title>
+  <g>
+  
+  <defs>
+    <linearGradient id="stone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3A3358"/>
+      <stop offset="1" stop-color="#15121F"/>
+    </linearGradient>
+    <radialGradient id="rim" cx="0.5" cy="0" r="0.8">
+      <stop offset="0" stop-color="#FF7A1A" stop-opacity="1"/>
+      <stop offset="1" stop-color="#FF7A1A" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="3.2" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <!-- ground with pumpkin rim light -->
+  <ellipse cx="128" cy="226" rx="116" ry="18" fill="url(#rim)"/>
+  <ellipse cx="128" cy="228" rx="96" ry="10" fill="#0F0D18"/>
+
+  <!-- tombstone -->
+  <path d="M58 226 V112 A70 70 0 0 1 198 112 V226 Z" fill="url(#stone)" stroke="#8B5CF6" stroke-width="4" stroke-linejoin="round"/>
+  <text x="128" y="100" text-anchor="middle" font-family="'JetBrains Mono','DejaVu Sans Mono',Consolas,monospace" font-weight="700" font-size="22" letter-spacing="3" fill="#FF7A1A">1070</text>
+
+  <!-- crack breaking open -->
+  <path d="M178 80 L170 94 L180 103 L170 120" fill="none" stroke="#7CFF6B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
+
+  <!-- chip with ghost eyes -->
+  <g stroke="#8B5CF6" stroke-width="3" stroke-linecap="round">
+    <path d="M84 132 H93 M84 148 H93 M84 164 H93 M163 132 H172 M163 148 H172 M163 164 H172 M108 180 V189 M128 180 V189 M148 180 V189"/>
+  </g>
+  <rect x="93" y="118" width="70" height="62" rx="9" fill="#1B1730" stroke="#8B5CF6" stroke-width="3"/>
+  <g fill="#7CFF6B" filter="url(#glow)">
+    <ellipse cx="115" cy="146" rx="7" ry="10"/>
+    <ellipse cx="141" cy="146" rx="7" ry="10"/>
+  </g>
+
+  <!-- heatsink grooves -->
+  <g stroke="#2A2540" stroke-width="3" stroke-linecap="round">
+    <path d="M76 204 H180 M76 214 H180"/>
+  </g>
+
+  <!-- neural soul rising -->
+  <g stroke="#7CFF6B" stroke-width="3" stroke-linecap="round" fill="none" filter="url(#glow)" opacity="0.95">
+    <path d="M128 42 V16"/>
+    <path d="M108 46 L96 30 V18"/>
+    <path d="M148 46 L160 30 V18"/>
+    <path d="M96 18 L128 16 L160 18" stroke-opacity="0.45" stroke-width="2"/>
+  </g>
+  <g fill="#7CFF6B" filter="url(#glow)">
+    <circle cx="128" cy="14" r="6"/>
+    <circle cx="96" cy="16" r="5"/>
+    <circle cx="160" cy="16" r="5"/>
+  </g>
+</g>
+  <g font-family="'JetBrains Mono','DejaVu Sans Mono',Consolas,monospace" font-weight="700">
+    <text x="282" y="146" font-size="76" textLength="676" lengthAdjust="spacingAndGlyphs">
+      <tspan fill="#EDE6D6">legacy</tspan><tspan fill="#FF7A1A">1070</tspan><tspan fill="#7CFF6B">qi38</tspan>
+    </text>
+    <text x="286" y="196" font-size="24" letter-spacing="5.2" fill="#A99BD6" textLength="672" lengthAdjust="spacing">OLD HARDWARE · NEW INTELLIGENCE</text>
+  </g>
+</svg>

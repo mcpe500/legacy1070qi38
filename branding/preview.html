@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>legacy1070qi38 · brand preview</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="theme.css">
+<style>
+  main { max-width: 960px; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+  .row { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; }
+  .sw { height: 64px; border-radius: 10px; border: 1px solid var(--stone); }
+  section { margin-top: 2.5rem; }
+</style>
+</head>
+<body>
+<main>
+  <img src="logo.svg" alt="legacy1070qi38: Old Hardware, New Intelligence" width="100%" style="max-width:720px">
+
+  <section class="tomb">
+    <img class="rise" src="logo-mark.svg" alt="" width="120" height="120">
+    <h1><span class="wm"><b>legacy</b><i>1070</i><u>qi38</u></span></h1>
+    <p class="muted">Model 27B dibangkitkan di GTX 1070 Ti 8 GB (Pascal 2017, tanpa Tensor Core).</p>
+    <div class="row" style="justify-content:center">
+      <a class="btn btn-primary" href="#">Download server</a>
+      <a class="btn btn-ghost" href="#">Download client (Windows)</a>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card"><div class="stat">27.7</div><div class="stat-label">tok/s decode · ctx 4096</div></div>
+    <div class="card"><div class="stat">102K</div><div class="stat-label">konteks di 8 GB VRAM</div></div>
+    <div class="card"><div class="stat">0</div><div class="stat-label">aritmetika half (FP32 + dp4a)</div></div>
+  </section>
+
+  <section>
+    <h2>Palet</h2>
+    <div class="grid">
+      <div><div class="sw" style="background:var(--night)"></div><small>--night #0B0A14</small></div>
+      <div><div class="sw" style="background:var(--crypt)"></div><small>--crypt #15121F</small></div>
+      <div><div class="sw" style="background:var(--stone)"></div><small>--stone #2A2540</small></div>
+      <div><div class="sw" style="background:var(--ghost)"></div><small>--ghost #8B5CF6</small></div>
+      <div><div class="sw" style="background:var(--pumpkin)"></div><small>--pumpkin #FF7A1A</small></div>
+      <div><div class="sw" style="background:var(--ecto)"></div><small>--ecto #7CFF6B</small></div>
+      <div><div class="sw" style="background:var(--bone)"></div><small>--bone #EDE6D6</small></div>
+      <div><div class="sw" style="background:var(--mist)"></div><small>--mist #A99BD6</small></div>
+      <div><div class="sw" style="background:var(--blood)"></div><small>--blood #FF4D6D</small></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Client: base URL</h2>
+    <label class="stat-label" for="u">Base URL server</label>
+    <input id="u" value="http://192.168.1.10:8080">
+    <p style="margin-top:1rem"><span class="badge ok">online</span> <span class="badge warn">loading model</span> <span class="badge err">offline</span></p>
+    <pre><code>$ ./qwen38-engine --server --host 0.0.0.0 --port 8080</code></pre>
+    <p class="mono">A hash map stores key-value pairs<span class="cursor"></span></p>
+  </section>
+</main>
+</body>
+</html>
