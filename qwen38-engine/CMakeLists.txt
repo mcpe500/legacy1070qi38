@@ -203,6 +203,11 @@ target_compile_definitions(loop_adapter_test PRIVATE LOOP_FIXTURE="${CMAKE_SOURC
 target_link_libraries(loop_adapter_test PRIVATE gpu_cuda CUDA::cudart)
 add_executable(loop_ops_test tests/cuda/loop_ops_test.cu)
 target_link_libraries(loop_ops_test PRIVATE gpu_cuda CUDA::cudart)
+# Tier B glue dump: a real forward of the looped path on the real model, every adapter op input/output tapped (needs a GPU and the model).
+add_executable(loop_glue_dump tests/cuda/loop_glue_dump.cpp src/engine/engine.cpp src/engine/tokenizer.cpp src/cpu/cpu_ops.cpp)
+target_include_directories(loop_glue_dump PRIVATE src/engine src/cpu src/packer src/cuda third_party "${LLAMA_SRC}/ggml/include")
+target_link_libraries(loop_glue_dump PRIVATE gpu_cuda qmat gguf_index ${GGML_CPU_LIB} ${GGML_LIB} ${GGML_BASE_LIB} CUDA::cudart pthread)
+set_target_properties(loop_glue_dump PROPERTIES BUILD_RPATH "${LLAMA_BUILD}/bin")
 
 # Stop-string filter of the server (header-only), unit test.
 add_executable(stop_filter_test tests/stop_filter_test.cpp)

@@ -9,6 +9,8 @@
 
 #include "gguf_index.hpp"
 
+namespace loopad { class Adapter; }
+
 struct GpuConfig {
     int n_layers = 24;     // layers 0 .. n_layers-1 run on the GPU
     int ctx_max = 2048;    // KV cache positions
@@ -49,6 +51,14 @@ struct GpuConfig {
     bool mtp = false;
     // Index holding the blk.64 tensors: null or the main index, or an --mtp-gguf sidecar mmapped separately.
     const GgufIndex * mtp_ix = nullptr;
+    // Looped Bonsai 2.5 (Looped-Qwen3.8-27B adapter, core layers 24..39 run `loop_passes` times). 1 = the production path, nothing
+    // is allocated for the loop. > 1 needs n_layers = 64 and the adapter (read only while the constructor uploads it), and reserves
+    // the per-pass KV / DeltaNet caches, the F32 adapter and the glue buffers for that many passes. set_loop_passes() then picks
+    // 1..loop_passes at run time.
+    int loop_passes = 1;
+    const loopad::Adapter * loop = nullptr;
+    float loop_cd_omega = 0.0f;      // LoopCD-Hidden weight (0 = off)
+    bool loop_cd_ref_first = false;  // reference pass of LoopCD: false = the previous pass, true = pass 0
 };
 
 // "all", "none", or a comma list of ggml type ids or names (q4_k, q5_k, q6_k, q3_k, iq4_nl, iq3_s, iq4_xs).
@@ -99,6 +109,14 @@ public:
     void load_state(int n_pos, const std::function<void(void *, size_t)> & io);
     size_t state_bytes(int n_pos) const;
     void clear_kv();
+    // ---- Looped path. set_loop_passes(n): 1..cfg.loop_passes active passes (drops the CUDA graphs; the caller clears the KV).
+    // The loop tap (tests only; forces the uncaptured path) receives every tensor entering and leaving an adapter op as a host copy:
+    // name, pass p (0-based), layer, projection (loopad::Proj or -1), data, float count. Names: anchor, m_prev, entry_out,
+    // mix_in, mix_out, lora_x, lora_y0, lora_y1, pass_out, cd_in, cd_ref, cd_out, coda_in. Pass nullptr to clear.
+    using LoopTap = std::function<void(const char *, int, int, int, const float *, size_t)>;
+    void set_loop_passes(int n);
+    int loop_passes() const;
+    void set_loop_tap(const LoopTap * tap);
     // GPU LM head (cfg.head). After forward() of T rows: RMSNorm(output_norm) of every row; the normed rows go to h_rows
     // (optional, [T][5120]) and the logits of the last n_out rows (n_out <= 8) to logits ([n_out][n_vocab], host).
     void head(int T, int n_out, float * logits, float * h_rows);
