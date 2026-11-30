@@ -542,13 +542,34 @@ struct GpuLayers::Impl {
     void flush_resid(int T) {
         if (pend_) { CK(op_add_inplace(x, pend_, static_cast<int64_t>(T) * kHidden, st)); pend_ = nullptr; }
     }
+    // EXPERIMENT (exp/looped-bonsai25), speed proxy only: QWEN_LOOP_PROXY="start:end:passes" runs layers [start, end) `passes`
+    // times per forward, reusing the same KV slots and DeltaNet state. The tokens it produces are NOT valid; it measures what a
+    // looped core (Looped-Qwen3.8 v3.1: 24:40) costs in time, without the adapter (LoRA/mixer) and without per-pass caches.
+    struct LoopProxy { int s = 0, e = 0, p = 1; };
+    static const LoopProxy & loop_proxy() {
+        static const LoopProxy lp = [] {
+            LoopProxy r; const char * v = std::getenv("QWEN_LOOP_PROXY");
+            if (v && std::sscanf(v, "%d:%d:%d", &r.s, &r.e, &r.p) == 3 && r.s >= 0 && r.s < r.e && r.p >= 1) {
+                std::fprintf(stderr, "QWEN_LOOP_PROXY: layers %d..%d run %d times (speed proxy, output not valid)\n", r.s, r.e - 1, r.p);
+            } else r = LoopProxy{};
+            return r;
+        }();
+        return lp;
+    }
+    void layer_step(int il, int T, int pos0) {
+        const LayerD & l = L[static_cast<size_t>(il)];
+        if (l.is_attn) attention(l, T, pos0, cfg.kv_iso3);
+        else deltanet(l, T);
+        ffn(l, T);
+    }
     void run_layers(int T, int pos0) {
         defer_ = fuse_norm_on();
+        const LoopProxy & lp = loop_proxy();
         for (int il = 0; il < cfg.n_layers; ++il) {
-            const LayerD & l = L[static_cast<size_t>(il)];
-            if (l.is_attn) attention(l, T, pos0, cfg.kv_iso3);
-            else deltanet(l, T);
-            ffn(l, T);
+            layer_step(il, T, pos0);
+            if (lp.p > 1 && il == std::min(lp.e, cfg.n_layers) - 1)
+                for (int pass = 1; pass < lp.p; ++pass)
+                    for (int jl = lp.s; jl < std::min(lp.e, cfg.n_layers); ++jl) layer_step(jl, T, pos0);
         }
         flush_resid(T);
         defer_ = false;
@@ -823,11 +844,12 @@ void GpuLayers::forward(float * x_host, int T, int pos0, const std::function<voi
         return;
     }
     m.defer_ = Impl::fuse_norm_on();
+    const Impl::LoopProxy & lp = Impl::loop_proxy();
     for (int il = 0; il < m.cfg.n_layers; ++il) {
-        const LayerD & l = m.L[static_cast<size_t>(il)];
-        if (l.is_attn) m.attention(l, T, pos0, m.cfg.kv_iso3);
-        else m.deltanet(l, T);
-        m.ffn(l, T);
+        m.layer_step(il, T, pos0);
+        if (lp.p > 1 && il == std::min(lp.e, m.cfg.n_layers) - 1)
+            for (int pass = 1; pass < lp.p; ++pass)
+                for (int jl = lp.s; jl < std::min(lp.e, m.cfg.n_layers); ++jl) m.layer_step(jl, T, pos0);
         if (tap) {
             m.flush_resid(T);
             CK(cudaMemcpy(m.h_stage, m.x, bytes, cudaMemcpyDeviceToHost));
