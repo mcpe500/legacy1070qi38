@@ -58,8 +58,15 @@ struct EngineConfig {
     // sm_75+ FP16 Tensor Core GEMM backend for ternary weights (--dump-targets fast path; refused at init on
     // sm_61 Pascal, which keeps the FP32/dp4a path and its SASS gate exactly as before).
     bool f16_gemm = false;
+    // Looped Bonsai 2.5 (--loop-passes N): the core layers 24..39 run N times per token with the Looped-Qwen3.8-27B adapter.
+    // 1 = the production path (nothing is allocated). N > 1 needs all 64 layers and the LM head on the GPU.
+    int loop_passes = 1;                 // 1 .. 4
+    std::string loop_adapter = "v3.1";   // alias (v3.1 | v3, resolved under ~/models/looped-qwen38) or a .safetensors path
+    float loop_cd_omega = 0.0f;          // LoopCD-Hidden weight, 0 = off (--loop-cd-omega)
+    std::string loop_cd_ref = "prev";    // LoopCD reference pass: prev | first
 };
 
+namespace loopad { class Adapter; }
 class GpuLayers;
 
 struct LayerW {
@@ -153,6 +160,12 @@ public:
     // Zeroes the recurrent state and the position counter; the KV cache is overwritten as positions advance.
     void reset();
 
+    // Active passes of the looped path (1 .. config().loop_passes). Clears the KV caches and the recurrent state; a Generator
+    // session built before the call must be discarded (its cached tokens no longer match the state).
+    void set_loop_passes(int n);
+    int loop_passes() const { return loop_act_; }
+    GpuLayers * gpu_layers() { return gpu_.get(); }   // tests
+
     // Called after each layer with the residual stream x[T][5120] (for parity tests). Not used in the token loop.
     std::function<void(int il, const float * x, int T)> tap;
 
@@ -197,6 +210,9 @@ private:
     void check_memory(int il) const;
 
     EngineConfig cfg_;
+    std::unique_ptr<loopad::Adapter> loop_ad_;   // alive until the GPU upload is done
+    int loop_act_ = 1;
+    uint64_t loop_fp_ = 0, loop_bytes_ = 0;
     std::unique_ptr<Arena> arena_;
     std::unique_ptr<Pool> pool_;
     std::unique_ptr<GpuLayers> gpu_;

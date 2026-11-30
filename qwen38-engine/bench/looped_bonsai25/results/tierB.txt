@@ -1,0 +1,12 @@
+  v3.1/first/p2.bin: 191 checks, 0 failed
+  v3.1/first/p3.bin: 307 checks, 0 failed
+  v3.1/prev/p3.bin: 307 checks, 0 failed
+  v3/first/p2.bin: 191 checks, 0 failed
+  v3/first/p3.bin: 307 checks, 0 failed
+  v3/prev/p3.bin: 307 checks, 0 failed
+  worst cd: rel max|d|/max|ref| 1.02e-06 (v3.1/prev/p3.bin omega 0.15000000596046448 ref prev)
+  worst entry: rel max|d|/max|ref| 2.87e-08 (v3.1/first/p2.bin p1)
+  worst lora: rel max|d|/max|ref| 1.18e-07 (v3.1/first/p2.bin p1 L36 mlp.down_proj)
+  largest LoRA delta seen: 5.894e-01
+  worst mixer: rel max|d|/max|ref| 2.90e-08 (v3/first/p3.bin p2 L25)
+tier B: 1610 checks, 0 failed -> PASS

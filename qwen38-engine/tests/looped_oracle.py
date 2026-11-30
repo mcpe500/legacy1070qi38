@@ -6,6 +6,10 @@ sliderforthewin/Looped-Qwen3.8-27B (looped_qwen38.py, MIT) running on MLX CPU wi
                     on a small synthetic base (hidden 64, stub layers, core_start=4, core_end=8, random non-zero gates)
   --tier A [DIR]    compare the CUDA ops (tests/cuda/loop_ops_test dump, default /tmp/loop_ops_dump) with WorkspaceEntry,
                     CrossPassMixer, LoRALinear(fp32_eval=True) and _apply_loop_cd on the real adapters
+  --tier B [DIR]    recompute every adapter op of a REAL engine forward (tests/cuda/loop_glue_dump, default /tmp/loop_glue) from the
+                    engine's own dumped inputs with the real classes: entry, the 16 mixers, every LoRA of the 28 layers (all
+                    projections, incl. the value-head permutation), LoopCD (prev and first), plus the glue chain (anchor, m_prev, pass
+                    outputs, coda input) and the completeness of the event set
   --make-fixture F  write the bit-exact fixture of tests/loop_adapter_test.cpp (numpy, independent of the C++ loader)
 
 Environment: PYTHONPATH=$HOME/kiro-tmp/mlxsite:$HOME/kiro-tmp/looped_ref (mlx + mlx-cpu 0.32.5, mlx-lm, looped_qwen38.py).
@@ -221,6 +225,182 @@ def tier_a(root):
     print(f"tier A: {total} cases, {bad} failed -> {'FAIL' if bad else 'PASS'}")
     return bad == 0
 
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Tier B: glue on real model data (tests/cuda/loop_glue_dump.cpp)
+PROJ_NAMES = ["linear_attn.in_proj_qkv", "linear_attn.in_proj_a", "linear_attn.in_proj_b", "linear_attn.out_proj",
+              "self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj", "self_attn.o_proj", "mlp.up_proj", "mlp.down_proj"]
+
+
+def read_glue(path):
+    import struct
+    with open(path, "rb") as f:
+        data = f.read()
+    magic, T, np_, ref_first = struct.unpack_from("<4i", data, 0)
+    (omega,) = struct.unpack_from("<f", data, 16)
+    assert magic == 0x4C4F4F50, "bad magic"
+    off = 20
+    recs = []
+    while off < len(data):
+        name = data[off:off + 16].split(b"\0")[0].decode()
+        pas, layer, proj, n = struct.unpack_from("<4i", data, off + 16)
+        off += 32
+        arr = np.frombuffer(data, dtype=np.float32, count=n, offset=off).copy()
+        off += 4 * n
+        recs.append((name, pas, layer, proj, arr))
+    return T, np_, bool(ref_first), omega, recs
+
+
+def check_glue(tag, w, max_slot, path, tol, stats):
+    T, np_, ref_first, omega, recs = read_glue(path)
+    entry = build_entry(w)
+    mixers, loras = {}, {}
+    bad = 0
+    n_checked = 0
+
+    def record(kind, label, ok, dd, mr):
+        nonlocal bad, n_checked
+        n_checked += 1
+        rel = dd / mr if mr else dd
+        if rel > stats.get(kind, (0,))[0]:
+            stats[kind] = (rel, tag + " " + label)
+        if not ok:
+            bad += 1
+            print(f"  FAIL {tag} {label}: max|d| {dd:.3e} max|ref| {mr:.3e} rel {rel:.2e}")
+
+    def check_bits(kind, label, a, b):
+        nonlocal bad, n_checked
+        n_checked += 1
+        if a.shape != b.shape or not np.array_equal(a, b):
+            bad += 1
+            print(f"  FAIL {tag} {label}: not bit-identical")
+
+    H = lambda a: a.reshape(T, HID)
+    by = {}
+    for (name, pas, layer, proj, arr) in recs:
+        by.setdefault((name, pas, layer, proj), []).append(arr)
+    for k, v in by.items():
+        if len(v) != 1:
+            print(f"  FAIL {tag} duplicate event {k}")
+            bad += 1
+    g = lambda name, pas, layer=-1, proj=-1: by[(name, pas, layer, proj)][0]
+    # --- completeness
+    exp = set()
+    for p in range(1, np_):
+        for nm in ("anchor", "m_prev", "entry_out", "pass_out"):
+            exp.add((nm, p, -1, -1))
+        for il in range(24, 40):
+            exp.add(("mix_in", p, il, -1))
+            exp.add(("mix_out", p, il, -1))
+    for il in list(range(24, 40)) + list(range(40, 52)):
+        attn = il % 4 == 3
+        projs = (4, 5, 6, 7, 8, 9) if attn else (0, 1, 2, 3, 8, 9)
+        passes = range(1, np_) if il < 40 else [np_ - 1]
+        for p in passes:
+            for pr in projs:
+                for nm in ("lora_x", "lora_y0", "lora_y1"):
+                    exp.add((nm, p, il, pr))
+    if omega != 0.0:
+        for nm in ("cd_in", "cd_ref", "cd_out"):
+            exp.add((nm, np_ - 1, -1, -1))
+    exp.add(("coda_in", np_ - 1, -1, -1))
+    missing, extra = exp - set(by), set(by) - exp
+    if missing or extra:
+        bad += 1
+        print(f"  FAIL {tag} event set: {len(missing)} missing {sorted(missing)[:3]}, {len(extra)} extra {sorted(extra)[:3]}")
+        return bad, n_checked
+    # --- glue chain (bitwise: pure copies)
+    for p in range(1, np_):
+        check_bits("chain", f"anchor p{p}", g("anchor", p), g("anchor", 1))
+        check_bits("chain", f"entry_out == mix_in L24 p{p}", g("entry_out", p), g("mix_in", p, 24))
+        for il in range(24, 39):
+            pass
+        if p >= 2:
+            check_bits("chain", f"m_prev p{p} == pass_out p{p-1}", g("m_prev", p), g("pass_out", p - 1))
+    final = g("pass_out", np_ - 1)
+    if omega != 0.0:
+        check_bits("chain", "cd_in == final pass output", g("cd_in", np_ - 1), final)
+        refm = g("m_prev", 1) if (ref_first or np_ == 2) else g("pass_out", np_ - 2)
+        check_bits("chain", "cd_ref", g("cd_ref", np_ - 1), refm)
+        check_bits("chain", "coda_in == cd_out", g("coda_in", np_ - 1), g("cd_out", np_ - 1))
+    else:
+        check_bits("chain", "coda_in == final pass output", g("coda_in", np_ - 1), final)
+    # --- entry
+    for p in range(1, np_):
+        ref = np.array(entry(mx.array(H(g("anchor", p))), mx.array(H(g("m_prev", p))), p - 1, np_ - 1 - p, max_slot=max_slot))
+        ok, dd, mr, cos = cmp("entry", g("entry_out", p), ref, tol)
+        record("entry", f"p{p}", ok, dd, mr)
+        # --- mixers
+        for il in range(24, 40):
+            i = il - 24
+            if i not in mixers:
+                mixers[i] = build_mixer(w, i)
+            ref = np.array(mixers[i](mx.array(H(g("mix_in", p, il))), mx.array(H(g("m_prev", p))), p - 1, np_ - 1 - p, max_slot=max_slot))
+            ok, dd, mr, cos = cmp("mixer", g("mix_out", p, il), ref, tol)
+            record("mixer", f"p{p} L{il}", ok, dd, mr)
+    # --- LoRA, every layer / projection / pass
+    for (name, pas, layer, proj), v in sorted(by.items()):
+        if name != "lora_y1":
+            continue
+        pn = PROJ_NAMES[proj]
+        din, dout = PROJ_DIMS[pn]
+        key = (layer, pn)
+        if key not in loras:
+            loras[key] = build_lora(w, layer, pn)
+        l, base = loras[key]
+        x = x_to_hf(g("lora_x", pas, layer, proj).reshape(T, din), pn)
+        y0 = to_hf_rows(g("lora_y0", pas, layer, proj).reshape(T, dout), pn)
+        y1 = to_hf_rows(v[0].reshape(T, dout), pn)
+        base.y = mx.array(y0)
+        if layer < 40:
+            l.set_pass_context(pas - 1, np_ - 1 - pas, max_slot=max_slot)
+        l.set_active(True)
+        ref = np.array(l(mx.array(x)))
+        ok1, dd, mr, cos = cmp("lora", y1, ref, tol)
+        slack = 2.4e-7 * float(np.max(np.abs(ref)))
+        ok2, dd2, mr2, _ = cmp("lora", y1.astype(np.float64) - y0, ref.astype(np.float64) - y0, tol, extra_abs=slack)
+        record("lora", f"p{pas} L{layer} {pn}", ok1 and ok2, max(dd, dd2) if not ok2 else dd, mr)
+        # the delta must be non-trivial somewhere (an all-zero LoRA would pass vacuously)
+        stats["lora_delta_max"] = (max(stats.get("lora_delta_max", (0.0,))[0], float(np.max(np.abs(y1 - y0)))),)
+    # --- LoopCD
+    if omega != 0.0:
+        cfg = lq.LoopConfig(loop_cd_omega=omega)
+        stub = lq.LoopedQwen38.__new__(lq.LoopedQwen38)
+        nn.Module.__init__(stub)
+        stub.cfg = cfg
+        stub.eval()
+        ref = np.array(stub._apply_loop_cd([mx.array(H(g("cd_ref", np_ - 1))), mx.array(H(g("cd_in", np_ - 1)))], thinking=True))
+        ok, dd, mr, cos = cmp("cd", g("cd_out", np_ - 1), ref, tol)
+        record("cd", f"omega {omega} ref {'first' if ref_first else 'prev'}", ok, dd, mr)
+    return bad, n_checked
+
+
+def tier_b(root, tol=1e-4):
+    total = bad = 0
+    stats = {}
+    for name in ("v3.1", "v3"):
+        w, meta, max_slot = load_adapter(name)
+        for sub in ("first", "prev"):
+            d = os.path.join(root, f"{name}_{sub}")
+            if not os.path.isdir(d):
+                print(f"  FAIL missing dump dir {d}")
+                bad += 1
+                continue
+            for fn in sorted(os.listdir(d)):
+                if not fn.endswith(".bin"):
+                    continue
+                b, n = check_glue(f"{name}/{sub}/{fn}", w, max_slot, os.path.join(d, fn), tol, stats)
+                bad += b
+                total += n
+                print(f"  {name}/{sub}/{fn}: {n} checks, {b} failed")
+    for k, v in sorted(stats.items()):
+        if k == "lora_delta_max":
+            print(f"  largest LoRA delta seen: {v[0]:.3e}")
+        elif k != "chain":
+            print(f"  worst {k}: rel max|d|/max|ref| {v[0]:.2e} ({v[1]})")
+    print(f"tier B: {total} checks, {bad} failed -> {'FAIL' if bad else 'PASS'}")
+    return bad == 0
 
 # ---------------------------------------------------------------------------------------------------------------------
 # pass-composition driver (plan decision 1) and its self-check against the real LoopedQwen38.forward
@@ -444,8 +624,8 @@ def make_fixture(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--selfcheck", action="store_true")
-    ap.add_argument("--tier", choices=["A"])
-    ap.add_argument("--dump", default="/tmp/loop_ops_dump")
+    ap.add_argument("--tier", choices=["A", "B"])
+    ap.add_argument("--dump", default=None)
     ap.add_argument("--make-fixture")
     a = ap.parse_args()
     ok = True
@@ -454,7 +634,9 @@ def main():
     if a.selfcheck:
         ok = selfcheck() and ok
     if a.tier == "A":
-        ok = tier_a(a.dump) and ok
+        ok = tier_a(a.dump or "/tmp/loop_ops_dump") and ok
+    if a.tier == "B":
+        ok = tier_b(a.dump or "/tmp/loop_glue") and ok
     if not (a.make_fixture or a.selfcheck or a.tier):
         ap.print_help()
         return 2
