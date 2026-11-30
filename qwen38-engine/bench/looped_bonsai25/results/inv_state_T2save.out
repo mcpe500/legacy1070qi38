@@ -1,0 +1,1 @@
+{"state_save":"/tmp/loop_T2.state","tokens":37,"reused_tokens":0,"state_mib":187.6,"prefill_s":0.51,"prefill_tok_s":71.851,"save_s":0.49,"load_s":39.78,"state_load_s":0.00,"ctx":4096,"gpu_layers":64,"vram_used_mib":6358.2,"peak_rss_kb":950312}

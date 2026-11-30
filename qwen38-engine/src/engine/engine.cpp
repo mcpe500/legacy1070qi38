@@ -112,10 +112,11 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
         if (cfg_.loop_cd_ref != "prev" && cfg_.loop_cd_ref != "first") throw std::runtime_error("--loop-cd-ref must be prev or first");
         cfg_.gpu_layers = 64;   // auto means all 64 here: the loop has no partial-GPU form
         cfg_.gpu_head = 1;
-        loop_ad_ = loopad::Adapter::open(cfg_.loop_adapter);
+        loop_ad_ = loopad::Adapter::open(cfg_.loop_adapter, cfg_.loop_map_identity ? loopad::HeadMap::Identity : loopad::HeadMap::Derived);
         loop_fp_ = loop_ad_->fingerprint();
         loop_bytes_ = static_cast<uint64_t>(loop_ad_->tensor_bytes());
-        loop_act_ = cfg_.loop_passes;
+        if (cfg_.loop_active < 0 || cfg_.loop_active > cfg_.loop_passes) throw std::runtime_error("--loop-active must be 1.." + std::to_string(cfg_.loop_passes));
+        loop_act_ = cfg_.loop_active ? cfg_.loop_active : cfg_.loop_passes;
     }
     expect(ix, "qwen35.embedding_length", kHidden);
     expect(ix, "qwen35.feed_forward_length", kFFN);
@@ -539,6 +540,7 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
     roll_t_ = roll ? (verify_t > kRollT ? verify_t : kRollT) : 0;
     const GpuConfig gc = gcfg(g0, stream_on, head_on_, mtp_gpu_);
         gpu_ = std::make_unique<GpuLayers>(ix, gc, eps_);
+        if (loop_act_ != std::max(1, cfg_.loop_passes)) gpu_->set_loop_passes(loop_act_);
         if (cfg_.loop_passes > 1) {
             loop_ad_.reset();   // 251 MB host copy: only needed for the upload
             std::fprintf(stderr, "loop: T=%d adapter=%s omega=%g ref=%s (adapter %.0f MiB in VRAM, KV %.0f MiB)\n", cfg_.loop_passes,

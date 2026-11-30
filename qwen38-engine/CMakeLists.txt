@@ -208,6 +208,11 @@ add_executable(loop_glue_dump tests/cuda/loop_glue_dump.cpp src/engine/engine.cp
 target_include_directories(loop_glue_dump PRIVATE src/engine src/cpu src/packer src/cuda third_party "${LLAMA_SRC}/ggml/include")
 target_link_libraries(loop_glue_dump PRIVATE gpu_cuda qmat gguf_index ${GGML_CPU_LIB} ${GGML_LIB} ${GGML_BASE_LIB} CUDA::cudart pthread)
 set_target_properties(loop_glue_dump PROPERTIES BUILD_RPATH "${LLAMA_BUILD}/bin")
+# Tier C invariants on the real model: cached decode == prefill, chunk invariance, rollback, NLL (mapping experiment).
+add_executable(loop_invariants_test tests/cuda/loop_invariants_test.cpp src/engine/engine.cpp src/engine/tokenizer.cpp src/cpu/cpu_ops.cpp)
+target_include_directories(loop_invariants_test PRIVATE src/engine src/cpu src/packer src/cuda third_party "${LLAMA_SRC}/ggml/include")
+target_link_libraries(loop_invariants_test PRIVATE gpu_cuda qmat gguf_index ${GGML_CPU_LIB} ${GGML_LIB} ${GGML_BASE_LIB} CUDA::cudart pthread)
+set_target_properties(loop_invariants_test PROPERTIES BUILD_RPATH "${LLAMA_BUILD}/bin")
 
 # Stop-string filter of the server (header-only), unit test.
 add_executable(stop_filter_test tests/stop_filter_test.cpp)

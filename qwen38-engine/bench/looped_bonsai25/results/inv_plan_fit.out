@@ -1,0 +1,5 @@
+
+prompt: hi
+generated: xml:
+-
+{"prompt_tokens":1,"generated_tokens":4,"ids":[6253,25,198,12],"text":"xml:\n-","load_s":39.01,"prefill_s":0.06,"prefill_tok_s":15.689,"decode_s":0.14,"decode_tok_s":28.1009,"heap_allocs_in_decode_forward":0,"peak_rss_kb":971116,"rss_anon_kb":207832,"rss_file_kb":445896,"swap_used_kb_before":1162776,"swap_used_kb_after":1162776,"parity_failures":0,"logits_cos":-1.000000,"top1_match":false,"gpu_layers":64,"gpu_arena_mib":7229.6,"gpu_weights_mib":5680.2,"gpu_kv_mib":1312.5,"vram_used_mib":7354.2,"kv":"iso3","dp4a_mask":11565060,"decode_gpu_s":0.134,"decode_cpu_layers_s":0.000,"decode_head_s":0.008,"mtp_steps":0,"cycles":0,"draft_n":0,"draft_n_accepted":0,"accept_hist":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"mtp_adaptive":1,"mtp_prefill_s":0.000,"prefill_main_s":0.063,"mtp_draft_s":0.000,"mtp_verify_s":0.000,"mtp_rollback_s":0.000,"stream_min_t":40,"verify_t":5,"verify_t_requested":17,"roll_t":0,"pld_enabled":0,"pld_hits":0,"pld_candidates":0,"mtp_fills":0,"pld_step_us":0.00,"ttft_s":0.064,"finish":"length","temperature":0.000,"ctx":86016,"reused_tokens":0,"state_load_s":0.000}
