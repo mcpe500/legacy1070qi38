@@ -107,8 +107,9 @@ set_target_properties(foundation_test PROPERTIES BUILD_RPATH "${LLAMA_BUILD}/bin
 # Stage 3 CUDA kernels (sm_61): quantized GEMV, FP32 operators, iso3 KV store, and the GPU layer runner.
 add_library(gpu_cuda STATIC
   src/cuda/gemv.cu src/cuda/dp4a_gemv.cu src/cuda/ops.cu src/cuda/iso3_quant.cu src/cuda/q8_gemv.cu src/cuda/gpu_layers.cu src/cuda/ternary_gemv.cu src/cuda/head_topk.cu
-  src/cuda/ternary_f16.cu src/cuda/attn_i8_qres.cu)
+  src/cuda/ternary_f16.cu src/cuda/attn_i8_qres.cu src/cuda/loop_ops.cu src/cuda/loop_adapter.cpp)
 target_include_directories(gpu_cuda PUBLIC src/cuda src/common src/packer)
+target_include_directories(gpu_cuda PRIVATE third_party)
 target_link_libraries(gpu_cuda PUBLIC CUDA::cudart CUDA::cublas)
 # The iso3 quantizer must reproduce the CPU bytes exactly, so fused multiply-add contraction is off in that file only.
 set_source_files_properties(src/cuda/iso3_quant.cu PROPERTIES COMPILE_OPTIONS "--fmad=false")
@@ -195,6 +196,13 @@ add_executable(ternary_real_test tests/cuda/ternary_real_test.cu)
 target_include_directories(ternary_real_test PRIVATE "${LLAMA_SRC}/ggml/include")
 target_link_libraries(ternary_real_test PRIVATE gpu_cuda gguf_index ${GGML_LIB} ${GGML_BASE_LIB} CUDA::cudart)
 set_target_properties(ternary_real_test PROPERTIES BUILD_RPATH "${LLAMA_BUILD}/bin")
+
+# Looped-Qwen3.8 adapter: host loader (strict validation, head-order permutation) and the FP32 CUDA ops (Tier A tests).
+add_executable(loop_adapter_test tests/loop_adapter_test.cpp)
+target_compile_definitions(loop_adapter_test PRIVATE LOOP_FIXTURE="${CMAKE_SOURCE_DIR}/tests/fixtures/loop_adapter_fixture.txt")
+target_link_libraries(loop_adapter_test PRIVATE gpu_cuda CUDA::cudart)
+add_executable(loop_ops_test tests/cuda/loop_ops_test.cu)
+target_link_libraries(loop_ops_test PRIVATE gpu_cuda CUDA::cudart)
 
 # Stop-string filter of the server (header-only), unit test.
 add_executable(stop_filter_test tests/stop_filter_test.cpp)
