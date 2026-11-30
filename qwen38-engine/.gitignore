@@ -19,3 +19,5 @@ bench/results/**/*.vmstat
 bench/results/**/*.server.log
 bench/results/**/*.err
 tests/ref_full.std*
+bench/inkling2_mini/results/*.vram
+bench/inkling2_mini/results/*.server.log

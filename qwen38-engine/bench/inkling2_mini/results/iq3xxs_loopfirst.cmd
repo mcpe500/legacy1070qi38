@@ -1,0 +1,1 @@
+taskset -c 0-3 /home/user/llama-upstream/build-cuda61/bin/llama-bench -m /home/user/models/inkling2-mini/Inkling-2-Mini-UD-IQ3_XXS.gguf -t 4 -o json -ngl 99 -fa on -ot blk\\.\(\[0-5\]\|1\[89\]\|2\[0-3\]\)\\.ffn_.\*_exps\\.=CPU -p 512 -n 64 -r 2 
