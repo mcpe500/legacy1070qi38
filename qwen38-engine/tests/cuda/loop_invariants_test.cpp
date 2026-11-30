@@ -3,6 +3,9 @@
 //                                      for every active pass count 1..PASSES (greedy ids identical, logits within 1e-3 relative)
 //   rollback MODEL ADAPTER PASSES MTP  DeltaNet snapshot + rollback(keep) of a verification batch == a run that only saw `keep` tokens
 //                                      (pass copies included), for every active pass count
+//   replay MODEL ADAPTER PASSES MTP|- [G [PROMPT]] the generator's verification loop (2/3-row batches, right and wrong drafts, rollback, MTP
+//                                      head calls) == greedy single-step decode, bit for bit, over G generated tokens
+//   gen MODEL ADAPTER PASSES MTP G PROMPT  the real Generator: greedy ids without MTP == with 2 drafts == adaptive, G tokens
 //   nll MODEL ADAPTER PASSES FILE N IDENT   negative log likelihood of the first N tokens of FILE for every active pass count
 //                                      (IDENT=1: adapter head order left as stored = the mapping experiment)
 #include <algorithm>
@@ -13,9 +16,11 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "engine.hpp"
+#include "generator.hpp"
 #include "gpu_layers.hpp"
 
 namespace {
@@ -55,13 +60,12 @@ int main(int argc, char ** argv) {
         const int P = std::atoi(argv[4]);
         cfg.loop_passes = P;
         cfg.gpu_layers = 64;
-        cfg.ctx_max = mode == "nll" ? 4096 : 512;
+        cfg.ctx_max = (mode == "nll" || mode == "gen") ? 4096 : 512;
         cfg.t_max = 64;
         cfg.mtp_steps = 0;
-        if (mode == "rollback") {
-            if (argc < 6) throw std::runtime_error("rollback needs the MTP gguf");
-            cfg.mtp_gguf = argv[5];
-            cfg.mtp_steps = 2;
+        if (mode == "rollback" || mode == "replay" || mode == "gen") {
+            if (argc < 6) throw std::runtime_error(mode + " needs the MTP gguf");
+            if (std::string(argv[5]) != "-") { cfg.mtp_gguf = argv[5]; cfg.mtp_steps = 2; }   // "-": replay greedy only (no head)
         }
         if (mode == "nll") cfg.loop_map_identity = std::atoi(argv[7]) != 0;
         Engine eng(cfg);
@@ -122,7 +126,7 @@ int main(int argc, char ** argv) {
                     check(d <= lim && same, "chunk invariance", "passes " + std::to_string(np) + " chunk " + std::to_string(chunk));
                 }
                 // (c) graph vs uncaptured: 2-token and 5-token batches must equal the same tokens one at a time (graph keys T=2, T=5)
-                for (int bt : {2, 5}) {
+                for (int bt : {2, 3, 4, 5}) {
                     fresh(np);
                     eng.forward(ids.data(), N - bt, 0, one.data());
                     eng.forward_ex(ids.data() + N - bt, bt, N - bt, got.data(), bt, nullptr);
@@ -147,31 +151,143 @@ int main(int argc, char ** argv) {
             ids.resize(static_cast<size_t>(N + 8));
             std::vector<float> a(static_cast<size_t>(V)), b(static_cast<size_t>(V));
             for (int np = 1; np <= P; ++np) {
-                for (int keep : {1, 3}) {
-                    // A: prefill N, snapshot on, a 5-token verification batch, rollback(keep), then two more single tokens
+                for (const auto & bk : std::vector<std::pair<int, int>>{{5, 1}, {5, 3}, {3, 1}, {3, 2}, {3, 3}, {2, 1}}) {
+                    const int bt = bk.first, keep = bk.second;
+                    // A: prefill N, snapshot on, a bt-token verification batch, rollback(keep), then two more single tokens
                     fresh(np);
                     eng.forward(ids.data(), N, 0, a.data());
+                    // the generator's MTP calls in between (prompt rows of the head, one draft): they must not touch the main state
+                    std::vector<float> hz(static_cast<size_t>(N) * 5120, 0.01f), hm(5120), lm(static_cast<size_t>(V));
+                    eng.mtp_prefill(ids.data(), hz.data(), N, 0);
+                    eng.mtp_forward(ids.data() + N, hz.data(), 1, N, hm.data(), lm.data(), N);
                     eng.dn_snapshot(true);
-                    eng.forward_ex(ids.data() + N, 5, N, nullptr, 0, nullptr);
+                    // the rejected rows carry other tokens than the ones fed after the rollback (as a rejected MTP draft does), so
+                    // state left behind by a rejected row cannot hide behind an identical recomputation
+                    std::vector<int32_t> vb(ids.begin() + N, ids.begin() + N + bt);
+                    for (int r = keep; r < bt; ++r) vb[static_cast<size_t>(r)] = ids[static_cast<size_t>(r)];
+                    std::vector<float> ra(static_cast<size_t>(bt) * V), rb(static_cast<size_t>(bt) * V), hb(static_cast<size_t>(bt) * 5120);
+                    eng.forward_ex(vb.data(), bt, N, ra.data(), bt, hb.data());   // as the generator's verification step (logits + h rows)
                     eng.dn_rollback(keep);
                     eng.dn_snapshot(false);
+                    eng.mtp_forward(ids.data() + N + keep, hm.data(), 1, N + keep, hm.data(), lm.data(), N + keep);
                     std::vector<float> la(static_cast<size_t>(2 * V));
                     for (int r = 0; r < 2; ++r) eng.forward(ids.data() + N + keep + r - 0, 1, N + keep + r, la.data() + static_cast<size_t>(r) * V);
                     // B: the same tokens without the rejected ones
                     fresh(np);
                     eng.forward(ids.data(), N, 0, b.data());
-                    eng.forward_ex(ids.data() + N, keep, N, nullptr, 0, nullptr);   // same kernel family as the 5-row batch of run A
+                    eng.forward_ex(ids.data() + N, keep, N, rb.data(), keep, nullptr);   // same kernel family as the batch of run A
                     std::vector<float> lb(static_cast<size_t>(2 * V));
                     for (int r = 0; r < 2; ++r) eng.forward(ids.data() + N + keep + r, 1, N + keep + r, lb.data() + static_cast<size_t>(r) * V);
                     double w = 0;
                     int mis = 0;
+                    for (int r = 0; r < keep; ++r) {   // the kept verification rows (snapshots on) == the same rows without snapshots
+                        w = std::max(w, rel_diff(rb.data() + static_cast<size_t>(r) * V, ra.data() + static_cast<size_t>(r) * V, V));
+                        if (argmax(rb.data() + static_cast<size_t>(r) * V, V) != argmax(ra.data() + static_cast<size_t>(r) * V, V)) ++mis;
+                    }
                     for (int r = 0; r < 2; ++r) {
                         w = std::max(w, rel_diff(lb.data() + static_cast<size_t>(r) * V, la.data() + static_cast<size_t>(r) * V, V));
                         if (argmax(lb.data() + static_cast<size_t>(r) * V, V) != argmax(la.data() + static_cast<size_t>(r) * V, V)) ++mis;
                     }
-                    std::printf("passes %d keep %d: rollback vs never-seen: worst rel logit diff %.3e, argmax mismatches %d\n", np, keep, w, mis);
-                    check(w <= 1e-3 && mis == 0, "rollback", "passes " + std::to_string(np) + " keep " + std::to_string(keep));
+                    std::printf("passes %d batch %d keep %d: rollback vs never-seen: worst rel logit diff %.3e, argmax mismatches %d\n", np, bt, keep, w, mis);
+                    check(w <= 1e-3 && mis == 0, "rollback", "passes " + std::to_string(np) + " batch " + std::to_string(bt) + " keep " + std::to_string(keep));
                 }
+            }
+        } else if (mode == "replay") {
+            // The generator's MTP verification loop against plain greedy decoding over a long run: greedy ids + logits of single-step
+            // decode, then verification batches [cur, d1(, d2)] with snapshots, alternating right and wrong drafts, rollback, and MTP
+            // head calls in between. Every kept row must equal the single-step logits bit for bit.
+            const bool head = eng.has_mtp();
+            std::vector<int32_t> pr = eng.tok.encode(kText, false);
+            if (argc > 7) {   // a ChatML prompt file (special tokens parsed), as the CLI with -f --parse-special
+                std::ifstream f(argv[7], std::ios::binary);
+                if (!f) throw std::runtime_error(std::string("cannot read ") + argv[7]);
+                pr = eng.tok.encode(std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()), true);
+            }
+            const int N = static_cast<int>(pr.size()), G = argc > 6 ? std::atoi(argv[6]) : 120;
+            for (int np = 1; np <= P; ++np) {
+                fresh(np);
+                std::vector<float> lg(static_cast<size_t>(V));
+                std::vector<std::vector<float>> ref;
+                std::vector<int32_t> seq(pr);
+                for (int pos = 0; pos < N; pos += 64) eng.forward(pr.data() + pos, std::min(64, N - pos), pos, lg.data());
+                for (int g = 0; g < G; ++g) {
+                    ref.push_back(lg);
+                    seq.push_back(argmax(lg.data(), V));
+                    eng.forward(&seq.back(), 1, N + g, lg.data());
+                }
+                std::printf("passes %d greedy ids:", np);
+                for (int i = N; i < static_cast<int>(seq.size()); ++i) std::printf(" %d", seq[static_cast<size_t>(i)]);
+                std::printf("\n");
+                if (!head) continue;
+                fresh(np);
+                for (int pos = 0; pos < N; pos += 64) eng.forward(pr.data() + pos, std::min(64, N - pos), pos, lg.data());
+                std::vector<float> hz(static_cast<size_t>(N) * 5120, 0.01f), hm(5120), lm(static_cast<size_t>(V));
+                for (int pos = 0; pos < N; pos += 64) eng.mtp_prefill(pr.data() + pos, hz.data(), std::min(64, N - pos), pos);
+                std::vector<float> rows(static_cast<size_t>(3) * V), hr(static_cast<size_t>(3) * 5120);
+                int g = 0, cyc = 0, mis = 0, kp = 0;
+                double w = rel_diff(ref[0].data(), lg.data(), V);
+                while (g + 3 < G) {
+                    const int bt = 2 + (cyc % 2);           // 2 or 3 rows
+                    const int good = (cyc / 2) % 3;          // number of right drafts: 0, 1, 2 (clamped to bt-1)
+                    std::vector<int32_t> vt(static_cast<size_t>(bt));
+                    vt[0] = seq[static_cast<size_t>(N + g)];
+                    for (int r = 1; r < bt; ++r) vt[static_cast<size_t>(r)] = r <= good ? seq[static_cast<size_t>(N + g + r)] : (seq[static_cast<size_t>(N + g + r)] + 7) % static_cast<int32_t>(V);
+                    // catch-up of the head over the previous cycle's accepted rows, as the generator (T = k_prev + 1 rows)
+                    std::vector<int32_t> cu(seq.begin() + N + g - kp, seq.begin() + N + g + 1);
+                    eng.mtp_forward(cu.data(), hr.data(), kp + 1, N + g - kp, hm.data(), lm.data(), N + g);
+                    eng.dn_snapshot(true);
+                    eng.forward_ex(vt.data(), bt, N + g, rows.data(), bt, hr.data());
+                    eng.dn_snapshot(false);
+                    int k = 0;
+                    while (k + 1 < bt && vt[static_cast<size_t>(k + 1)] == seq[static_cast<size_t>(N + g + k + 1)]) ++k;
+                    for (int r = 0; r <= k; ++r) {
+                        const float * a = ref[static_cast<size_t>(g + r + 1)].data(), * b = rows.data() + static_cast<size_t>(r) * V;
+                        w = std::max(w, rel_diff(a, b, V));
+                        if (argmax(a, V) != argmax(b, V)) ++mis;
+                    }
+                    if (k + 1 < bt) eng.dn_rollback(k + 1);
+                    g += k + 1;
+                    kp = k;
+                    ++cyc;
+                }
+                std::printf("passes %d replay: %d cycles over %d tokens, worst rel logit diff %.3e, argmax mismatches %d\n", np, cyc, g, w, mis);
+                check(w == 0.0 && mis == 0, "replay == greedy", "passes " + std::to_string(np));
+            }
+        } else if (mode == "gen") {
+            // The real Generator (as the CLI and the server): ids with --mtp-steps 0 == ids with 2 drafts (adaptive off) == ids with
+            // adaptive drafting, greedy, on a prompt file; for every active pass count. MTP gguf in argv[5], G tokens, PROMPT file.
+            if (!eng.has_mtp() || argc < 8) throw std::runtime_error("gen needs MTP G PROMPT");
+            std::ifstream f(argv[7], std::ios::binary);
+            if (!f) throw std::runtime_error(std::string("cannot read ") + argv[7]);
+            const std::vector<int32_t> pr = eng.tok.encode(std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()), true);
+            const int G = std::atoi(argv[6]);
+            for (int np = 1; np <= P; ++np) {
+                std::vector<int32_t> ids[3];
+                long long acc[3] = {}, dn[3] = {};
+                for (int v = 0; v < 3; ++v) {
+                    fresh(np);
+                    Generator gen(eng);
+                    GenParams gp;
+                    gp.sp.temperature = 0;
+                    gp.sp.seed = 42;
+                    gp.max_tokens = G;
+                    gp.mtp_steps = v == 0 ? 0 : 2;
+                    gp.mtp_adaptive = v == 2;
+                    GenStats st;
+                    gen.run(pr, gp, [](int32_t) { return true; }, st);
+                    ids[v] = st.ids;
+                    acc[v] = st.draft_acc;
+                    dn[v] = st.draft_n;
+                }
+                int d1 = -1, d2 = -1;
+                for (size_t i = 0; i < ids[0].size(); ++i) {
+                    if (d1 < 0 && (i >= ids[1].size() || ids[1][i] != ids[0][i])) d1 = static_cast<int>(i);
+                    if (d2 < 0 && (i >= ids[2].size() || ids[2][i] != ids[0][i])) d2 = static_cast<int>(i);
+                }
+                std::printf("passes %d gen: %zu tokens, mtp2 first diff %d (acc %lld/%lld), adaptive first diff %d (acc %lld/%lld)\n", np,
+                            ids[0].size(), d1, acc[1], dn[1], d2, acc[2], dn[2]);
+                check(d1 < 0 && d2 < 0 && ids[1].size() == ids[0].size() && ids[2].size() == ids[0].size(), "MTP lossless (generator)",
+                      "passes " + std::to_string(np));
             }
         } else if (mode == "nll") {
             const std::string file = argv[5];

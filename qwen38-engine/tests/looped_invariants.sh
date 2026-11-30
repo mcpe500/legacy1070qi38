@@ -61,10 +61,23 @@ if [ -f "$HEAD" ]; then
   for A in v3.1 v3; do
     gpu_free
     taskset -c 0-3 build/loop_invariants_test "$M" $A rollback 3 "$HEAD" > "$R/inv_rollback_$A.txt" 2>&1
-    tail -1 "$R/inv_rollback_$A.txt" | grep -q "0 failed -> PASS" && pass "rollback ($A, passes 1..3, keep 1 and 3)" "$(tail -1 "$R/inv_rollback_$A.txt")" || fail "rollback ($A)" "see $R/inv_rollback_$A.txt"
+    tail -1 "$R/inv_rollback_$A.txt" | grep -q "0 failed -> PASS" && pass "rollback ($A, passes 1..3, batches 2/3/5, keep 1..3, other rejected tokens, MTP calls in between)" "$(tail -1 "$R/inv_rollback_$A.txt")" || fail "rollback ($A)" "see $R/inv_rollback_$A.txt"
+  done
+  # ---- 3b. the generator's verification loop replayed against greedy decode (bit for bit), and the real Generator inside one engine:
+  # ids without MTP == 2 drafts == adaptive (passes 1..3). One engine = one plan: two CLI runs with and without a head plan different
+  # verify_t, so their prefill attention sums in another order (E-L9) and a near tie may flip between them.
+  PR="bench/results/bonsai25_vs_2/prompts"
+  gpu_free
+  taskset -c 0-3 build/loop_invariants_test "$M" v3.1 replay 3 "$HEAD" 248 "$PR/coding_chat.txt" > "$R/inv_replay.txt" 2>&1
+  tail -1 "$R/inv_replay.txt" | grep -q "0 failed -> PASS" && pass "verification loop replay == greedy (passes 1..3, bit-identical)" "$(tail -1 "$R/inv_replay.txt")" || fail "verification loop replay" "see $R/inv_replay.txt"
+  for P in coding_chat id_chat; do
+    gpu_free
+    taskset -c 0-3 build/loop_invariants_test "$M" v3.1 gen 3 "$HEAD" 256 "$PR/$P.txt" > "$R/inv_gen_$P.txt" 2>&1
+    tail -1 "$R/inv_gen_$P.txt" | grep -q "0 failed -> PASS" && pass "Generator MTP lossless in one engine ($P, passes 1..3, 2 drafts + adaptive)" "$(tail -1 "$R/inv_gen_$P.txt")" || fail "Generator MTP lossless ($P)" "see $R/inv_gen_$P.txt"
   done
 
-  # ---- 4. MTP lossless: ids with the Bonsai head (2 drafts, fixed) == ids without MTP, at T=2 and T=3; acceptance recorded
+  # ---- 4. MTP lossless across two CLI runs: ids with the Bonsai head (2 drafts, fixed) == ids without MTP, at T=2 and T=3 (LRU prompt;
+  # two engine plans, see 3b); acceptance recorded
   for T in 2 3; do
     run_engine "$R/inv_mtp_T${T}_off" "${BASE_ARGS[@]}" --loop-passes $T --mtp-steps 0
     run_engine "$R/inv_mtp_T${T}_on" "${BASE_ARGS[@]}" --loop-passes $T --mtp-gguf "$HEAD" --mtp-steps 2 --mtp-adaptive 0

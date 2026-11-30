@@ -228,3 +228,70 @@ failures are not caused by this change: three are the known `mt_dot` sampling-wi
 there, "same seed -> same sampled text with and without MTP", "penalties: output identical with mtp_steps 2", the adaptive variant), and
 `pld_max out of range -> 400` is a stale test (it sends `pld_max=9`, the server accepts 1..16 since the T=17 extension; `server.cpp`
 is not touched by this branch).
+
+## E-L8. Measured speed and VRAM of the real looped path (FEAT-003)
+
+Hypothesis (E-L1): the adapter costs about 3 to 4 % on top of the proxy, so about 21.6 tok/s at T=2 and 18.2 at T=3 for ctx 4096.
+Command: `bench/looped_bonsai25/run_loop.sh speed` (ctx 4096: real ChatML LRU prompt, 37 prompt tokens, 128 generated; ctx 32768:
+`--depth-bench 32768 -n 32`, decode at the end of the context), `run_loop.sh prefill` (`p4k_chat.txt`, 3936 prompt tokens, ctx 4096)
+and `run_loop.sh prefill32k` (first 80000 bytes of `bench/repro/prompt102k_prefix.txt`, 27896 prompt tokens, ctx 32768). T=1 is
+`--loop-passes 1` (production path), T=2/3 `--loop-passes T --loop-adapter v3.1`, `--gpu-layers auto --temp 0 --seed 42`, no MTP,
+`taskset -c 0-3`, one GPU job at a time. Decode and prefill tok/s are the engine's own `decode_tok_s` / `prefill_tok_s`; peak VRAM is
+the maximum of the 0.25 s `nvidia-smi` sampler (`results/loop_*.{json,txt,vram,cmd}`).
+
+| ctx | T | decode tok/s | vs T=1 | E-L1 proxy | prefill tok/s (prompt) | peak VRAM MiB | KV MiB |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 4096 | 1 | 27.99 | 1.00 | 26.77 | 110.84 (3936 tok) | 6037 | 50.0 |
+| 4096 | 2 | 21.18 | 0.76 | 22.24 | 88.89 | 6373 | 62.5 |
+| 4096 | 3 | 17.31 | 0.62 | 18.92 | 73.21 | 6427 | 75.0 |
+| 32768 | 1 | 22.41 | 1.00 | 21.76 | 87.19 (27896 tok) | 6395 | 400.0 |
+| 32768 | 2 | 17.06 | 0.76 | 17.79 | 68.62 | 6817 | 500.0 |
+| 32768 | 3 | 13.97 | 0.62 | 14.97 | 56.60 | 6959 | 600.0 |
+
+Decode at the end of the 27896-token prefill (16 tokens, same runs): 24.05 / 18.37 / 15.03 tok/s for T=1/2/3. Prefill time of that
+prompt: 319.96 s / 406.54 s / 492.88 s. `heap_allocs_in_decode_forward` = 0 in every run.
+
+Result against the prediction: T=2 21.18 vs 21.6 predicted (−2 %), T=3 17.31 vs 18.2 (−5 %); relative to the proxy the adapter costs
+4.8 % at T=2 and 8.5 % at T=3 (the prediction said 3 to 4 %; the coda LoRA and the per-layer mixer launches are a little dearer than the
+bandwidth estimate). Peak VRAM at 32768 T=3 is 6959 MiB, 414 MiB below the 7373 MiB cap, so decision 4 (adapter in VRAM) stands.
+Prefill loses 20 % at T=2 and 34 % at T=3 (prefill runs the core 16 of 64 layers once more per pass, plus the adapter). Max context per
+T is the planner's (E-L5): T=2 refuses 110000 and fits 86016.
+
+## E-L9. MTP with the looped trunk: acceptance and losslessness (FEAT-003)
+
+Command: `run_loop.sh mtp`: for T=1 and T=2, the three ChatML prompts of `bench/results/bonsai25_vs_2/prompts` (ctx 4096, 256 tokens,
+temp 0, seed 42), once with `--mtp-steps 0` (no head) and once with `--mtp-gguf ~/kiro-tmp/bonsai25/b25_head_blk64.gguf --mtp-steps 2
+--mtp-adaptive 0` (`results/loop_mtp_T*_*_{base,mtp}.*`).
+
+| T | prompt | no MTP tok/s | MTP tok/s | accepted / drafted | ids vs no-MTP run |
+|---:|---|---:|---:|---:|---|
+| 1 | p512 (50 tok) | 27.26 | 48.91 | 33/34 (97.1 %) | equal |
+| 1 | coding | 27.80 | 47.74 | 167/180 (92.8 %) | equal |
+| 1 | Indonesian | 27.86 | 40.30 | 149/212 (70.3 %) | equal |
+| 2 | p512 (50 tok) | 20.63 | 39.56 | 34/34 (100 %) | equal |
+| 2 | coding | 21.03 | 38.04 | 166/182 (91.2 %) | **differs from token 48** |
+| 2 | Indonesian | 20.75 | 30.58 | 144/222 (64.9 %) | equal |
+
+The head trained on the T=1 trunk keeps almost all of its acceptance at T=2 (92.8 → 91.2 % coding, 70.3 → 64.9 % Indonesian), and MTP
+gives +81 to +92 % at T=2 on p512 and coding (T=2 + MTP 38 to 40 tok/s is faster than T=1 without MTP). Peak VRAM with the head:
+6499 MiB at T=1, 6885 MiB at T=2.
+
+**The coding row at T=2 is not equal; investigation.** Hypothesis A: a looped-path bug in the verification/rollback path. Commands
+and results (all `build/loop_invariants_test`, v3.1, Bonsai head; plus CLI reruns with `/tmp` outputs):
+1. Verification batches of 2, 3, 4, 5 rows vs the same tokens one at a time (`cached` mode extended with 3 and 4 rows): worst rel logit
+   difference 0 at passes 1 and 2.
+2. `rollback` mode extended: batches 5/3/2 with keep 1..3, the rejected rows now carry *other* tokens than those fed after the rollback
+   (before, they were the same tokens, which could hide stale state), verification-row logits (snapshots on, logits + h rows as the
+   generator requests them) compared too, and the MTP head's `mtp_prefill` / `mtp_forward` calls interleaved: 12 checks, all 0 difference.
+3. New `replay` mode: the generator's verification loop (2/3-row batches, 0/1/2 right drafts in rotation, rollback, multi-row MTP
+   catch-up) against greedy single-step decode over 248 tokens of the coding prompt: worst rel logit difference 0, 136 cycles, T=1 and 2.
+4. New `gen` mode: the real `Generator` with `--mtp-steps 0`, 2 drafts and adaptive drafting inside one engine, 256 tokens, ctx 4096,
+   passes 1/2/3, the three prompts (`results/inv_gen_{p512,coding,id}_chat.txt`): **ids identical in all 27 runs** (9 checks PASS).
+5. The CLI greedy ids of the coding prompt at T=2 depend on the engine plan without any MTP: `--ctx 4096` (t_max 512) gives the base
+   ids, `--ctx 512 --tmax 64` gives the MTP run's ids (first difference at token 48 in both comparisons), CUDA graphs on or off do not
+   matter. Cause in the code: the prefill attention slice count is `min(want, kPrefillPartRows() / T)` with `kPrefillPartRows() =
+   op_attention_verify_t() * kVerifySlices` (`src/cuda/ops.cu`), and the decode slice count follows `ctx_max`; the no-MTP engine plans
+   `verify_t` 5, the MTP engine 17, so the two engines sum the prefill attention in a different order. This is production behaviour of
+   the base engine (it applies at T=1 as well; there no prompt hit a near tie).
+Decision: hypothesis A rejected; no engine change. MTP is lossless inside one engine plan at T=1, 2 and 3 (point 4, now part of
+`tests/looped_invariants.sh`); the CLI no-MTP vs MTP comparison crosses two plans and can flip a near tie, at T=2 once in 3 x 256 tokens.

@@ -1,0 +1,34 @@
+
+prompt: <|im_start|>user
+Jelaskan perbedaan antara list, tuple, dan set dalam bahasa Python: kapan masing-masing sebaiknya dipakai, bagaimana perilaku duplikat dan urutan pada setiap struktur, dan berikan satu contoh kode singkat untuk masing-masing.<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+
+generated: Berikut penjelasan lengkap perbedaan antara **list**, **tuple**, dan **set** dalam Python, lengkap dengan panduan kapan sebaiknya masing-masing dipakai.
+
+---
+
+## 1. List (`[]`)
+
+**Sifat utama:**
+- **Mutable** (dapat diubah): elemen bisa ditambahkan, dihapus, atau diganti.
+- **Berurutan**: elemen memiliki indeks (0, 1, 2, ...).
+- **Memungkinkan duplikat**: nilai yang sama boleh muncul lebih dari sekali.
+
+**Kapan dipakai:**
+- Ketika Anda perlu menyimpan data yang **berurutan** dan **bisa berubah** selama program berjalan.
+- Contoh: daftar tugas yang bisa ditambahkan/dihapus, daftar nama pengguna yang bisa diperbarui.
+
+**Contoh kode:**
+```python
+my_list = [10, 20, 30, 20]  # duplikat 20 diizinkan
+my_list.append(40)          # mutable: bisa menambah
+my_list[0] = 99             # mutable: bisa mengubah
+print(my_list)  # [99, 20, 30, 20, 40]
+```
+
+
+{"prompt_tokens":55,"generated_tokens":256,"ids":[37010,85931,188758,175027,185093,170990,2972,1551,93868,2972,23814,93868,8828,2972,723,332,28818,12654,11,175027,19791,207781,185456,185877,173327,1395,4278,181055,13,271,4277,271,550,220,16,13,1697,27718,1249,31789,271,332,50,157161,172264,64700,198,12,2972,10891,332,318,67,24940,233349,1590,198034,38659,20650,160956,11,1789,65661,11,37100,219191,13,198,12,2972,37010,322,46908,92217,198034,68722,213324,318,15,11,220,16,11,220,17,11,2423,553,198,12,2972,18247,162213,22030,7394,266,92217,80491,10062,64372,172891,173481,48255,23440,171853,13,271,332,42,5191,181055,64700,198,12,175888,37842,170779,195074,795,10062,2972,634,322,46908,332,8828,2972,65,10445,179869,332,170956,1957,173693,13,198,12,180013,25,178991,174559,10062,38659,20650,160956,3336,6778,64807,11,178991,43562,174049,10062,38659,151512,2185,1896,13,271,332,238260,80600,64700,198,71093,12305,198,2329,1951,283,498,16,15,11,220,17,15,11,220,18,15,11,220,17,15,60,220,653,22030,7394,266,220,17,15,1789,229880,198,2329,1951,1989,7,19,15,8,670,653,24983,25,38659,181076,198,2329,1951,58,15,60,283,220,24,24,1734,653,24983,25,38659,184167,198,1302,13541,1951,8,220,653,498,24,24,11,220,17,15,11,220,18,15,11,220,17,15,11,220,19,15,60,198,71093,271],"text":"Berikut penjelasan lengkap perbedaan antara **list**, **tuple**, dan **set** dalam Python, lengkap dengan panduan kapan sebaiknya masing-masing dipakai.\n\n---\n\n## 1. List (`[]`)\n\n**Sifat utama:**\n- **Mutable** (dapat diubah): elemen bisa ditambahkan, dihapus, atau diganti.\n- **Berurutan**: elemen memiliki indeks (0, 1, 2, ...).\n- **Memungkinkan duplikat**: nilai yang sama boleh muncul lebih dari sekali.\n\n**Kapan dipakai:**\n- Ketika Anda perlu menyimpan data yang **berurutan** dan **bisa berubah** selama program berjalan.\n- Contoh: daftar tugas yang bisa ditambahkan/dihapus, daftar nama pengguna yang bisa diperbarui.\n\n**Contoh kode:**\n```python\nmy_list = [10, 20, 30, 20]  # duplikat 20 diizinkan\nmy_list.append(40)          # mutable: bisa menambah\nmy_list[0] = 99             # mutable: bisa mengubah\nprint(my_list)  # [99, 20, 30, 20, 40]\n```\n\n","load_s":39.86,"prefill_s":0.70,"prefill_tok_s":78.070,"decode_s":8.37,"decode_tok_s":30.5762,"heap_allocs_in_decode_forward":0,"peak_rss_kb":1183684,"rss_anon_kb":227088,"rss_file_kb":686928,"swap_used_kb_before":1148696,"swap_used_kb_after":1148696,"parity_failures":0,"logits_cos":-1.000000,"top1_match":false,"gpu_layers":64,"gpu_arena_mib":6754.7,"gpu_weights_mib":5908.1,"gpu_kv_mib":65.6,"vram_used_mib":6884.2,"kv":"iso3","dp4a_mask":11565060,"decode_gpu_s":6.255,"decode_cpu_layers_s":0.000,"decode_head_s":0.612,"mtp_steps":2,"cycles":111,"draft_n":222,"draft_n_accepted":144,"accept_hist":[26,26,59,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"mtp_adaptive":0,"mtp_prefill_s":0.006,"prefill_main_s":0.698,"mtp_draft_s":1.165,"mtp_verify_s":6.906,"mtp_rollback_s":0.302,"stream_min_t":40,"verify_t":17,"verify_t_requested":17,"roll_t":17,"pld_enabled":0,"pld_hits":0,"pld_candidates":0,"mtp_fills":222,"pld_step_us":0.00,"ttft_s":0.705,"finish":"length","temperature":0.000,"ctx":4096,"reused_tokens":0,"state_load_s":0.000}

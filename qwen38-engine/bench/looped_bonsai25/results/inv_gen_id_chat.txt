@@ -1,0 +1,4 @@
+passes 1 gen: 256 tokens, mtp2 first diff -1 (acc 149/212), adaptive first diff -1 (acc 153/174)
+passes 2 gen: 256 tokens, mtp2 first diff -1 (acc 144/222), adaptive first diff -1 (acc 146/167)
+passes 3 gen: 256 tokens, mtp2 first diff -1 (acc 144/226), adaptive first diff -1 (acc 145/172)
+gen: 3 checks, 0 failed -> PASS
