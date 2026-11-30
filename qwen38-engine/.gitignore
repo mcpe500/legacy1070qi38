@@ -20,3 +20,4 @@ bench/results/**/*.server.log
 bench/results/**/*.err
 tests/ref_full.std*
 bench/looped_bonsai25/results/*.vram
+bench/looped_bonsai25/aime2024_first18.jsonl

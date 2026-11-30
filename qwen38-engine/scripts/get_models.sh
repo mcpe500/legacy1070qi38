@@ -5,7 +5,8 @@
 #   scripts/get_models.sh bonsai25-mtp    # Bonsai 2.5 with its own MTP head (blk.64), 6.23 GB
 #   scripts/get_models.sh bonsai2         # Ternary Bonsai 2 27B PTQ1_0 (5.95 GB) and Q2_0 (7.63 GB)
 #   scripts/get_models.sh qwen            # Qwen3.8-27B UD-Q4_K_M (16.56 GB), the hybrid CPU/GPU reference model
-#   scripts/get_models.sh looped          # Looped-Qwen3.8-27B adapters (v3.1 ckpt_200 + v3 ckpt_final, 2 x 240 MB) into ~/models/looped-qwen38
+#   scripts/get_models.sh looped          # Looped-Qwen3.8-27B adapters (v3.1 ckpt_200 + v3 ckpt_final, 2 x 240 MB) into ~/models/looped-qwen38,
+#                                         # read by --loop-passes N>1 --loop-adapter v3.1|v3 (numbers: bench/looped_bonsai25/EXPERIMENT-LOG.md)
 #   scripts/get_models.sh all
 #
 # Env: MODELS (default ~/models), HF_TOKEN (sent as a bearer token when set, for gated or rate-limited downloads).
