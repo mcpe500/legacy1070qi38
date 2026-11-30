@@ -1,0 +1,9 @@
+mtp: sidecar /home/user/models/looped-qwen38/looped_mtp_blk64_q8_0.gguf, 15 tensors, 430.4 MiB
+ternary: Hadamard basis (block 1024, explicit signs), gdn_v_grouped=1
+gpu-layers auto: 64 layers fit 7373 MiB at ctx 4096 (prefill streaming off)
+LM head: GPU
+MTP block: GPU
+VRAM plan: arena 6563.6 MiB, projected process total 6701.8 MiB (budget 7373)
+loaded in 38.80 s; CPU arena 249.6 MiB; CPU resident layers 0 (0.00 GiB), streamed 0.00 GiB
+GPU: layers 0..63, KV iso3, arena 6583.8 MiB (weights 5870.8 MiB, KV 53.1 MiB), device memory in use 6698.2 MiB
+prompt tokens: 55

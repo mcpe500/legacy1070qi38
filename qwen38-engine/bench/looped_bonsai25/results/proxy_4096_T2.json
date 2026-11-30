@@ -1,0 +1,35 @@
+
+prompt: <|im_start|>user
+Write a Python class LRUCache with get and put in O(1), with docstrings and a short usage example.<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+
+generated: ```python
+"""
+LRU Cache implementation with O(1) get and put operations.
+"""
+
+
+class Node:
+    """
+    A node in the doubly linked list.
+
+    Attributes:
+        key: The key of the cache entry.
+        value: The value of the cache entry.
+        prev: Reference to the previous node.
+        next: Reference to the next node.
+    """
+
+    def __init__(self, key: int, value: int):
+        self.key = key
+        self.value = value
+        self.prev = None
+        self.next = None
+
+
+
+{"prompt_tokens":37,"generated_tokens":128,"ids":[71093,12305,198,12237,198,19504,52,18887,7873,440,496,7,16,8,615,321,2113,7289,13,198,12237,1358,1005,5829,25,198,262,4071,198,262,357,2357,303,279,90651,10278,1103,13,271,262,32998,25,198,285,1328,25,561,1328,314,279,6297,4202,13,198,285,869,25,561,869,314,279,6297,4202,13,198,285,7624,25,16699,310,279,3555,2357,13,198,285,1727,25,16699,310,279,1727,2357,13,198,262,4071,271,262,687,1259,2251,3676,701,11,1328,25,514,11,869,25,514,1590,198,285,638,4582,283,1328,198,285,638,2733,283,869,198,285,638,28044,283,2168,198,285,638,4381,283,2168,1358],"text":"```python\n\"\"\"\nLRU Cache implementation with O(1) get and put operations.\n\"\"\"\n\n\nclass Node:\n    \"\"\"\n    A node in the doubly linked list.\n\n    Attributes:\n        key: The key of the cache entry.\n        value: The value of the cache entry.\n        prev: Reference to the previous node.\n        next: Reference to the next node.\n    \"\"\"\n\n    def __init__(self, key: int, value: int):\n        self.key = key\n        self.value = value\n        self.prev = None\n        self.next = None\n\n\n","load_s":38.82,"prefill_s":0.63,"prefill_tok_s":58.657,"decode_s":5.75,"decode_tok_s":22.2423,"heap_allocs_in_decode_forward":0,"peak_rss_kb":682116,"rss_anon_kb":205012,"rss_file_kb":447668,"swap_used_kb_before":1208884,"swap_used_kb_after":1208372,"parity_failures":0,"logits_cos":-1.000000,"top1_match":false,"gpu_layers":64,"gpu_arena_mib":5914.6,"gpu_weights_mib":5440.4,"gpu_kv_mib":50.0,"vram_used_mib":6038.2,"kv":"iso3","dp4a_mask":11565060,"decode_gpu_s":5.283,"decode_cpu_layers_s":0.000,"decode_head_s":0.339,"mtp_steps":0,"cycles":0,"draft_n":0,"draft_n_accepted":0,"accept_hist":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"mtp_adaptive":1,"mtp_prefill_s":0.000,"prefill_main_s":0.631,"mtp_draft_s":0.000,"mtp_verify_s":0.000,"mtp_rollback_s":0.000,"stream_min_t":40,"verify_t":5,"verify_t_requested":17,"roll_t":0,"pld_enabled":0,"pld_hits":0,"pld_candidates":0,"mtp_fills":0,"pld_step_us":0.00,"ttft_s":0.631,"finish":"length","temperature":0.000,"ctx":4096,"reused_tokens":0,"state_load_s":0.000}
