@@ -295,3 +295,63 @@ and results (all `build/loop_invariants_test`, v3.1, Bonsai head; plus CLI rerun
    the base engine (it applies at T=1 as well; there no prompt hit a near tie).
 Decision: hypothesis A rejected; no engine change. MTP is lossless inside one engine plan at T=1, 2 and 3 (point 4, now part of
 `tests/looped_invariants.sh`); the CLI no-MTP vs MTP comparison crosses two plans and can flip a near tie, at T=2 once in 3 x 256 tokens.
+
+## E-L10. Quality and efficiency, T=1/2/3 (+ LoopCD), AIME-2024 problems 1..18
+
+Set chosen on reading the card's script (plan decision 9): `scripts/eval_hard18_and_bonsai.py` of github `jasontitus/loopedqwen`
+(fetched to `~/kiro-tmp/looped_ref/`) only holds indices into four local data files (LiveCodeBench v6 `test6.jsonl` [23, 25, 33, 35, 38,
+39], HumanEval+ parquet [76, 95, 97, 101, 113, 132], GPQA Diamond [1, 31, 64, 119], AIME 2025 [15, 20]) and imports the prompt builders
+and graders from `scripts/eval_public_coding.py` / `eval_public_mlx_serve.py` (LCB and HumanEval+ need a code sandbox). The 18 problems
+and graders are therefore not in the file, so the fallback applies: AIME 2024, first 18 rows of `HuggingFaceH4/aime_2024` (ids 60..77),
+integer answers graded by the last `\boxed{}` (in the answer, else anywhere in the reply). The problem texts are downloaded by the script,
+not committed.
+
+Command: `bench/looped_bonsai25/run_quality.py NAME PASSES [--omega W]`: one `--server` process per configuration (`--ctx 8192`, T fixed per
+process, Bonsai MTP head with adaptive drafting, which is lossless inside one engine, E-L9), the 18 problems in order, chat request with
+thinking on and `reasoning_effort` low, temp 0, seed 42, `max_tokens` 4096, `cache_prompt` false. A first try with the default effort
+(xhigh) hit the 4096 cap on 3 of the first 4 problems at T=1 and was stopped. Numbers from `results/quality_q_*.json`:
+
+| Config | correct / 18 | hit 4096 cap | mean tokens | tokens per correct | mean wall s / problem | total wall s | mean decode tok/s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| T=1 (production) | **9** | 12 | 3380.8 | 6761.7 | 93.6 | 1685.3 | 37.30 |
+| T=2, v3.1 | 7 | 12 | 3435.2 | 8833.4 | 115.3 | 2075.7 | 30.85 |
+| T=3, v3.1 | 5 | 13 | 3444.4 | 12400.0 | 136.0 | 2447.8 | 26.38 |
+| T=2, v3.1, LoopCD omega 0.25 (prev) | 6 | 12 | 3442.8 | 10328.3 | 114.9 | 2068.8 | 31.20 |
+| T=3, v3.1, LoopCD omega 0.15 (prev) | 7 | 12 | 3403.1 | 8750.9 | 134.3 | 2418.1 | 26.43 |
+
+Per problem: 60, 67, 69, 72, 75 are solved by every configuration, 61..66, 70, 73, 74 by none. The differences are 68 (T=3 and T=2+CD
+miss it), 71 (T=3 misses it), 76 and 77 (only T=1 gets them: at T=1 both replies hit the cap but already contain the right `\boxed{}`).
+Decision: on this set and budget looping does not help Bonsai 2.5. T=2 is −2 (outside the ±1 noise band of 18 items, but only two
+problems), T=3 −4, the LoopCD rows −3 and −2; every looped row also needs 23 to 45 % more wall time per problem. This matches the
+card's own Bonsai result (+1/18 at T=2 + LoopCD, inside noise) and the higher NLL of E-L6: the adapter was trained on the BF16
+Qwen3.8 trunk, and Bonsai's ternary trunk does not reproduce those hidden states. 12 of 18 replies hit the cap in every configuration,
+so the set measures "solved within 4096 thinking tokens"; a larger budget (about 3x the wall time) would be needed to separate the
+configurations on the hard items. The production default stays `--loop-passes 1`.
+
+## E-L11. Remaining limitations of the looped path
+
+- T is fixed per process: `--loop-passes N` plans the pass copies at construction; the server has no per-request T (all requests of
+  a `--server` run use the same T; `--loop-active K` and `Engine::set_loop_passes` change it only between sessions and clear the state).
+- Needs all 64 layers and the LM head on the GPU (refused otherwise, no silent CPU offload), so it is a Bonsai 2.5 path; the Qwen3.8
+  Q4_K_M hybrid CPU/GPU path cannot loop.
+- Max context per T comes from the planner (VRAM cap 7373 MiB): T=2 fits 86016 and refuses 110000 (E-L5); 102K needs T=1.
+- The adapter is BF16-trained on the Qwen3.8 trunk and applied zero-shot to the ternary Bonsai 2.5 trunk: speed is as predicted, but
+  NLL is slightly worse (E-L6) and AIME accuracy does not improve (E-L10). No adapter fine-tuning on Bonsai was attempted.
+- The MTP head is Bonsai's own T=1 head (not retrained for the looped trunk); acceptance drops a little at T=2 (E-L9).
+- Bit equality between two engine plans (for example with and without an MTP head, or another `--ctx` / `--tmax`) is not guaranteed
+  by the base engine (attention slice counts follow `verify_t` and `ctx_max`, E-L9); equality holds inside one plan.
+
+## E-L12. Final regression (FEAT-003 gate)
+
+- Clean build: `rm -rf build && cmake -S . -B build -G Ninja && ninja -C build -j4`: rc 0 (one pre-existing unused-function warning
+  in `generator.cpp`).
+- `scripts/sass_gate.sh`: PASS (linked engine: IDP.4A x10309, half arithmetic x0).
+- Existing and loop executables (`results/feat3_tests.txt`): 12 of 12 rc 0, output lines identical to `results/final_tests.txt` (FEAT-002).
+- Default path ids == `build_base` ids, 128/128, MTP on and `--mtp-steps 0` (`ids_run.sh` + `cmp`).
+- `tests/looped_invariants.sh quick` (`results/inv_summary.txt`): 30 PASS, 0 failed (the 27 of E-L5 plus replay and the two
+  same-engine Generator checks of E-L9; rollback now 18 checks per adapter).
+- `tests/server_test.py` (default path, `results/server_test_feat3.txt`): 65 of 69, the same PASS/FAIL set as
+  `results/server_test_default.txt` (the 4 pre-existing failures listed in E-L7).
+- `bench/repro/repro_102k.sh` (default configuration, N=256, `WORK=~/qwen38-repro-feat3`, `results/repro_102k_feat3.md`): prefill of
+  the 101957-token prefix 1832.72 s (55.63 tok/s); decode fp32_ref 15.860, default 16.419, int8 18.200 tok/s; all three identical
+  256/256 to `expected_ids_102k.json`.
