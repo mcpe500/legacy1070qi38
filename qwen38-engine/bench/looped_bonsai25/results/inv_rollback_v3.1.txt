@@ -1,0 +1,13 @@
+mtp: sidecar /home/user/kiro-tmp/bonsai25/b25_head_blk64.gguf, 15 tensors, 227.9 MiB
+ternary: Hadamard basis (block 1024, explicit signs), gdn_v_grouped=1
+LM head: GPU
+MTP block: GPU
+VRAM plan: arena 6526.6 MiB, projected process total 6664.8 MiB (budget 7373)
+loop: T=3 adapter=v3.1 omega=0 ref=prev (adapter 240 MiB in VRAM, KV 10 MiB)
+passes 1 keep 1: rollback vs never-seen: worst rel logit diff 0.000e+00, argmax mismatches 0
+passes 1 keep 3: rollback vs never-seen: worst rel logit diff 0.000e+00, argmax mismatches 0
+passes 2 keep 1: rollback vs never-seen: worst rel logit diff 0.000e+00, argmax mismatches 0
+passes 2 keep 3: rollback vs never-seen: worst rel logit diff 0.000e+00, argmax mismatches 0
+passes 3 keep 1: rollback vs never-seen: worst rel logit diff 0.000e+00, argmax mismatches 0
+passes 3 keep 3: rollback vs never-seen: worst rel logit diff 0.000e+00, argmax mismatches 0
+rollback: 6 checks, 0 failed -> PASS

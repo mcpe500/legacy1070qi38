@@ -152,6 +152,7 @@ Saklar `QWEN_PTQ1_*` lain di `src/cuda/ternary_gemv.cu` hanya untuk tuning kerne
 | `--state-save FILE`, `--state-load FILE` | simpan prefill ke berkas / lanjutkan dari berkas (prompt berikutnya harus memperpanjang token tersimpan) |
 | `--depth-bench N` | probe biaya decode pada posisi N dengan KV kosong (bukan prefill penuh) |
 | `--gpu-head`, `--gpu-mtp`, `--fit-ctx-for-gpu-head 1` | penempatan LM head / blok MTP |
+| `--loop-passes 1..4`, `--loop-adapter v3.1\|v3\|PATH`, `--loop-cd-omega W`, `--loop-cd-ref prev\|first`, `--loop-active K` | Looped Bonsai 2.5: inti layer 24..39 dijalankan N kali dengan adapter Looped-Qwen3.8-27B (butuh `--gpu-layers 64\|auto`, head di GPU, `scripts/get_models.sh looped`); 1 = jalur produksi, bit-identik |
 | `--server --host H --port P` | server HTTP/SSE |
 | `--rollback-test`, `--state-test FILE --cont-file FILE` | uji rollback DeltaNet dan round-trip state |
 

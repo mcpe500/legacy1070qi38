@@ -64,6 +64,8 @@ struct EngineConfig {
     std::string loop_adapter = "v3.1";   // alias (v3.1 | v3, resolved under ~/models/looped-qwen38) or a .safetensors path
     float loop_cd_omega = 0.0f;          // LoopCD-Hidden weight, 0 = off (--loop-cd-omega)
     std::string loop_cd_ref = "prev";    // LoopCD reference pass: prev | first
+    int loop_active = 0;                 // passes run per token, 0 = loop_passes (--loop-active: allocate for N, run fewer; T=1 check/bench)
+    bool loop_map_identity = false;      // tests only (mapping experiment, no CLI flag): adapter head order left as stored
 };
 
 namespace loopad { class Adapter; }

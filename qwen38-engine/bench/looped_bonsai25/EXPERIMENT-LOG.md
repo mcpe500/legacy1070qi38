@@ -136,3 +136,95 @@ same existing executables pass.
 Decisions 1-9 of the plan are unchanged by this step; decision 4 (adapter in VRAM as FP32, 251 MB per file, 240 MiB) and 7 (per-pass
 LayerD copies) are exercised in the next steps. Evidence: `results/base_ids_*.txt`, `results/base_tests.txt`, test outputs above.
 
+
+## E-L4. Real looped path, step 2: engine integration (GpuLayers, planner, CLI) and Tier B glue verification
+
+**Hypothesis.** Wiring the Tier A ops into the layer stack as one routine (`run_stack`) is correct when (a) one active pass executes the
+production kernel sequence unchanged, (b) every adapter op, fed with the tensors the engine itself produced on a real forward, equals the
+real MLX classes, and (c) the pass composition (entry, mixer, LoRA context p/T, LoopCD, coda LoRA) matches the reference driver that
+E-L3 already validated against `LoopedQwen38.forward`.
+
+**What was built.** `GpuConfig{loop_passes, loop, loop_cd_omega, loop_cd_ref_first}`; `Impl::plan_loop` (count and real pass): the F32
+adapter goes into the arena (240 MiB for either checkpoint), `(passes-1) x 16` `LayerD` copies share the weights of `L[24+i]` and own
+kcache/vcache (attention layers) or conv/ssm state plus the rollback buffers (DeltaNet layers), plus anchor / m_prev (/ first pass output
+when LoopCD ref=first and passes > 2) and one scratch buffer for the ops. Hooks: `lora_add` after the gemv of qkv, alpha, beta (before
+`op_dn_prep` and the `sv_*` saves, so rollback replays the LoRA-modified inputs), wq/wk/wv/wo, ffn_up, ffn_down and ssm_out; `attn_gate`
+and `ffn_gate` carry no LoRA. `run_stack` replaces `run_layers`, the uncaptured loop of `forward` and `QWEN_LOOP_PROXY` (removed, nothing
+else read it): layers 0..23, anchor copy, layers 24..39 (pass 0, LoRA off), m_prev copy, then per pass p = 1..T-1 entry, per core layer
+`flush_resid` + mixer + layer on the pass copy with the (p, layer) LoRA context, `m_prev = x` (not on the last pass, which keeps pass T-2
+as the LoopCD reference), LoopCD, coda 40..63 with coda LoRA on 40..51. The CUDA graph key stays (T, snapshots); `set_loop_passes` drops
+the graphs. reset/clear_kv/rollback/state_bytes/save_state/load_state cover the active pass copies (appended after the production
+sections). Engine: `--loop-passes N` (1..4), `--loop-adapter v3.1|v3|PATH`, `--loop-cd-omega W`, `--loop-cd-ref prev|first`, plus
+`--loop-active K` (allocate for N, run K; T=1 identity check and benchmarks). Looped mode refuses anything but `--gpu-layers 64|auto`,
+forces the GPU head, and reuses the existing head/ctx search for the refusal and for `--fit-ctx-for-gpu-head 1`. The state identity hash
+mixes (active passes, adapter fingerprint) only when passes > 1.
+
+**Default path bit-identical.** `bench/looped_bonsai25/ids_run.sh build/qwen38-engine ...` after the change: 128/128 ids equal
+`results/base_ids_mtp.txt` and `base_ids_nomtp.txt` (cmp).
+
+**Tier B** (`tests/cuda/loop_glue_dump.cpp` + `tests/looped_oracle.py --tier B`, evidence `results/tierB.txt`). The tap
+(`GpuLayers::set_loop_tap`) copies to the host, for a real 3-token forward of the real PTQ1_0 model, every tensor entering and leaving an
+adapter op: anchor, m_prev, entry output, per core layer mixer input/output, per LoRA the input x, the base output y0 and the output y1,
+each pass output, LoopCD in/ref/out, coda input. Runs: v3.1 and v3, active passes 2 and 3, LoopCD omega 0.15 with ref=first (passes 2, 3)
+and ref=prev (pass 3). The oracle recomputes each op from the dumped inputs with the real `WorkspaceEntry`, `CrossPassMixer`,
+`LoRALinear(fp32_eval)` and `_apply_loop_cd` (engine-order tensors converted to HF order), and also checks the glue chain bit for bit
+(anchor constant, entry_out == mixer input of layer 24, m_prev(p+1) == pass_out(p), cd_in, cd_ref, coda_in) and that exactly the expected
+event set exists (no missing or extra LoRA, 28 layers x 6 projections). Result: **1610 checks, 0 failed**; worst relative max|d|/max|ref|:
+entry 2.9e-8, mixer 2.9e-8, LoRA 1.2e-7, LoopCD 1.0e-6 (tolerance 1e-4); largest LoRA delta seen 0.59 (not vacuous). Sensitivity: an identity
+head map in the oracle fails 132 of 307 checks of one dump.
+
+**A bug the test found.** First Tier B run: `cd_ref: not bit-identical` for LoopCD ref=first at 2 passes. The engine used the "first pass"
+buffer whenever it was allocated, but it is only filled when more than 2 passes are active (at 2 passes pass 0 is the previous pass).
+Fix: `ref = (lp_first && np > 2) ? lp_first : lp_prev`. Second find: the dump binary of the first run predated the `pass_out` tap, so
+the completeness check reported it; rebuilt and rerun.
+
+## E-L5. Tier C behavioural invariants on the real model
+
+Script `tests/looped_invariants.sh` (summary `results/inv_summary.txt`, 0 failed), test executable `tests/cuda/loop_invariants_test.cpp`.
+
+* **T=1 identity.** Ids of the 128-token LRU run equal the base ids for `--loop-passes 1`, for `--loop-passes 3 --loop-active 1` (pass
+  copies allocated but idle) with default flags and with `--mtp-steps 0`, and for the loop engine with the Bonsai MTP head (2 drafts).
+* **Cached decode vs prefill: a hypothesis that failed first.** I expected 1e-3 relative logit agreement between a prefill of 48 tokens
+  and prefill 40 + 8 single decode steps. The *production* engine (passes 1) already shows 3.9e-2 (argmax identical): the engine has three
+  kernel families by batch size (1..5 decode kernel, 8, 16+ prefill kernels), chunks 1 and 3 agree bit for bit, chunks 16 and 24 agree
+  bit for bit with the 48-token prefill, chunk 8 differs from both by about 4e-2. This is existing behaviour of the base engine and not
+  part of this feature (not investigated further here). The invariant was therefore restated per family: chunks 1/3 equal each other, chunks
+  16/24 equal the one-shot prefill (1e-3), verification batches of 2 and 5 rows equal the same tokens one at a time (bit-identical, graph
+  keys T=2 and T=5), and cached-vs-prefill (and chunk 8) at passes 2/3 must stay within twice the passes-1 difference with every argmax
+  unchanged. A shared or stale per-pass cache would be O(1) off. Results (v3.1 and v3): passes 2: 1.8e-2, passes 3: 2.2e-2 against
+  the 3.9e-2 of the base; 24 checks each, 0 failed (`results/inv_cached_*.txt`).
+* **Rollback.** DeltaNet snapshot + a 5-row verification batch + `rollback(keep)` followed by two decode steps equals a run that only saw
+  `keep` rows: bit-identical logits for keep 1 and 3, passes 1..3, both adapters (`results/inv_rollback_*.txt`). Mutation check: skipping
+  the pass-copy rollback makes passes 2 fail (rel diff 1.4e-1, one argmax flip), so the test is not vacuous.
+* **MTP lossless** (Bonsai head `b25_head_blk64.gguf`, 2 drafts, adaptive off): ids equal the no-MTP ids at T=2 and T=3; acceptance 79 of 98
+  drafts at T=2 and 79 of 96 at T=3 (the head was calibrated for the T=1 model; no retraining). `heap_allocs_in_decode_forward` = 0 at
+  both (alloc guard).
+* **State.** `--state-test` round trip at T=2 (tokens identical, first logits row bit-identical, prefix fully reused); a base state is
+  refused by a looped engine, a looped state by the base engine, a T=2 state by a T=3 engine; a T=2 state loads into a T=2 engine. State
+  size at 91 tokens: 188 MiB.
+* **Server** at `--loop-passes 2`: chat completion, multi-turn with prefix reuse (30 of 55 tokens reused, answer equals the
+  `cache_prompt=false` full prefill), `POST /v1/state/save`, restart with `--state-load` and the same answer.
+* **Planner.** `--loop-passes 2 --ctx 110000` exits non-zero with "largest context that fits: 86016"; `--fit-ctx-for-gpu-head 1` lowers
+  110000 to 86016 and runs; `--gpu-layers 40`, a missing adapter file and `--loop-passes 9` are refused.
+
+## E-L6. Mapping experiment (plan decision 6): derived head order vs identity
+
+Hypothesis: the value-head permutation derived from the GGUF conversion (v = nk + 16 rep -> HF 3 (v % 16) + v / 16) is the right one, so a
+2047-token negative log likelihood with it must not be worse than with the adapter's raw head order. Command: `build/loop_invariants_test
+MODEL v3.1 nll 3 README.md 2048 {0,1}` (identity = test-only `EngineConfig::loop_map_identity`, no CLI flag), first 2048 tokens of
+`README.md`, 8-token batches, FP64 log-sum-exp. Numbers from `results/nll_v3.1_id{0,1}.txt` (nats/token): passes 1: 1.97775 (both, as it
+must be); passes 2: derived 1.98150, identity 1.98605; passes 3: derived 1.98310, identity 1.98703. The derived mapping is better at both
+pass counts (by 0.0045 and 0.0039 nats), so decision 6 stands. Looping slightly raises plain-text NLL (+0.004 at T=2, +0.005 at T=3); the
+adapter targets reasoning, not language modelling, and E-L7 measures quality where it matters.
+
+## E-L7. Regression of the existing paths after the integration (FEAT-002 gate)
+
+`scripts/sass_gate.sh`: PASS (loop_ops, gpu_layers: no packed-half arithmetic; the linked engine has 10309 IDP.4A and 0 half ops).
+Existing executables (`results/final_tests.txt`): foundation_test, stop_filter_test (36), dfly2_select_test, dn_rollback_test (9),
+verify_t17_test (32), ptq1_lpg_test (57), gemv_f32_parity, head_topk_test, iso3_gpu_test, ternary_f16_test, loop_adapter_test (1360),
+loop_ops_test (450): all rc 0, same lines as the baseline `results/base_tests.txt`. Default path ids == `build_base` ids, MTP on and off
+(cmp, 128/128). `tests/server_test.py` on the default path (Qwen3.8 Q4_K_M, `results/server_test_default.txt`): 65 of 69 pass. The four
+failures are not caused by this change: three are the known `mt_dot` sampling-with-MTP checks documented in `docs/AFK_STATUS.md` (66/69
+there, "same seed -> same sampled text with and without MTP", "penalties: output identical with mtp_steps 2", the adaptive variant), and
+`pld_max out of range -> 400` is a stale test (it sends `pld_max=9`, the server accepts 1..16 since the T=17 extension; `server.cpp`
+is not touched by this branch).

@@ -140,6 +140,7 @@ int main(int argc, char ** argv) {
         else if (a == "--loop-passes") cfg.loop_passes = std::atoi(next().c_str());       // Looped Bonsai 2.5: 1..4 (1 = production path)
         else if (a == "--loop-adapter") cfg.loop_adapter = next();                        // v3.1 | v3 | path of a .safetensors
         else if (a == "--loop-cd-omega") cfg.loop_cd_omega = static_cast<float>(std::atof(next().c_str()));
+        else if (a == "--loop-active") cfg.loop_active = std::atoi(next().c_str());       // run fewer passes than allocated (--loop-passes)
         else if (a == "--loop-cd-ref") cfg.loop_cd_ref = next();                          // prev | first
         else if (a == "--gpu-mtp") cfg.gpu_mtp = std::atoi(next().c_str());
         else if (a == "--vram-budget-mib") cfg.vram_budget_mib = std::atof(next().c_str());
