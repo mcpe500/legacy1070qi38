@@ -10,6 +10,8 @@ passes 1 (N=48)
   chunk 16: last-row rel logit diff 0.000e+00, argmax same
   chunk 24: last-row rel logit diff 0.000e+00, argmax same
   batch 2 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+  batch 3 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+  batch 4 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
   batch 5 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
 passes 2 (N=48)
   cached decode vs prefill: worst rel logit diff 1.792e-02 (bound 7.878e-02, base 3.939e-02), argmax mismatches 0/8
@@ -19,6 +21,8 @@ passes 2 (N=48)
   chunk 16: last-row rel logit diff 0.000e+00, argmax same
   chunk 24: last-row rel logit diff 0.000e+00, argmax same
   batch 2 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+  batch 3 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+  batch 4 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
   batch 5 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
 passes 3 (N=48)
   cached decode vs prefill: worst rel logit diff 2.206e-02 (bound 7.878e-02, base 3.939e-02), argmax mismatches 0/8
@@ -28,5 +32,7 @@ passes 3 (N=48)
   chunk 16: last-row rel logit diff 0.000e+00, argmax same
   chunk 24: last-row rel logit diff 0.000e+00, argmax same
   batch 2 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+  batch 3 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+  batch 4 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
   batch 5 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
-cached: 24 checks, 0 failed -> PASS
+cached: 30 checks, 0 failed -> PASS

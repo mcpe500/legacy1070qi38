@@ -40,7 +40,7 @@ KV iso3 1.250, state DeltaNet 150, aktivasi 240, RoPE/partial/staging/alignment 
 | Konteks 102K–131K end-to-end (prefill nyata + state save/load) | ✅ terukur di 102K | 131072 hanya probe kedalaman |
 | Reproduksi satu perintah | ✅ `scripts/get_models.sh` + `bench/repro/repro_102k.sh` | ids referensi dan prompt persis ikut di-commit |
 | Drafter DFly2 shared-KV (issue #70, opencode) | ⚠ eksperimen | flag `QWEN_MTP_SHARED_KV`, `QWEN_MTP_SPARSE`; log `bench/dfly2/EXPERIMENT-LOG.md` |
-| Looped Bonsai 2.5 (`--loop-passes N`, adapter Looped-Qwen3.8-27B v3.1/v3) | ✅ jalur nyata, teruji | oracle MLX tier A+B, invarian tier C (cache per-pass, rollback, state, server); kecepatan dan kualitas: `bench/looped_bonsai25/` |
+| Looped Bonsai 2.5 (`--loop-passes N`, adapter Looped-Qwen3.8-27B v3.1/v3) | ✅ jalur nyata, teruji; **tidak jadi default** | oracle MLX tier A+B, invarian tier C (cache per-pass, rollback, MTP lossless dalam satu engine, state, server). Decode 4K: 27,99 / 21,18 / 17,31 tok/s (T=1/2/3), 32K: 22,41 / 17,06 / 13,97; +MTP T=2 30,6–39,6 tok/s; VRAM puncak 32K T=3 6959 MiB. AIME-2024 1..18 (4096 token): 9 / 7 / 5 benar, LoopCD 6–7: looping tidak membantu Bonsai 2.5 (E-L8..E-L10, `bench/looped_bonsai25/`) |
 | Spekulasi di 102K | ⚠ belum menang | MTP: blok MTP tak muat VRAM di 102K; PLD-only: lossless tetapi hit 3 % (E47) |
 | Kernel verify multi-baris | ⚠ prototipe, tidak di produksi | bit-exact, hanya T=4 lebih cepat (E47, `bench/e47/`) |
 | Kualitas pada konteks panjang (retrieval > 32K) | ❌ belum diukur | needle 32K PASS saja |
