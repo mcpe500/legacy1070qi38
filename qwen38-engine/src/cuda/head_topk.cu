@@ -75,7 +75,52 @@ __global__ void head_topk_kernel(float * __restrict__ lg, int V, int K, int32_t 
     }
 }
 
+// Order-preserving key of a float (larger float, larger key); NaN = 0 (lowest), -0 = +0.
+__device__ __forceinline__ uint32_t ordered_key(float v) {
+    const uint32_t b = __float_as_uint(v);
+    if (v != v) return 0u;
+    if (b == 0x80000000u) return 0x80000000u;
+    return (b & 0x80000000u) ? ~b : (b | 0x80000000u);
+}
+
+constexpr int kArgThreads = 256;
+
+__global__ void head_argmax_kernel(const float * __restrict__ lg, int V, unsigned long long * __restrict__ keys) {
+    const float * z = lg + static_cast<int64_t>(blockIdx.y) * V;
+    unsigned long long best = 0ull;
+    for (int i = blockIdx.x * kArgThreads + threadIdx.x; i < V; i += gridDim.x * kArgThreads) {
+        const unsigned long long key = (static_cast<unsigned long long>(ordered_key(z[i])) << 32) | (0xFFFFFFFFu - static_cast<uint32_t>(i));
+        best = key > best ? key : best;   // equal values: the larger (0xFFFFFFFF - i) = the lower index wins
+    }
+#pragma unroll
+    for (int off = 16; off > 0; off >>= 1) {
+        const unsigned long long o = __shfl_down_sync(0xffffffffu, best, off);
+        best = o > best ? o : best;
+    }
+    __shared__ unsigned long long wb[kArgThreads / 32];
+    if ((threadIdx.x & 31) == 0) wb[threadIdx.x >> 5] = best;
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        unsigned long long m = wb[0];
+        for (int w = 1; w < kArgThreads / 32; ++w) m = wb[w] > m ? wb[w] : m;
+        atomicMax(&keys[blockIdx.y], m);
+    }
+}
+
+__global__ void head_argmax_ids_kernel(const unsigned long long * __restrict__ keys, int32_t * __restrict__ ids) {
+    ids[threadIdx.x] = static_cast<int32_t>(0xFFFFFFFFu - static_cast<uint32_t>(keys[threadIdx.x] & 0xFFFFFFFFull));
+}
+
 }  // namespace
+
+cudaError_t head_argmax(const float * lg, int64_t V, int n, unsigned long long * keys, int32_t * ids, cudaStream_t s) {
+    if (!lg || !keys || !ids || V < 1 || V > 0x7FFFFFFF || n < 1 || n > 8) return cudaErrorInvalidValue;
+    cudaError_t e = cudaMemsetAsync(keys, 0, sizeof(unsigned long long) * static_cast<size_t>(n), s);
+    if (e != cudaSuccess) return e;
+    head_argmax_kernel<<<dim3(76, static_cast<unsigned>(n)), kArgThreads, 0, s>>>(lg, static_cast<int>(V), keys);
+    head_argmax_ids_kernel<<<1, n, 0, s>>>(keys, ids);
+    return cudaGetLastError();
+}
 
 cudaError_t head_topk(const float * lg, int64_t V, int n, int K, int32_t * ids, uint16_t * vals,
                       uint16_t * lse_out, cudaStream_t s) {

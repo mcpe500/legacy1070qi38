@@ -116,6 +116,7 @@ struct GpuLayers::Impl {
     WMat eh_w;
     const float * mtp_hn = nullptr;
     float * h_lg = nullptr;      // pinned host logits [8][V]
+    int32_t * h_ids = nullptr;   // pinned host ids [8] of head_argmax
     int64_t hd_v = 0;
     size_t hd_bytes = 0;
     std::vector<LayerD> L;
@@ -578,6 +579,12 @@ struct GpuLayers::Impl {
         pos_dev = pl.take<int>(64);
     }
 
+    // Device argmax of the first n rows of hd_lg (E-M20). The key words and the ids live in the head_topk staging buffer hd_tk (8 x 256 int32),
+    // which is never in use at the same time (head_topk and head_argmax are separate calls).
+    unsigned long long * hd_keys() const { return reinterpret_cast<unsigned long long *>(hd_tk); }
+    int32_t * hd_ids() const { return hd_tk + 32; }
+    cudaError_t argmax_rows(int n) { return head_argmax(hd_lg, hd_v, n, hd_keys(), hd_ids(), st); }
+
     bool use_dp4a(const WMat & W) const { return W.type != GT_Q8_0 && gemv_dp4a_supported(W.type) && ((cfg.dp4a_mask >> W.type) & 1u); }
 
     // Quantizes `x` once for all the listed matrices that take the dp4a path (nothing happens when none does).
@@ -1037,6 +1044,7 @@ GpuLayers::GpuLayers(const GgufIndex & ix, const GpuConfig & cfg, float rms_eps)
     CK(q8_scratch_alloc(m.q8, cfg.t_max, q8_in));
     CK(actq8_alloc(m.act, cfg.t_max, kFFN));
     CK(op_rope_table(m.rope_cos, m.rope_sin, cfg.ctx_max, m.theta_scale, m.st));
+    if (cfg.head) CK(cudaHostAlloc(reinterpret_cast<void **>(&m.h_ids), sizeof(int32_t) * 8, cudaHostAllocDefault));
     if (cfg.head) CK(cudaHostAlloc(reinterpret_cast<void **>(&m.h_lg), sizeof(float) * 8 * static_cast<size_t>(m.hd_v), cudaHostAllocDefault));
     CK(cudaHostAlloc(reinterpret_cast<void **>(&m.h_stage), std::max(static_cast<size_t>(cfg.t_max) * kHidden, static_cast<size_t>(kVH) * kDH * kDH) * sizeof(float), cudaHostAllocDefault));
     reset();
@@ -1061,6 +1069,7 @@ GpuLayers::~GpuLayers() {
     actq8_free(p_->act);
     if (p_->h_stage) cudaFreeHost(p_->h_stage);
     if (p_->h_lg) cudaFreeHost(p_->h_lg);
+    if (p_->h_ids) cudaFreeHost(p_->h_ids);
     if (p_->arena) cudaFree(p_->arena);
 }
 
@@ -1118,7 +1127,7 @@ void GpuLayers::forward(float * x_host, int T, int pos0, const std::function<voi
 bool GpuLayers::has_head() const { return p_->cfg.head; }
 bool GpuLayers::has_mtp() const { return p_->cfg.mtp; }
 
-void GpuLayers::mtp_forward(const float * concat_host, int T, int pos0, float * h_out, float * logits, int pos_kv) {
+void GpuLayers::mtp_forward(const float * concat_host, int T, int pos0, float * h_out, float * logits, int pos_kv, int32_t * ids) {
     Impl & m = *p_;
     if (!m.cfg.mtp) throw std::runtime_error("GpuLayers::mtp_forward: no MTP block on the GPU");
     if (T < 1 || T > m.cfg.t_max || pos0 < 0 || pos0 + T > m.cfg.ctx_max) throw std::runtime_error("GpuLayers::mtp_forward: T or position out of range");
@@ -1146,16 +1155,22 @@ void GpuLayers::mtp_forward(const float * concat_host, int T, int pos0, float * 
         m.attention(m.mtpL, T, pos0, m.cfg.kv_iso3);
     }
     m.ffn(m.mtpL, T);
-    if (!h_out && !logits) return;
+    if (!h_out && !logits && !ids) return;
     CK(op_rmsnorm_rows(m.x + static_cast<size_t>(T - 1) * kHidden, m.mtp_hn, m.xn, kHidden, 1, m.eps, m.st));
     if (h_out) CK(cudaMemcpy(h_out, m.xn, sizeof(float) * kHidden, cudaMemcpyDeviceToHost));
-    if (logits) {
+    if (logits || ids) {
         if (!m.cfg.head) throw std::runtime_error("GpuLayers::mtp_forward: logits need the GPU LM head");
         m.quant_rot({&m.hd_w}, m.xn, kHidden, 1, 0);
         m.gemv(m.hd_w, m.xn, 1, m.hd_lg);
-        const size_t nb = sizeof(float) * static_cast<size_t>(m.hd_v);
-        CK(cudaMemcpy(m.h_lg, m.hd_lg, nb, cudaMemcpyDeviceToHost));
-        std::memcpy(logits, m.h_lg, nb);
+        if (ids) {   // greedy draft: the id only (4 bytes instead of the 1 MB logits row)
+            CK(m.argmax_rows(1));
+            CK(cudaMemcpy(m.h_ids, m.hd_ids(), sizeof(int32_t), cudaMemcpyDeviceToHost));
+            ids[0] = m.h_ids[0];
+        } else {
+            const size_t nb = sizeof(float) * static_cast<size_t>(m.hd_v);
+            CK(cudaMemcpy(m.h_lg, m.hd_lg, nb, cudaMemcpyDeviceToHost));
+            std::memcpy(logits, m.h_lg, nb);
+        }
     }
 }
 size_t GpuLayers::head_bytes() const { return p_->hd_bytes; }
@@ -1182,6 +1197,20 @@ void GpuLayers::head(int T, int n_out, float * logits, float * h_rows) {
     const size_t nb = sizeof(float) * static_cast<size_t>(n_out) * static_cast<size_t>(m.hd_v);
     CK(cudaMemcpy(m.h_lg, m.hd_lg, nb, cudaMemcpyDeviceToHost));   // pinned: no driver staging
     std::memcpy(logits, m.h_lg, nb);
+}
+
+void GpuLayers::head_ids(int T, int n_out, int32_t * ids, float * h_rows) {
+    Impl & m = *p_;
+    if (!m.cfg.head) throw std::runtime_error("GpuLayers::head_ids: no head on the GPU");
+    if (T < 1 || T > m.cfg.t_max || n_out < 1 || n_out > 8 || n_out > T) throw std::runtime_error("GpuLayers::head_ids: bad rows");
+    CK(op_rmsnorm_rows(m.x, m.hd_norm, m.xn, kHidden, T, m.eps, m.st));
+    if (h_rows) CK(cudaMemcpy(h_rows, m.xn, sizeof(float) * kHidden * static_cast<size_t>(T), cudaMemcpyDeviceToHost));
+    const float * src = m.xn + static_cast<size_t>(T - n_out) * kHidden;
+    m.quant_rot({&m.hd_w}, src, kHidden, n_out, 0);
+    m.gemv(m.hd_w, src, n_out, m.hd_lg);
+    CK(m.argmax_rows(n_out));
+    CK(cudaMemcpy(m.h_ids, m.hd_ids(), sizeof(int32_t) * static_cast<size_t>(n_out), cudaMemcpyDeviceToHost));
+    for (int r = 0; r < n_out; ++r) ids[r] = m.h_ids[r];
 }
 
 void GpuLayers::head_host(const float * h_host, int n, float * logits) {
