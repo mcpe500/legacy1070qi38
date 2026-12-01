@@ -377,19 +377,21 @@ void Generator::run(const std::vector<int32_t> & prompt, const GenParams & gp, c
                 // Standard MTP path, identical to the main branch.
                 for (int j = 0; j < k_prev; ++j) bt[j] = dr[j];
                 bt[k_prev] = cur;
-                // adaptive drafting needs the softmax probability of the draft: it keeps the host logits
+                // greedy drafts come from the device (id, and the winner's probability for adaptive drafting): no 1 MB logits row per draft
                 int32_t gid0 = 0;
-                const bool ids0 = greedy_ids && !adaptive;
-                guarded([&] { eng_.mtp_forward(bt.data(), hv->data(), k_prev + 1, pos_new - k_prev, hm->data(), lmtp_.data(), pos_new, ids0 ? &gid0 : nullptr); });
-                dr[0] = ids0 ? gid0 : argmax(lmtp_.data(), V);
+                float pd0 = 0.0f;
+                guarded([&] { eng_.mtp_forward(bt.data(), hv->data(), k_prev + 1, pos_new - k_prev, hm->data(), lmtp_.data(), pos_new, greedy_ids ? &gid0 : nullptr, greedy_ids && adaptive ? &pd0 : nullptr); });
+                dr[0] = greedy_ids ? gid0 : argmax(lmtp_.data(), V);
                 De = D;
                 if (adaptive) {
-                    float p = top1_prob(lmtp_.data(), V, dr[0]);
+                    float p = greedy_ids ? pd0 : top1_prob(lmtp_.data(), V, dr[0]);
                     De = p >= gp.mtp_p_keep ? 1 : 0;
                     while (De < D && p >= gp.mtp_p_cont) {
-                        guarded([&] { eng_.mtp_forward(&dr[De - 1], hm->data(), 1, pos_new + De, hm2->data(), lmtp_.data(), pos_new); });
-                        dr[De] = argmax(lmtp_.data(), V);
-                        p = top1_prob(lmtp_.data(), V, dr[De]);
+                        int32_t gidn = 0;
+                        float pdn = 0.0f;
+                        guarded([&] { eng_.mtp_forward(&dr[De - 1], hm->data(), 1, pos_new + De, hm2->data(), lmtp_.data(), pos_new, greedy_ids ? &gidn : nullptr, greedy_ids ? &pdn : nullptr); });
+                        dr[De] = greedy_ids ? gidn : argmax(lmtp_.data(), V);
+                        p = greedy_ids ? pdn : top1_prob(lmtp_.data(), V, dr[De]);
                         std::swap(hm, hm2);
                         if (p < gp.mtp_p_keep) break;   // too uncertain to be worth a verification row
                         ++De;

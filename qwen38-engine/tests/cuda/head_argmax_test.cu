@@ -30,6 +30,9 @@ int main() {
     float * d;
     unsigned long long * keys;
     int32_t * ids;
+    float * dp;
+    CK(cudaMalloc(&dp, 8 * 4));
+    double worst_rel = 0;
     CK(cudaMalloc(&d, sizeof(float) * 8 * 248320));
     CK(cudaMalloc(&keys, 8 * 8));
     CK(cudaMalloc(&ids, 8 * 4));
@@ -51,16 +54,31 @@ int main() {
                 if (kind == 7) { for (int i = 0; i < V; ++i) row[i] = nan; row[rng() % V] = -3.0f; }              // only one real value
             }
             CK(cudaMemcpy(d, h.data(), h.size() * 4, cudaMemcpyHostToDevice));
-            CK(head_argmax(d, V, n, keys, ids, 0));
+            const bool with_p = (rep & 1) != 0;
+            CK(with_p ? head_argmax_p(d, V, n, keys, ids, dp, 0) : head_argmax(d, V, n, keys, ids, 0));
             int32_t got[8];
             CK(cudaMemcpy(got, ids, 4 * n, cudaMemcpyDeviceToHost));
+            float gp[8];
+            if (with_p) CK(cudaMemcpy(gp, dp, 4 * n, cudaMemcpyDeviceToHost));
             for (int r = 0; r < n; ++r) {
                 ++cases;
                 const int want = ref_argmax(h.data() + static_cast<size_t>(r) * V, V);
+                if (with_p && got[r] == want) {   // winner probability vs the host double sum of generator.cpp (rows without NaN / inf only)
+                    const float * row = h.data() + static_cast<size_t>(r) * V;
+                    bool finite = true;
+                    for (int i = 0; i < V; ++i) if (!std::isfinite(row[i])) { finite = false; break; }
+                    if (finite) {
+                        double sum = 0;
+                        for (int i = 0; i < V; ++i) sum += std::exp(static_cast<double>(row[i] - row[want]));
+                        const double ph = static_cast<float>(1.0 / sum), rel = std::fabs(gp[r] - ph) / ph;
+                        if (rel > worst_rel) worst_rel = rel;
+                        if (rel > 2e-6) { ++fail; std::printf("[FAIL] V=%d row %d p device=%.9g host=%.9g\n", V, r, gp[r], ph); }
+                    }
+                }
                 if (got[r] != want) { ++fail; if (fail < 10) std::printf("[FAIL] V=%d row %d/%d device=%d host=%d\n", V, r, n, got[r], want); }
             }
         }
     }
-    std::printf("head_argmax_test: %ld rows, %ld fail -> %s\n", cases, fail, fail ? "FAIL" : "PASS");
+    std::printf("head_argmax_test: %ld rows, %ld fail, worst top-1 probability rel diff %.3g -> %s\n", cases, fail, worst_rel, fail ? "FAIL" : "PASS");
     return fail ? 1 : 0;
 }
