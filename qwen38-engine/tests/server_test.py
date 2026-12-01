@@ -253,8 +253,10 @@ try:
         live = [e["x_stats"] for e in evp if isinstance(e, dict) and e.get("x_stats", {}).get("phase") == "decode"]
         check("stream: live telemetry carries pld_hits and mtp_fills", len(live) > 0 and all("pld_hits" in x and "mtp_fills" in x for x in live), len(live))
         check("stream with PLD: text identical to non-stream", "".join(dp).strip() == t1_.strip())
-        st, j = post("/v1/chat/completions", chat(rep_prompt, max_tokens=8, pld=True, pld_max=9))
-        check("pld_max out of range -> 400", st == 400)
+        # the server accepts 1..16 (kPldMax, verification batch of 17 rows); 17 and 0 are out of range
+        st, j = post("/v1/chat/completions", chat(rep_prompt, max_tokens=8, pld=True, pld_max=17))
+        st0, _ = post("/v1/chat/completions", chat(rep_prompt, max_tokens=8, pld=True, pld_max=0))
+        check("pld_max out of range -> 400", st == 400 and st0 == 400, (st, st0))
 
         # ---- stop strings (OpenAI `stop`): cut before the first match, finish_reason "stop", never leaked across chunks
         st, jb = post("/v1/chat/completions", chat(prompt, max_tokens=30, temperature=0))

@@ -1,1 +1,1 @@
-{"state_save":"/tmp/loop_base.state","tokens":37,"reused_tokens":0,"state_mib":150.1,"prefill_s":0.41,"prefill_tok_s":90.474,"save_s":0.39,"load_s":38.78,"state_load_s":0.00,"ctx":4096,"gpu_layers":64,"vram_used_mib":6028.2,"peak_rss_kb":682960}
+{"state_save":"/tmp/loop_base.state","tokens":37,"reused_tokens":0,"state_mib":150.1,"prefill_s":0.41,"prefill_tok_s":90.556,"save_s":0.40,"load_s":38.62,"state_load_s":0.00,"ctx":4096,"gpu_layers":64,"vram_used_mib":6028.2,"peak_rss_kb":682948}

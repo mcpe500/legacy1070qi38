@@ -355,3 +355,46 @@ configurations on the hard items. The production default stays `--loop-passes 1`
 - `bench/repro/repro_102k.sh` (default configuration, N=256, `WORK=~/qwen38-repro-feat3`, `results/repro_102k_feat3.md`): prefill of
   the 101957-token prefix 1832.72 s (55.63 tok/s); decode fp32_ref 15.860, default 16.419, int8 18.200 tok/s; all three identical
   256/256 to `expected_ids_102k.json`.
+
+## E-L13. Cross-FEAT integration verification (FEAT-001/002/003 together)
+
+Goal: run every gate of the three features on one tree and fix what falls between them. Evidence: `results/integ_tests.txt`,
+`results/inv_full_run1.txt` (full Tier C before the fixes), `results/inv_summary.txt` (quick Tier C after the fixes),
+`results/server_test_integ*.txt`.
+
+Before the fixes (commit eb8c35b):
+- Clean build (`ninja -t clean && ninja -C build -j4`): rc 0, 112 steps. Warnings are the pre-existing unused `entropy()` in
+  `generator.cpp` and two unused constants in `attn_i8_qres.cu` / `dn_rollback_test.cu`.
+- `scripts/sass_gate.sh`: PASS (linked engine IDP.4A x10309, half arithmetic x0).
+- Executables of `tests/README.md` (rc 0, same lines as `results/feat3_tests.txt`): foundation_test, stop_filter_test (36),
+  dfly2_select_test, dn_rollback_test (9), verify_t17_test (32), ptq1_lpg_test (57), gemv_f32_parity, head_topk_test, iso3_gpu_test,
+  ternary_f16_test, loop_adapter_test (1360), loop_ops_test (450), mt_dot_test, ternary_test. layer01_parity and ssm_a_scan need a
+  model and reference arguments (rc 2 without them), as for ternary_real_test and gpu_layers_parity in E-L7.
+- `looped_oracle.py --selfcheck`: 30 comparisons, max|d| 0. `--tier A`: 416 cases PASS. `loop_glue_dump` (v3.1 and v3, ref first at
+  passes 2 and 3, ref prev at 3, omega 0.15) + `--tier B`: 1610 checks, 0 failed (worst cd 1.02e-06, worst lora 1.18e-07).
+- Default path ids == `build_base` ids, 128/128, with MTP and with `--mtp-steps 0` (`ids_run.sh` + `cmp`), and == the stored
+  `results/base_ids_mtp.txt`.
+- `tests/webui_test.py`: PASS (0 failed).
+- `tests/server_test.py` (default path): 65 of 69, the four failures of E-L7.
+- `tests/looped_invariants.sh` (full): 30 PASS, 0 FAIL, NLL lines as in E-L6.
+
+Findings and fixes:
+1. **The server `--state-load` check of Tier C did not test what it claimed.** It passed with `reused_tokens=0`. Cause: the server
+   writes the `--state-save` file again at shutdown, after the multi-turn requests, so the reloaded state was the last multi-turn
+   session, not the LRU prompt; and an identical prompt cannot reuse its own cached tokens anyway (the recurrent state needs a proper
+   prefix). Fix (test only): the memo turn ("Remember the code word ORCHID-77") is the last request, `/v1/state/save` writes it, and after
+   the restart with `--state-load` the next turn (memo + answer + question) must reuse every saved token and answer with the code word;
+   the fresh LRU request must still equal the first answer. Result: reused 28 (prefix) of 55, saved 28, answer `ORCHID-77`: PASS.
+   The engine and server behaviour is unchanged.
+2. **Loop options were ignored silently at `--loop-passes 1`.** `--loop-active 2`, `--loop-cd-ref last` and a non-finite
+   `--loop-cd-omega` were only validated when passes > 1, so a wrong flag at passes 1 ran the production path without a message.
+   Fix (`engine.cpp`): `--loop-active` (0..passes), `--loop-cd-ref` (prev|first) and `--loop-cd-omega` (finite) are checked for every
+   pass count. The default flags take the same path as before (ids == `build_base`, re-checked after the rebuild). Four refusal
+   checks added to `looped_invariants.sh` section 7.
+3. **Stale server test.** `pld_max out of range -> 400` sent `pld_max=9`, which the server accepts since the T=17 extension (1..16).
+   It now sends 17 and 0 and expects 400 for both. `server_test.py`: 66 of 69; the three remaining failures are the `mt_dot` sampling
+   checks of the Qwen3.8 hybrid CPU path (E-L7, `docs/AFK_STATUS.md`): with `QWEN_MT_DOT=0` the same file passes **69 of 69**
+   (`results/server_test_integ_mtdot0.txt`). Not part of the looped path; not changed.
+
+After the fixes: rebuild `ninja -C build -j4` rc 0; `scripts/sass_gate.sh` PASS; default ids == `build_base` (MTP on and off, 128/128);
+`tests/looped_invariants.sh quick`: 35 PASS, 0 failed (`results/inv_summary.txt`).
