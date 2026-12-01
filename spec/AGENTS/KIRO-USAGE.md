@@ -752,6 +752,11 @@ salinan logits 1 MB per token (1,2 ms) adalah ~3,3 % waktu token; argmax greedy 
 argmax AVX2 host (+0,4 %). Ditolak dengan alasan: silu dilipat ke rotasi, GEMV muat 16 byte, fork graph alpha/beta, prefetch bobot, staging aktivasi parsial,
 exact-I2F prefill. Ringkasan angka: `bench/max_tps/EXPERIMENT-LOG.md` E-M24.
 
+FEAT-RK (kernel GPU di Rust, E-RK1..E-RK10): GEMV PTQ1_0 T=1, attention decode iso3 dan dn_rec diport ke Rust (rustc NVPTX + patch PTX + ptxas; rute rust-cuda juga dicoba),
+bit-identik di data model nyata (QWEN_RUST_CHECK), opt-in `QWEN_RUST`. Rust tidak lebih cepat dari C++ dengan tuning yang sama; tuning yang ditemukan saat porting
+(konversi fp16 tanpa cabang di attention: 102K +11,1 %, prolog GEMV, tekanan register dn_rec, ukuran blok konstan) dibawa balik ke C++ dan menjadi default (lossless, ids identik):
+4K +2,5 %, 32K +6,9 %, 102K +12,8 % dibanding FEAT-003. Ringkasan: `bench/max_tps/EXPERIMENT-LOG.md` E-RK10.
+
 ---
 
 *Kisah di atas disusun ulang pada 28 Nov 2026 dengan membaca transkrip kedua sesi

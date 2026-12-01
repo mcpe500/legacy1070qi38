@@ -1,0 +1,6 @@
+C++ default: EMULATED_TOKEN T=1 median 27.447 ms  min 27.434 ms  max 27.462 ms  -> 204.0 GB/s
+rust-cuda PRO=1: EMULATED_TOKEN T=1 median 28.052 ms  min 28.029 ms  max 28.099 ms  -> 199.6 GB/s
+C++ default: EMULATED_TOKEN T=1 median 27.441 ms  min 27.430 ms  max 27.466 ms  -> 204.1 GB/s
+rust-cuda PRO=1: EMULATED_TOKEN T=1 median 28.059 ms  min 28.026 ms  max 28.076 ms  -> 199.6 GB/s
+C++ default: EMULATED_TOKEN T=1 median 27.453 ms  min 27.434 ms  max 27.467 ms  -> 204.0 GB/s
+rust-cuda PRO=1: EMULATED_TOKEN T=1 median 28.050 ms  min 28.020 ms  max 28.081 ms  -> 199.6 GB/s
