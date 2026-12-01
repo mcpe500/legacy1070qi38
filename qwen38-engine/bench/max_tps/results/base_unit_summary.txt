@@ -1,0 +1,8 @@
+foundation_test rc=0
+mt_dot_test rc=0
+dfly2_select_test rc=0
+loop_adapter_test rc=0
+stop_filter_test rc=0
+ternary_ab_test rc=0
+dn_rollback_test rc=0
+attn_long_test rc=0

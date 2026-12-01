@@ -741,6 +741,11 @@ kandidat struktural yang belum dieksekusi — producer–consumer warp specializ
 loader + 4 warp compute, ring smem + named barrier). Wajib sebelum klaim tok/s: jalankan engine
 penuh di 102K dan cek ids MTP identik dengan run tanpa MTP.
 
+### Sesi max-tps (exp/max-tps-rust, 30 Nov 2026)
+
+Rantai riset maksimalisasi tok/s Bonsai 2.5 (termasuk host Rust) dicatat di
+`qwen38-engine/bench/max_tps/EXPERIMENT-LOG.md` (entri E-M*), hasil mentah di `qwen38-engine/bench/max_tps/results/`.
+
 ---
 
 *Kisah di atas disusun ulang pada 28 Nov 2026 dengan membaca transkrip kedua sesi
