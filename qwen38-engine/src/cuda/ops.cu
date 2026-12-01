@@ -6,6 +6,7 @@
 #include "dfly2_select.cuh"
 #include "f16bits.hpp"
 #include "ops.cuh"
+#include "rust_kernels.cuh"
 
 #define QT_BEGIN(type, name, size) static __device__ const type name[size] = {
 #define QT_END() };
@@ -830,7 +831,16 @@ __device__ __forceinline__ void iso3_codes8(const uint8_t * blk, int gi0, const 
 // SPARSE (compile time, issue #70 E-D2b): the per-warp ranges tile the group's position LIST (plist) instead of
 // 0..n-1. Compile-time on purpose: a runtime plist branch would put a dependent load on the kb/vb address chain of
 // every tile, and that is the critical path of this latency-bound kernel (measured +85 % on the dense path).
-template <bool SPARSE>
+// HW (FEAT-RK): the fp16 block scale is converted with the hardware cvt.f32.f16 instead of the branchy integer conversion of f16_to_f32.
+// Same value for every finite fp16 (tests/cuda/f16_cvt_exhaustive.cu: all 65536 patterns), and no data-dependent branch in the K/V loops,
+// so ptxas can schedule the loads of a whole 16-position tile together (measured: bench/max_tps/results/rk_attn_*.txt).
+__device__ __forceinline__ float f16_hw(uint32_t h) {
+    float r;
+    const unsigned short hs = static_cast<unsigned short>(h & 0xFFFFu);
+    asm("cvt.f32.f16 %0, %1;" : "=f"(r) : "h"(hs));
+    return r;
+}
+template <bool SPARSE, bool HW = false>
 __global__ void __launch_bounds__(kDecWarps * 32, 3) attention_kernel_decode_iso3(const float * __restrict__ qbuf, const uint8_t * __restrict__ kc,
                                                                                   const uint8_t * __restrict__ vc, float * __restrict__ part,
                                                                                   int pos0, const int * pos_dev, int nsl,
@@ -902,7 +912,7 @@ __global__ void __launch_bounds__(kDecWarps * 32, 3) attention_kernel_decode_iso
                 if (live) {
                     const uint8_t * kb = kc + (static_cast<int64_t>(ja) * 8 + g * 2 + hf) * 50;
                     iso3_codes8(kb, gi0, s_cb, cv);
-                    nm = f16_to_f32(__ldg(reinterpret_cast<const unsigned short *>(kb)));
+                    nm = HW ? f16_hw(__ldg(reinterpret_cast<const unsigned short *>(kb))) : f16_to_f32(__ldg(reinterpret_cast<const unsigned short *>(kb)));
                 } else {
 #pragma unroll
                     for (int k = 0; k < 8; ++k) cv[k] = 0.0f;
@@ -966,7 +976,7 @@ __global__ void __launch_bounds__(kDecWarps * 32, 3) attention_kernel_decode_iso
             const uint8_t * vb = vc + (static_cast<int64_t>(ja) * 8 + g * 2 + hf) * 50;
             float cv[8];
             iso3_codes8(vb, gi0, s_cb, cv);
-            const float nm = f16_to_f32(__ldg(reinterpret_cast<const unsigned short *>(vb)));
+            const float nm = HW ? f16_hw(__ldg(reinterpret_cast<const unsigned short *>(vb))) : f16_to_f32(__ldg(reinterpret_cast<const unsigned short *>(vb)));
             const int src = (p & 7) * 4;
 #pragma unroll
             for (int r = 0; r < QG; ++r) {
@@ -1164,8 +1174,20 @@ cudaError_t op_attention(const float * qbuf, const float * qfull, const void * k
             const cudaError_t e = launch_attn_i8_qres(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache), part, T, pos0, pos_dev, nsl, s);
             if (e != cudaSuccess) return e;
         } else {
-            attention_kernel_decode_iso3<false><<<g2, kDecWarps * 32, 0, s>>>(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache),
-                                                                            part, pos0, pos_dev, nsl, nullptr, nullptr, 0);
+            const bool rk = (rk_mask() & 2) && !g_blockmax_armed;   // opt-in Rust port (QWEN_RUST=2, tools/rust_kernels); the sideband stays on C++
+            static const int hw = [] { const char * e = std::getenv("QWEN_ATTN_HWCVT"); return e ? std::atoi(e) : 0; }();   // E-RK: hardware fp16 conversion
+            if (!rk || rk_check_mode()) {
+                if (hw)
+                    attention_kernel_decode_iso3<false, true><<<g2, kDecWarps * 32, 0, s>>>(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache),
+                                                                                          part, pos0, pos_dev, nsl, nullptr, nullptr, 0);
+                else
+                    attention_kernel_decode_iso3<false><<<g2, kDecWarps * 32, 0, s>>>(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache),
+                                                                                    part, pos0, pos_dev, nsl, nullptr, nullptr, 0);
+            }
+            if (rk) {
+                rk_launch_attn(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache), part, pos0, pos_dev, nsl, g2, s);
+                if (rk_check_mode()) rk_check_attn(part, static_cast<size_t>(T) * NH * nsl * (HD + 2), s);
+            }
         }
         attention_combine_n<<<grid, 256, 0, s>>>(part, qfull, attn_o, nsl);
         return cudaGetLastError();
