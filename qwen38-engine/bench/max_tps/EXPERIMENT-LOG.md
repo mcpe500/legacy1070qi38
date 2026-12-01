@@ -193,3 +193,11 @@ Numbers are quoted only from result files. Every entry: hypothesis, command, num
 - Implementation (reverted): template flag `WL` on `gemv_ptq1_0_kernel_lpg` (76 / 96 registers, 0 spill; 7 KiB extra shared memory per block), `QWEN_PTQ1_WL=1`. `ptq1_multi_test` output hashes with WL = 0 and 1 are identical (35 cases, bit-identical).
 - Micro (`MICRO_FUSE=1`, `results/micro_wl.txt`), emulated token: WL=0 **27.255 ms**, WL=1 27.415 ms (+0.6 % slower); ffn_up 94.72 vs 94.85 us, ffn_down 99.20 vs 97.15 us (the only shape that gains), ssm_qkv / ssm_out / lm_head equal.
 - Decision: rejected, code reverted. The kernel is therefore not limited by load instruction count or L1 transactions: the remaining 7 % to the ceiling sits in kernel boundaries (prologue, ramp, drain), which the wide load does not touch.
+
+## E-M18. Graph branch: alpha/beta GEMV pair + dn_prep beside the qkv/z GEMV (FEAT-003, 2026-12-01)
+
+- Hypothesis: `gemv_dense_kernel` (the F32/BF16 ssm_alpha + ssm_beta pair, 48 launches x 14.0 us = 0.671 ms per token) and `dn_prep` (48 x 2.4 us) read only the normed input, so inside the captured graph they can run on a side stream (event fork/join) beside the big qkv+z GEMV and `dn_conv`, hiding about 0.7 ms (2 %) of the 35.9 ms token.
+- Implementation (reverted): side stream + two events, `deltanet()` forks before the qkv/z launch when `in_graph` and no LoRA, runs pair + prep on the side stream, `dn_conv` on the main stream, join before the saving copies and `dn_rec`. `QWEN_GRAPH_FORK=1` switch. ids LRU 128 no MTP equal to base (`results/fork_ids_nomtp.txt`).
+- Check that the overlap is real (nsys, `/tmp/nsys/fork4k`): the dense kernel's duration went from 14 us to 80.3 us and overlaps the PTQ1 GEMV for its whole duration (avg overlap 80.3 us), two streams (13, 16) in the graph.
+- A/B (`ab.sh fork - QWEN_GRAPH_FORK=1 3 noise`, `results/ab_summary_fork.txt`): 4K decode A 28.5137 vs B 28.4802 tok/s (**-0.12 %**, runs 28.517/28.514/28.477 vs 28.517/28.480/28.480).
+- Root cause: the GEMV phase is DRAM-bound, so a concurrent kernel does not run for free: the 2 MB of alpha/beta weights it streams (about 9 us at 222 GB/s) and its warps compete with the persistent GEMV blocks, and the GEMV stretches by what the dense kernel saves. Decision: rejected, code reverted.
