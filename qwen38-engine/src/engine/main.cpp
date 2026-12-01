@@ -358,12 +358,21 @@ int main(int argc, char ** argv) {
             int32_t tok = ids.empty() ? 0 : ids.back();
             const int p0 = depth_bench - n_predict;
             eng.forward(&tok, 1, p0, lg.data());   // warm-up (CUDA graph capture)
+            const bool depth_ids = std::getenv("QWEN_DEPTH_IDS") != nullptr;   // opt-in: list the stepped token ids (Rust host parity check)
+            std::vector<int32_t> dids;
+            dids.reserve(static_cast<size_t>(n_predict));
             const auto t0 = Clock::now();
             for (int i = 1; i < n_predict; ++i) {
                 tok = argmax(lg.data(), eng.n_vocab);
+                if (depth_ids) dids.push_back(tok);
                 eng.forward(&tok, 1, p0 + i, lg.data());
             }
             const double dt = secs(t0, Clock::now());
+            if (depth_ids) {
+                std::printf("{\"depth_ids\":[");
+                for (size_t k = 0; k < dids.size(); ++k) std::printf("%s%d", k ? "," : "", dids[k]);
+                std::printf("]}\n");
+            }
             std::printf("{\"depth_bench\":%d,\"steps\":%d,\"decode_tok_s\":%.4f,\"ctx\":%d,\"gpu_layers\":%d,\"load_s\":%.2f,"
                         "\"cpu_arena_mib\":%.1f,\"gpu_arena_mib\":%.1f,\"gpu_kv_mib\":%.1f,\"vram_used_mib\":%.1f,\"peak_rss_kb\":%lld}\n",
                         depth_bench, n_predict - 1, (n_predict - 1) / std::max(dt, 1e-9), cfg.ctx_max, cfg.gpu_layers, load_s,
