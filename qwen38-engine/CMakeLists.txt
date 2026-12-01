@@ -105,6 +105,9 @@ set_target_properties(dfly2_select_test PROPERTIES CXX_STANDARD 17)
 target_compile_options(dfly2_select_test PRIVATE -DDFLY2_HOST_ONLY)
 target_include_directories(dfly2_select_test PRIVATE src/cuda)
 
+add_executable(argmax_test tests/argmax_test.cpp)
+target_include_directories(argmax_test PRIVATE src/engine)
+
 add_executable(foundation_test tests/foundation_test.cpp)
 target_compile_options(foundation_test PRIVATE -mf16c)
 target_include_directories(foundation_test PRIVATE src/common "${LLAMA_SRC}/ggml/include")

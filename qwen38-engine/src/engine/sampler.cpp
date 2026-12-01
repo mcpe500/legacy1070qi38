@@ -1,5 +1,7 @@
 #include "sampler.hpp"
 
+#include "argmax.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -41,9 +43,7 @@ int32_t Sampler::sample(float * logits) {
         }
     }
     if (p_.temperature <= 0.0f) {
-        int64_t best = 0;
-        for (int64_t i = 1; i < V_; ++i) if (logits[i] > logits[best]) best = i;
-        return static_cast<int32_t>(best);
+        return static_cast<int32_t>(argmax_first(logits, V_));
     }
 
     // Candidates: the K largest logits, sorted descending.
