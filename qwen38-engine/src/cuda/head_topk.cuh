@@ -17,3 +17,7 @@ cudaError_t head_topk(const float * lg, int64_t V, int n, int K, int32_t * ids, 
 // device scratch of n 64-bit words. Replaces the 4 * V byte logits copy of a greedy decode step (about 1.2 ms on the x1 PCIe link of the
 // dev box) by n * 4 bytes.
 cudaError_t head_argmax(const float * lg, int64_t V, int n, unsigned long long * keys, int32_t * ids, cudaStream_t s);
+
+// head_argmax plus the softmax probability of the winner: p[row] = 1 / sum_i exp(z_i - z_max) (FP32 expf, double accumulation, like the
+// logsumexp of head_topk; the host loop in generator.cpp sums std::exp in double: same value to ~1e-7, only used for a draft/no-draft threshold).
+cudaError_t head_argmax_p(const float * lg, int64_t V, int n, unsigned long long * keys, int32_t * ids, float * p, cudaStream_t s);

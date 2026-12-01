@@ -111,7 +111,31 @@ __global__ void head_argmax_ids_kernel(const unsigned long long * __restrict__ k
     ids[threadIdx.x] = static_cast<int32_t>(0xFFFFFFFFu - static_cast<uint32_t>(keys[threadIdx.x] & 0xFFFFFFFFull));
 }
 
+__global__ void head_top1p_kernel(const float * __restrict__ lg, int V, const int32_t * __restrict__ ids, float * __restrict__ p) {
+    const float * z = lg + static_cast<int64_t>(blockIdx.x) * V;
+    const float mx = z[ids[blockIdx.x]];
+    double sum = 0.0;
+    for (int i = threadIdx.x; i < V; i += kArgThreads) sum += static_cast<double>(expf(z[i] - mx));
+#pragma unroll
+    for (int off = 16; off > 0; off >>= 1) sum += __shfl_down_sync(0xffffffffu, sum, off);
+    __shared__ double ws[kArgThreads / 32];
+    if ((threadIdx.x & 31) == 0) ws[threadIdx.x >> 5] = sum;
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        double t = 0.0;
+        for (int w = 0; w < kArgThreads / 32; ++w) t += ws[w];
+        p[blockIdx.x] = static_cast<float>(1.0 / t);
+    }
+}
+
 }  // namespace
+
+cudaError_t head_argmax_p(const float * lg, int64_t V, int n, unsigned long long * keys, int32_t * ids, float * p, cudaStream_t s) {
+    cudaError_t e = head_argmax(lg, V, n, keys, ids, s);
+    if (e != cudaSuccess) return e;
+    head_top1p_kernel<<<n, kArgThreads, 0, s>>>(lg, static_cast<int>(V), ids, p);
+    return cudaGetLastError();
+}
 
 cudaError_t head_argmax(const float * lg, int64_t V, int n, unsigned long long * keys, int32_t * ids, cudaStream_t s) {
     if (!lg || !keys || !ids || V < 1 || V > 0x7FFFFFFF || n < 1 || n > 8) return cudaErrorInvalidValue;
