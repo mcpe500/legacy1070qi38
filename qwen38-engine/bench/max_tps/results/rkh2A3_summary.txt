@@ -1,0 +1,2 @@
+rkh2A3_depth32768 rc=0 peak_vram_mib=6395 "decode_tok_s":23.0580 
+rkh2A3_depth102400 rc=0 peak_vram_mib=7261 "decode_tok_s":16.7503 

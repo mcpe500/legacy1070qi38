@@ -1,0 +1,3 @@
+rkn0r2_dec4k_r1 rc=0 peak_vram_mib=6037 "decode_tok_s":29.6199 "prefill_tok_s":90.202
+rkn0r2_depth32768 rc=0 peak_vram_mib=6395 "decode_tok_s":23.0676 
+rkn0r2_depth102400 rc=0 peak_vram_mib=7261 "decode_tok_s":16.7552 

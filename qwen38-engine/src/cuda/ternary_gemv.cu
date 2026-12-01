@@ -1229,8 +1229,8 @@ size_t lpg_smem_bytes(int64_t in) {
     return (SA ? static_cast<size_t>(TT) * (in / 128) * LPG_ASTRIDE : 0) + static_cast<size_t>(TT) * (in / 32) * 8;
 }
 
-// QWEN_LPG_PRO (T = 1 only): 0 original prologue, 1 division-free, 2 fused staging + sums (default chosen from the FEAT-RK numbers)
-int lpg_pro_mode() { static const int m = [] { const char * e = std::getenv("QWEN_LPG_PRO"); return e ? std::atoi(e) : 0; }(); return m; }
+// QWEN_LPG_PRO (T = 1 only): 0 original prologue, 1 division-free, 2 fused staging + sums (default, E-RK3)
+int lpg_pro_mode() { static const int m = [] { const char * e = std::getenv("QWEN_LPG_PRO"); return e ? std::atoi(e) : 2; }(); return m; }
 
 template <int TT, bool SA, int NM>
 cudaError_t launch_ptq1_lpg_k(const LpgMats & m, int64_t in, const ActQ8 & a, int64_t T, cudaStream_t s) {
