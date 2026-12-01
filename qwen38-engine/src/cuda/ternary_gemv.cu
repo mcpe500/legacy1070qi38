@@ -1,4 +1,5 @@
 #include "ternary_gemv.cuh"
+#include "rust_kernels.cuh"
 
 #include <cstdlib>
 
@@ -953,7 +954,10 @@ __device__ __forceinline__ void lpg_dec5(uint32_t w, uint32_t (&o)[5]) {
 // out is a multiple of LPG_RPB, so a tile never straddles two matrices; the arithmetic of a row is the one of the single launch.
 struct LpgMats { const uint8_t * W[3]; float * y[3]; int out[3]; };
 
-template <int TT, bool SA, int NM = 1>
+// PRO (T = 1 prologue variants, FEAT-RK attribution; the arithmetic of the main loop is untouched): 0 = original (per-element
+// integer divisions by G * 8 and nb), 1 = division-free staging (t = 0), 2 = one pass: the int4 each thread stages also feeds
+// the block sums (4 dp4a + one shuffle per 32 activations instead of a second global read; needs G % 4 == 0).
+template <int TT, bool SA, int NM = 1, int PRO = 0>
 __global__ void __launch_bounds__(256, 2) gemv_ptq1_0_kernel_lpg(const LpgMats mats, int in,
                                                                   const int8_t * __restrict__ qx, const float * __restrict__ dx,
                                                                   int T) {
@@ -963,15 +967,29 @@ __global__ void __launch_bounds__(256, 2) gemv_ptq1_0_kernel_lpg(const LpgMats m
     uint8_t * sa = lpg_smem;
     float * sdx = reinterpret_cast<float *>(lpg_smem + abytes);
     int * sqs = reinterpret_cast<int *>(sdx + TT * nb);
+    if constexpr (TT == 1 && PRO == 2) {
+        for (int i = threadIdx.x; i < G * 8; i += blockDim.x) {   // warp-uniform trip count (G % 4 == 0): the shuffle is safe
+            const int g = i >> 3, k = i & 7;
+            const int4 v = __ldg(reinterpret_cast<const int4 *>(qx) + i);
+            *reinterpret_cast<int4 *>(sa + static_cast<size_t>(g) * LPG_ASTRIDE + k * 16) = v;
+            int s = 0;
+            s = __dp4a(v.x, 0x01010101, s); s = __dp4a(v.y, 0x01010101, s); s = __dp4a(v.z, 0x01010101, s); s = __dp4a(v.w, 0x01010101, s);
+            s += __shfl_xor_sync(0xffffffffu, s, 1);
+            if ((i & 1) == 0) { sqs[i >> 1] = s; sdx[i >> 1] = __ldg(dx + (i >> 1)); }
+        }
+    } else {
     if (SA) {
         for (int i = threadIdx.x; i < TT * G * 8; i += blockDim.x) {
-            const int t = i / (G * 8), r = i % (G * 8), g = r >> 3, k = r & 7;
+            int t = 0, r = i;
+            if constexpr (PRO == 0 || TT > 1) { t = i / (G * 8); r = i % (G * 8); }
+            const int g = r >> 3, k = r & 7;
             const int4 v = t < T ? __ldg(reinterpret_cast<const int4 *>(qx + static_cast<size_t>(t) * in + g * 128 + k * 16)) : make_int4(0, 0, 0, 0);
             *reinterpret_cast<int4 *>(sa + (static_cast<size_t>(t) * G + g) * LPG_ASTRIDE + k * 16) = v;
         }
     }
     for (int i = threadIdx.x; i < TT * nb; i += blockDim.x) {
-        const int t = i / nb, b = i % nb;
+        int t = 0, b = i;
+        if constexpr (PRO == 0 || TT > 1) { t = i / nb; b = i % nb; }
         int sum = 0;
         float d = 0.0f;
         if (t < T) {
@@ -983,6 +1001,7 @@ __global__ void __launch_bounds__(256, 2) gemv_ptq1_0_kernel_lpg(const LpgMats m
         }
         sqs[i] = sum;
         sdx[i] = d;
+    }
     }
     __syncthreads();
 
@@ -1210,6 +1229,9 @@ size_t lpg_smem_bytes(int64_t in) {
     return (SA ? static_cast<size_t>(TT) * (in / 128) * LPG_ASTRIDE : 0) + static_cast<size_t>(TT) * (in / 32) * 8;
 }
 
+// QWEN_LPG_PRO (T = 1 only): 0 original prologue, 1 division-free, 2 fused staging + sums (default chosen from the FEAT-RK numbers)
+int lpg_pro_mode() { static const int m = [] { const char * e = std::getenv("QWEN_LPG_PRO"); return e ? std::atoi(e) : 0; }(); return m; }
+
 template <int TT, bool SA, int NM>
 cudaError_t launch_ptq1_lpg_k(const LpgMats & m, int64_t in, const ActQ8 & a, int64_t T, cudaStream_t s) {
     static int n_sm = 0;
@@ -1223,7 +1245,7 @@ cudaError_t launch_ptq1_lpg_k(const LpgMats & m, int64_t in, const ActQ8 & a, in
         const char * e = std::getenv("QWEN_PTQ1_BPS4");
         if (e) bps = std::atoi(e);
         else {
-            if (cudaOccupancyMaxActiveBlocksPerMultiprocessor(&bps, gemv_ptq1_0_kernel_lpg<TT, SA, NM>, 256, sh) != cudaSuccess || bps < 1) bps = 2;
+            if (cudaOccupancyMaxActiveBlocksPerMultiprocessor(&bps, gemv_ptq1_0_kernel_lpg<TT, SA, NM, 0>, 256, sh) != cudaSuccess || bps < 1) bps = 2;
             // T = 1: three persistent blocks per SM stream the weights 1 % faster than the four the registers allow (E-M13).
             if (TT == 1 && bps > 3 && lpg_bps3_on()) bps = 3;
         }
@@ -1232,7 +1254,23 @@ cudaError_t launch_ptq1_lpg_k(const LpgMats & m, int64_t in, const ActQ8 & a, in
     int64_t total = 0;
     for (int i = 0; i < NM; ++i) total += m.out[i];
     const int64_t tiles = (total + LPG_RPB - 1) / LPG_RPB, cap = static_cast<int64_t>(n_sm) * bps;
-    gemv_ptq1_0_kernel_lpg<TT, SA, NM><<<dim3(static_cast<unsigned>(tiles < cap ? tiles : cap)), 256, sh, s>>>(
+    const unsigned grid = static_cast<unsigned>(tiles < cap ? tiles : cap);
+    if constexpr (TT == 1 && SA) {
+        if (rk_mask() & 1) {   // opt-in Rust (NVPTX) port of this kernel (QWEN_RUST=1, tools/rust_kernels); check mode runs both
+            if (rk_check_mode()) {
+                gemv_ptq1_0_kernel_lpg<TT, SA, NM, 0><<<dim3(grid), 256, sh, s>>>(m, static_cast<int>(in), a.qx, a.dx, static_cast<int>(T));
+            }
+            rk_launch_lpg_t1(NM, m.W, m.y, m.out, static_cast<int>(in), a.qx, a.dx, grid, sh, s);
+            if (rk_check_mode()) rk_check_lpg(NM, m.y, m.out, s);
+            return cudaGetLastError();
+        }
+    }
+    if constexpr (TT == 1 && SA) {
+        const int pm = lpg_pro_mode();
+        if (pm == 1) { gemv_ptq1_0_kernel_lpg<TT, SA, NM, 1><<<dim3(grid), 256, sh, s>>>(m, static_cast<int>(in), a.qx, a.dx, static_cast<int>(T)); return cudaGetLastError(); }
+        if (pm == 2 && (in / 128) % 4 == 0) { gemv_ptq1_0_kernel_lpg<TT, SA, NM, 2><<<dim3(grid), 256, sh, s>>>(m, static_cast<int>(in), a.qx, a.dx, static_cast<int>(T)); return cudaGetLastError(); }
+    }
+    gemv_ptq1_0_kernel_lpg<TT, SA, NM, 0><<<dim3(grid), 256, sh, s>>>(
         m, static_cast<int>(in), a.qx, a.dx, static_cast<int>(T));
     return cudaGetLastError();
 }
@@ -1466,6 +1504,7 @@ cudaError_t gemv_ptq1_0_dp4a_multi(int n, const uint8_t * const * W, const int64
 void ternary_ptq1_init() {
     static bool done = false;
     if (done) return;
+    rk_init();
     int8_t d5[256 * 5], d4[256 * 4];
     for (int b = 0; b < 256; ++b) {
         const int c = ternary::kPtq1Code[b];

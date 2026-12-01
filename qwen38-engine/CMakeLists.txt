@@ -117,10 +117,10 @@ set_target_properties(foundation_test PROPERTIES BUILD_RPATH "${LLAMA_BUILD}/bin
 # Stage 3 CUDA kernels (sm_61): quantized GEMV, FP32 operators, iso3 KV store, and the GPU layer runner.
 add_library(gpu_cuda STATIC
   src/cuda/gemv.cu src/cuda/dp4a_gemv.cu src/cuda/ops.cu src/cuda/iso3_quant.cu src/cuda/q8_gemv.cu src/cuda/gpu_layers.cu src/cuda/ternary_gemv.cu src/cuda/head_topk.cu
-  src/cuda/ternary_f16.cu src/cuda/attn_i8_qres.cu src/cuda/loop_ops.cu src/cuda/loop_adapter.cpp)
+  src/cuda/rust_kernels.cu src/cuda/ternary_f16.cu src/cuda/attn_i8_qres.cu src/cuda/loop_ops.cu src/cuda/loop_adapter.cpp)
 target_include_directories(gpu_cuda PUBLIC src/cuda src/common src/packer)
 target_include_directories(gpu_cuda PRIVATE third_party)
-target_link_libraries(gpu_cuda PUBLIC CUDA::cudart CUDA::cublas)
+target_link_libraries(gpu_cuda PUBLIC CUDA::cudart CUDA::cublas CUDA::cuda_driver)
 # The iso3 quantizer must reproduce the CPU bytes exactly, so fused multiply-add contraction is off in that file only.
 set_source_files_properties(src/cuda/iso3_quant.cu PROPERTIES COMPILE_OPTIONS "--fmad=false")
 
@@ -165,6 +165,10 @@ add_executable(ternary_bench tests/cuda/ternary_bench.cu)
 target_link_libraries(ternary_bench PRIVATE gpu_cuda CUDA::cudart)
 add_executable(quant_roofline_bench bench/quant_roofline_bench.cu)
 target_link_libraries(quant_roofline_bench PRIVATE gpu_cuda CUDA::cudart)
+add_executable(f16_cvt_exhaustive tests/cuda/f16_cvt_exhaustive.cu)
+target_include_directories(f16_cvt_exhaustive PRIVATE src/common)
+add_executable(attn_micro bench/max_tps/attn_micro.cu)
+target_link_libraries(attn_micro PRIVATE gpu_cuda CUDA::cudart)
 add_executable(gemv_micro bench/max_tps/gemv_micro.cu)
 target_link_libraries(gemv_micro PRIVATE gpu_cuda CUDA::cudart)
 add_executable(ptq1_multi_test tests/cuda/ptq1_multi_test.cu)
