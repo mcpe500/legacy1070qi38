@@ -746,6 +746,12 @@ penuh di 102K dan cek ids MTP identik dengan run tanpa MTP.
 Rantai riset maksimalisasi tok/s Bonsai 2.5 (termasuk host Rust) dicatat di
 `qwen38-engine/bench/max_tps/EXPERIMENT-LOG.md` (entri E-M*), hasil mentah di `qwen38-engine/bench/max_tps/results/`.
 
+FEAT-003 (kernel/graph/prefill, E-M12..E-M24): temuan utama E-M20/E-M21 — kartu ada di link PCIe **x1** (gen3 x1, ~0,9 GB/s), sehingga
+salinan logits 1 MB per token (1,2 ms) adalah ~3,3 % waktu token; argmax greedy di GPU (4 byte per baris) memberi +3,8 % (tanpa MTP) dan
++12,7 % / +19 % (MTP 2 tetap / adaptif), ids identik. Tambahan: satu launch GEMV untuk matriks yang berbagi input (+1,3 % bersama 3 blok/SM),
+argmax AVX2 host (+0,4 %). Ditolak dengan alasan: silu dilipat ke rotasi, GEMV muat 16 byte, fork graph alpha/beta, prefetch bobot, staging aktivasi parsial,
+exact-I2F prefill. Ringkasan angka: `bench/max_tps/EXPERIMENT-LOG.md` E-M24.
+
 ---
 
 *Kisah di atas disusun ulang pada 28 Nov 2026 dengan membaca transkrip kedua sesi
