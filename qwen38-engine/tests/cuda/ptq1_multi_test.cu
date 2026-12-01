@@ -55,16 +55,18 @@ int main() {
             for (int i = 0; i < c.n; ++i) CK(gemv_ptq1_0_dp4a(W[i], c.in, c.outs[i], a, T, ys[i], 0));
             CK(cudaDeviceSynchronize());
             bool ok = true;
+            uint64_t h = 1469598103934665603ull;   // FNV-1a of the written outputs: equal across env settings (QWEN_PTQ1_WL=0/1) means bit-identical
             for (int i = 0; i < c.n; ++i) {
                 std::vector<float> hm(yn[i]), hs(yn[i]);
                 CK(cudaMemcpy(hm.data(), ym[i], yn[i] * 4, cudaMemcpyDeviceToHost));
                 CK(cudaMemcpy(hs.data(), ys[i], yn[i] * 4, cudaMemcpyDeviceToHost));
                 // only the T * out written entries are compared (the rest of the 5-row buffers keeps the two different memset patterns)
                 if (std::memcmp(hm.data(), hs.data(), static_cast<size_t>(T) * c.outs[i] * 4) != 0) ok = false;
+                for (size_t k = 0; k < static_cast<size_t>(T) * c.outs[i]; ++k) { uint32_t u; std::memcpy(&u, &hs[k], 4); h = (h ^ u) * 1099511628211ull; }
             }
             ++total;
             if (!ok) ++fail;
-            std::printf("%s %-16s T=%d %s\n", ok ? "[PASS]" : "[FAIL]", c.name, T, ok ? "bit-identical" : "DIFFERS");
+            std::printf("%s %-16s T=%d %s hash %016llx\n", ok ? "[PASS]" : "[FAIL]", c.name, T, ok ? "bit-identical" : "DIFFERS", static_cast<unsigned long long>(h));
         }
         for (int i = 0; i < c.n; ++i) { cudaFree(const_cast<uint8_t *>(W[i])); cudaFree(ym[i]); cudaFree(ys[i]); }
     }
