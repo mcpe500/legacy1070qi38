@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="880" viewBox="0 0 1280 880" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#8b949e"/>
+    </marker>
+    <marker id="arrT" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#2dd4bf"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="880" fill="#0d1117"/>
+  <text x="48" y="52" fill="#e6edf3" font-size="26" font-weight="700">Arsitektur aplikasi: satu server (core), tiga bentuk client</text>
+  <text x="48" y="80" fill="#8b949e" font-size="15">Issue #72 — server = qwen38-engine + wrapper HTTP/SSE (sudah ada). Client baru: webapp, desktop Tauri 2, CLI.</text>
+
+  <!-- ================= SERVER CARD ================= -->
+  <rect x="48" y="110" width="500" height="600" rx="14" fill="#161b22" stroke="#30363d"/>
+  <rect x="48" y="110" width="500" height="48" rx="14" fill="#1c2128" stroke="#30363d"/>
+  <circle cx="76" cy="134" r="6" fill="#3fb950"/>
+  <text x="96" y="140" fill="#e6edf3" font-size="17" font-weight="700">SERVER — core</text>
+  <text x="510" y="140" fill="#8b949e" font-size="13" text-anchor="end">Linux x86_64 · GTX 1070 Ti</text>
+
+  <!-- engine binary box -->
+  <rect x="72" y="178" width="452" height="92" rx="10" fill="#0d1117" stroke="#30363d"/>
+  <text x="92" y="206" fill="#e6edf3" font-size="15" font-weight="600">qwen38-engine (binary LLM)</text>
+  <text x="92" y="230" fill="#8b949e" font-size="13">GGUF 27B (Bonsai 2.5 PTQ1_0 · 6.0 GB) di GPU Pascal</text>
+  <text x="92" y="252" fill="#8b949e" font-size="13">decode 27.7 tok/s @ ctx 4096 · konteks 102K</text>
+
+  <!-- wrapper box -->
+  <rect x="72" y="286" width="452" height="270" rx="10" fill="#0d1117" stroke="#30363d"/>
+  <text x="92" y="314" fill="#2dd4bf" font-size="14" font-weight="700">Wrapper HTTP + SSE (sudah ada)</text>
+  <text font-size="13" fill="#c9d1d9">
+    <tspan x="92" y="342">GET  /                          → webapp chat</tspan>
+    <tspan x="92" y="366">GET  /admin                     → dashboard (BARU)</tspan>
+    <tspan x="92" y="390">GET  /health · GET /v1/models</tspan>
+    <tspan x="92" y="414">POST /v1/chat/completions       → stream SSE</tspan>
+    <tspan x="92" y="438">GET  /v1/stats                  → tok/s, VRAM, RAM</tspan>
+    <tspan x="92" y="462">POST /v1/cache/clear · /v1/state/save</tspan>
+  </text>
+  <rect x="92" y="486" width="412" height="52" rx="8" fill="#121d2b" stroke="#1f6feb"/>
+  <text x="108" y="508" fill="#58a6ff" font-size="13" font-weight="600">BARU — API key: --api-key &lt;key&gt;</text>
+  <text x="108" y="528" fill="#8b949e" font-size="12">semua /v1/* dan /admin wajib header Authorization: Bearer</text>
+
+  <!-- no-auth note -->
+  <text x="92" y="568" fill="#f0883e" font-size="12">Saat ini server tanpa auth — API key menutup celah ini sebelum dibuka ke jaringan.</text>
+  <text x="92" y="640" fill="#8b949e" font-size="12" font-style="italic">Bukan server baru. Hanya tambahan kecil di src/server/ (C).</text>
+
+  <!-- ================= CLIENTS ================= -->
+  <!-- A webapp -->
+  <rect x="640" y="110" width="592" height="150" rx="14" fill="#161b22" stroke="#2dd4bf"/>
+  <text x="664" y="140" fill="#2dd4bf" font-size="16" font-weight="700">A. WEBAPP — browser HP / laptop</text>
+  <text font-size="13" fill="#c9d1d9">
+    <tspan x="664" y="168">Disajikan server sendiri di GET / — pengguna buka alamat server.</tspan>
+    <tspan x="664" y="190">Tanpa install, tanpa CORS (satu origin), jalan di HP via QR code.</tspan>
+    <tspan x="664" y="212">HTML/JS satu file, di-embed saat compile (pola webui sekarang).</tspan>
+  </text>
+  <text x="664" y="240" fill="#2dd4bf" font-size="12" font-weight="600">Satu-satunya client yang butuh nol install.</text>
+
+  <!-- B desktop -->
+  <rect x="640" y="284" width="592" height="176" rx="14" fill="#161b22" stroke="#bc8cff"/>
+  <text x="664" y="314" fill="#bc8cff" font-size="16" font-weight="700">B. DESKTOP — Tauri 2 (Rust)</text>
+  <text font-size="13" fill="#c9d1d9">
+    <tspan x="664" y="342">Windows · macOS · Linux — WebView bawaan OS (WebView2/WKWebView).</tspan>
+    <tspan x="664" y="364">Binary 5–15 MB, bukan Electron ratusan MB. Tanpa runtime.</tspan>
+    <tspan x="664" y="386">UI = file webapp yang sama. Simpan profil server (base URL + key).</tspan>
+  </text>
+  <rect x="664" y="408" width="356" height="32" rx="8" fill="#1d1b2b" stroke="#bc8cff"/>
+  <text x="680" y="429" fill="#bc8cff" font-size="12" font-weight="600">Layar pertama: Base URL + API key → Hubungkan</text>
+
+  <!-- C cli -->
+  <rect x="640" y="484" width="592" height="150" rx="14" fill="#161b22" stroke="#f0883e"/>
+  <text x="664" y="514" fill="#f0883e" font-size="16" font-weight="700">C. CLI — kiro-client (Rust, satu binary)</text>
+  <text font-size="13" fill="#c9d1d9">
+    <tspan x="664" y="542">kiro-client --base-url http://192.168.1.10:8080 --api-key ****</tspan>
+    <tspan x="664" y="564">Chat streaming di terminal · kiro-client stats (watch /v1/stats).</tspan>
+    <tspan x="664" y="586">Cocok untuk demo terminal dan skrip.</tspan>
+  </text>
+  <text x="664" y="614" fill="#f0883e" font-size="12" font-weight="600">Paling cepat jadi — core Rust yang sama dengan desktop.</text>
+
+  <!-- shared core strip -->
+  <rect x="640" y="658" width="592" height="52" rx="10" fill="#10161d" stroke="#30363d" stroke-dasharray="4 3"/>
+  <text x="664" y="680" fill="#e6edf3" font-size="13" font-weight="700">SATU CORE RUST</text>
+  <text x="664" y="698" fill="#8b949e" font-size="12">HTTP+SSE client · parser /v1/stats · simpan profil — dipakai B dan C</text>
+
+  <!-- arrows -->
+  <path d="M 640 185 L 556 185" stroke="#8b949e" stroke-width="2" fill="none" marker-end="url(#arr)"/>
+  <path d="M 640 372 L 556 372" stroke="#8b949e" stroke-width="2" fill="none" marker-end="url(#arr)"/>
+  <path d="M 640 559 L 556 559" stroke="#8b949e" stroke-width="2" fill="none" marker-end="url(#arr)"/>
+  <text x="598" y="172" fill="#8b949e" font-size="12" text-anchor="middle">base URL + key</text>
+  <text x="598" y="359" fill="#8b949e" font-size="12" text-anchor="middle">base URL + key</text>
+  <text x="598" y="546" fill="#8b949e" font-size="12" text-anchor="middle">base URL + key</text>
+
+  <!-- sse return arrows -->
+  <path d="M 560 210 L 636 210" stroke="#2dd4bf" stroke-width="2" stroke-dasharray="5 4" fill="none" marker-end="url(#arrT)"/>
+  <path d="M 560 396 L 636 396" stroke="#2dd4bf" stroke-width="2" stroke-dasharray="5 4" fill="none" marker-end="url(#arrT)"/>
+  <path d="M 560 583 L 636 583" stroke="#2dd4bf" stroke-width="2" stroke-dasharray="5 4" fill="none" marker-end="url(#arrT)"/>
+  <text x="598" y="226" fill="#2dd4bf" font-size="11" text-anchor="middle">SSE stream</text>
+
+  <!-- footer -->
+  <rect x="48" y="738" width="1184" height="104" rx="14" fill="#10161d" stroke="#30363d"/>
+  <text x="72" y="770" fill="#e6edf3" font-size="14" font-weight="700">Rilis (semua binary, murah: GitHub Actions matrix, gratis untuk repo publik)</text>
+  <text font-size="13" fill="#8b949e">
+    <tspan x="72" y="796">Server: tarball engine + libggml + get_models.sh + serve.sh  (INSTALL_RPATH $ORIGIN/lib)</tspan>
+    <tspan x="72" y="820">Client: kiro-client (win/mac/linux) · desktop .msi/.dmg/.AppImage  — tiap rilis + SHA256SUMS</tspan>
+  </text>
+</svg>

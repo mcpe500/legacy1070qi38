@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="800" viewBox="0 0 1080 800" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <rect width="1080" height="800" fill="#0d1117"/>
+  <text x="48" y="52" fill="#e6edf3" font-size="26" font-weight="700">Webapp (A) — mobile-first, disajikan server di GET /</text>
+  <text x="48" y="80" fill="#8b949e" font-size="15">HP cukup buka alamat server (scan QR di /admin). Tanpa install, tanpa CORS. Prinsip: EASY TO SETUP.</text>
+
+  <!-- ================= PHONE 1 : first run ================= -->
+  <text x="150" y="130" fill="#2dd4bf" font-size="15" font-weight="700">Pertama kali buka — satu field, satu tombol</text>
+  <rect x="60" y="150" width="300" height="600" rx="34" fill="#010409" stroke="#30363d" stroke-width="3"/>
+  <rect x="74" y="164" width="272" height="572" rx="24" fill="#0d1117"/>
+
+  <!-- status bar -->
+  <rect x="150" y="172" width="120" height="18" rx="9" fill="#010409"/>
+  <text x="210" y="185" fill="#8b949e" font-size="10" text-anchor="middle">09:41</text>
+
+  <!-- logo -->
+  <circle cx="210" cy="248" r="30" fill="#121d2b" stroke="#2dd4bf"/>
+  <path d="M 200 248 h 20 M 210 238 v 20" stroke="#2dd4bf" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <text x="210" y="306" fill="#e6edf3" font-size="17" font-weight="700" text-anchor="middle">legacy1070qi38</text>
+  <text x="210" y="326" fill="#8b949e" font-size="11" text-anchor="middle">27B di GTX 1070 Ti — 2017 Pascal</text>
+
+  <!-- api key field -->
+  <text x="98" y="372" fill="#8b949e" font-size="12">API key (opsional — kosongkan bila server tanpa key)</text>
+  <rect x="94" y="382" width="232" height="42" rx="9" fill="#161b22" stroke="#30363d"/>
+  <text x="108" y="409" fill="#e6edf3" font-size="14" font-family="ui-monospace, Menlo, Consolas, monospace">••••••••••••</text>
+
+  <!-- connect button -->
+  <rect x="94" y="440" width="232" height="44" rx="9" fill="#2dd4bf"/>
+  <text x="210" y="468" fill="#04211c" font-size="15" font-weight="700" text-anchor="middle">Hubungkan</text>
+
+  <!-- status -->
+  <rect x="94" y="500" width="232" height="40" rx="9" fill="#12261e" stroke="#238636"/>
+  <circle cx="112" cy="520" r="5" fill="#3fb950"/>
+  <text x="126" y="525" fill="#3fb950" font-size="12" font-weight="600">Terhubung · Bonsai 2.5 · MTP aktif</text>
+
+  <text x="98" y="576" fill="#8b949e" font-size="11" fill-opacity="0.9">Base URL tidak perlu diisi: halaman ini dilayani</text>
+  <text x="98" y="594" fill="#8b949e" font-size="11" fill-opacity="0.9">oleh server itu sendiri (satu origin).</text>
+  <text x="98" y="620" fill="#58a6ff" font-size="11">Salah key? → pesan 401 + arahan ke /admin.</text>
+
+  <!-- home indicator -->
+  <rect x="170" y="716" width="80" height="5" rx="2.5" fill="#30363d"/>
+
+  <!-- ================= PHONE 2 : chat ================= -->
+  <text x="610" y="130" fill="#2dd4bf" font-size="15" font-weight="700">Chat + statistik live selalu terlihat</text>
+  <rect x="520" y="150" width="300" height="600" rx="34" fill="#010409" stroke="#30363d" stroke-width="3"/>
+  <rect x="534" y="164" width="272" height="572" rx="24" fill="#0d1117"/>
+
+  <!-- header -->
+  <rect x="534" y="164" width="272" height="54" rx="24" fill="#161b22"/>
+  <rect x="534" y="200" width="272" height="18" fill="#161b22"/>
+  <circle cx="556" cy="192" r="5" fill="#3fb950"/>
+  <text x="570" y="197" fill="#e6edf3" font-size="14" font-weight="700">Bonsai 2.5 27B</text>
+  <rect x="646" y="180" width="146" height="22" rx="11" fill="#12261e" stroke="#238636"/>
+  <text x="719" y="195" fill="#3fb950" font-size="10" text-anchor="middle" font-family="ui-monospace, Menlo, Consolas, monospace">27.7 tok/s · VRAM 7.4/8G</text>
+
+  <!-- messages -->
+  <rect x="618" y="240" width="170" height="52" rx="14" fill="#1f6feb" fill-opacity="0.25" stroke="#1f6feb"/>
+  <text x="632" y="262" fill="#c9d1d9" font-size="12">Ringkas apa itu MTP</text>
+  <text x="632" y="280" fill="#c9d1d9" font-size="12">dalam dua kalimat.</text>
+
+  <rect x="552" y="306" width="238" height="118" rx="14" fill="#161b22" stroke="#30363d"/>
+  <text font-size="12" fill="#c9d1d9">
+    <tspan x="566" y="328">MTP = multi-token prediction:</tspan>
+    <tspan x="566" y="346">model menerka beberapa token</tspan>
+    <tspan x="566" y="364">sekaligus per langkah, lalu</tspan>
+    <tspan x="566" y="382">diverifikasi. Decode lebih</tspan>
+    <tspan x="566" y="400">cepat tanpa ganti kualitas.▍</tspan>
+  </text>
+  <text x="566" y="452" fill="#8b949e" font-size="10" font-family="ui-monospace, Menlo, Consolas, monospace">SSE · 41.2 tok/s · 3 tok/step</text>
+
+  <!-- quick prompts -->
+  <rect x="552" y="470" width="104" height="26" rx="13" fill="#10161d" stroke="#30363d"/>
+  <text x="604" y="487" fill="#8b949e" font-size="11" text-anchor="middle">Uji 100K konteks</text>
+  <rect x="666" y="470" width="76" height="26" rx="13" fill="#10161d" stroke="#30363d"/>
+  <text x="704" y="487" fill="#8b949e" font-size="11" text-anchor="middle">Bersihkan cache</text>
+
+  <!-- input -->
+  <rect x="552" y="640" width="196" height="42" rx="21" fill="#161b22" stroke="#30363d"/>
+  <text x="570" y="667" fill="#8b949e" font-size="13">Tulis pesan…</text>
+  <circle cx="780" cy="661" r="20" fill="#2dd4bf"/>
+  <path d="M 771 661 l 16 0 M 779 653 l 8 8 l -8 8" stroke="#04211c" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="630" y="716" width="80" height="5" rx="2.5" fill="#30363d"/>
+
+  <!-- annotations -->
+  <text x="60" y="790" fill="#8b949e" font-size="13">Satu file HTML/JS di-embed ke binary engine (kWebuiIndex, cmake/embed.cmake) — file yang sama dipakai ulang di desktop app (Tauri).</text>
+</svg>

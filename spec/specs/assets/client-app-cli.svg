@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="640" viewBox="0 0 1100 640" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <rect width="1100" height="640" fill="#0d1117"/>
+  <text x="48" y="52" fill="#e6edf3" font-size="26" font-weight="700">CLI (C) — kiro-client, satu binary per OS</text>
+  <text x="48" y="80" fill="#8b949e" font-size="15">Core Rust yang sama dengan desktop. Setup sekali: set base URL, tersimpan di config lokal.</text>
+
+  <!-- terminal -->
+  <rect x="48" y="104" width="1004" height="440" rx="12" fill="#010409" stroke="#30363d"/>
+  <rect x="48" y="104" width="1004" height="36" rx="12" fill="#161b22" stroke="#30363d"/>
+  <circle cx="72" cy="122" r="6" fill="#f85149"/><circle cx="92" cy="122" r="6" fill="#f0883e"/><circle cx="112" cy="122" r="6" fill="#3fb950"/>
+  <text x="550" y="127" fill="#8b949e" font-size="12" text-anchor="middle">Windows Terminal / bash / zsh</text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">
+    <text x="72" y="172" fill="#8b949e">$ <tspan fill="#e6edf3">kiro-client set-server http://192.168.1.10:8080 --api-key ****</tspan></text>
+    <text x="72" y="198" fill="#3fb950">✓ Terhubung: qwen38-engine · Bonsai 2.5 · MTP aktif · profil "GPU Lab" tersimpan</text>
+
+    <text x="72" y="244" fill="#8b949e">$ <tspan fill="#e6edf3">kiro-client chat</tspan></text>
+    <text x="72" y="270" fill="#2dd4bf">Anda ›</text>
+    <text x="140" y="270" fill="#c9d1d9">Ringkas hasil PR #69 dalam tiga poin.</text>
+    <text x="72" y="296" fill="#bc8cff">AI  ›</text>
+    <text x="140" y="296" fill="#c9d1d9">1) Bonsai 2.5 lebih cepat: 27.7 tok/s vs Bonsai 2 di ctx 4096.</text>
+    <text x="140" y="318" fill="#c9d1d9">2) Kualitas lebih baik: PPL/KLD lebih rendah.</text>
+    <text x="140" y="340" fill="#c9d1d9">3) Muat 8 GB VRAM, ada jalur MTP lossless di 4K.▍</text>
+    <text x="72" y="366" fill="#8b949e" font-size="12">  41.2 tok/s · 3 tok/step · SSE</text>
+
+    <text x="72" y="412" fill="#8b949e">$ <tspan fill="#e6edf3">kiro-client stats --watch</tspan></text>
+    <text x="72" y="438" fill="#8b949e">  tok/s   VRAM      RAM      ctx</text>
+    <text x="72" y="460" fill="#3fb950">  33.4    7.4/8G   9.1/16G   4096</text>
+    <text x="72" y="482" fill="#3fb950">  34.1    7.4/8G   9.1/16G   4096</text>
+
+    <text x="72" y="522" fill="#8b949e">$ <tspan fill="#e6edf3">kiro-client doctor</tspan></text>
+    <text x="72" y="544" fill="#f85149">✗ /v1/models → 401 Unauthorized — API key salah/kadaluarsa. Buat baru di /admin.</text>
+  </g>
+
+  <!-- notes -->
+  <rect x="48" y="568" width="1004" height="48" rx="10" fill="#10161d" stroke="#30363d"/>
+  <text x="72" y="590" fill="#e6edf3" font-size="13" font-weight="700">Prinsip UX</text>
+  <text x="200" y="590" fill="#8b949e" font-size="13">set-server sekali lalu simpan · doctor menjelaskan error + langkah berikutnya · exit code rapi untuk skrip · tanpa TUI berat: terminal biasa cukup</text>
+</svg>
