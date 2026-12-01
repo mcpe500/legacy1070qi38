@@ -1,0 +1,11 @@
+config | impl | decode tok/s r1,r2,r3 | median | vs cpp | ids
+dec4k | cpp | 28.0385, 28.0165, 28.0058 | 28.0165 | +0.000 % | identical (3 runs)
+dec4k | rust_scalar | 28.0363, 28.0281, 28.0310 | 28.0310 | +0.052 % | identical (3 runs)
+dec4k | rust_avx2 | 28.1431, 28.1293, 28.1380 | 28.1380 | +0.434 % | identical (3 runs)
+d32768 | cpp | 21.7028, 22.7776, 22.7841 | 22.7776 | +0.000 % | identical (3 runs)
+d32768 | rust_scalar | 22.7635, 22.7490, 22.7322 | 22.7490 | -0.126 % | identical (3 runs)
+d32768 | rust_avx2 | 22.8423, 22.8165, 22.8358 | 22.8358 | +0.256 % | identical (3 runs)
+d102400 | cpp | 16.4492, 16.5930, 16.5967 | 16.5930 | +0.000 % | identical (3 runs)
+d102400 | rust_scalar | 16.0109, 16.5789, 16.6111 | 16.5789 | -0.085 % | identical (3 runs)
+d102400 | rust_avx2 | 16.6368, 16.6125, 16.6477 | 16.6368 | +0.264 % | identical (3 runs)
+all_ids_identical=True
