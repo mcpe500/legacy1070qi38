@@ -152,6 +152,8 @@ target_link_libraries(ternary_f16_test PRIVATE gpu_cuda CUDA::cudart)
 # head_topk kernel vs a CPU reference (max/lse/top-K descending, ties to the lower id): runs on sm_61 too.
 add_executable(head_topk_test tests/cuda/head_topk_test.cu)
 target_link_libraries(head_topk_test PRIVATE gpu_cuda CUDA::cudart)
+add_executable(head_argmax_test tests/cuda/head_argmax_test.cu)
+target_link_libraries(head_argmax_test PRIVATE gpu_cuda CUDA::cudart)
 
 add_executable(iso3_gpu_test tests/cuda/iso3_gpu_test.cu)
 target_link_libraries(iso3_gpu_test PRIVATE gpu_cuda iso3_ref CUDA::cudart)

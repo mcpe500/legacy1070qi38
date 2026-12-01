@@ -1,0 +1,6 @@
+gamB1_mtp_p512_chat_base rc=0 peak_vram_mib=6037 "decode_tok_s":28.8332 "prefill_tok_s":114.899
+gamB1_mtp_p512_chat_mtp rc=0 peak_vram_mib=6499 "decode_tok_s":56.2733 "prefill_tok_s":107.690
+gamB1_mtp_coding_chat_base rc=0 peak_vram_mib=6037 "decode_tok_s":29.3586 "prefill_tok_s":111.146
+gamB1_mtp_coding_chat_mtp rc=0 peak_vram_mib=6499 "decode_tok_s":54.7227 "prefill_tok_s":109.343
+gamB1_mtp_id_chat_base rc=0 peak_vram_mib=6037 "decode_tok_s":29.4409 "prefill_tok_s":99.820
+gamB1_mtp_id_chat_mtp rc=0 peak_vram_mib=6499 "decode_tok_s":46.0897 "prefill_tok_s":98.502
