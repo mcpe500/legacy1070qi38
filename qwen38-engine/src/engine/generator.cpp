@@ -17,6 +17,7 @@ double secs(Clock::time_point a, Clock::time_point b) { return std::chrono::dura
 constexpr int H = 5120;
 
 int argmax(const float * v, int64_t n) { return argmax_first(v, n); }
+bool gpu_argmax_on() { static const bool on = [] { const char * e = std::getenv("QWEN_GPU_ARGMAX"); return !e || std::atoi(e) != 0; }(); return on; }
 
 // Softmax probability of token `best` (the argmax) over n logits.
 float top1_prob(const float * v, int64_t n, int best) {
@@ -299,16 +300,21 @@ void Generator::run(const std::vector<int32_t> & prompt, const GenParams & gp, c
     };
     const auto t_dec = Clock::now();
 
+    // Greedy sampling without penalties picks the first maximum of the logits: the device computes it (4 bytes per row over PCIe instead of
+    // 1 MB, E-M20). QWEN_GPU_ARGMAX=0 keeps the host sampler.
+    const bool greedy_ids = gpu_argmax_on() && gp.sp.temperature <= 0.0f &&
+                            (gp.sp.repeat_last_n <= 0 || (gp.sp.repeat_penalty == 1.0f && gp.sp.presence_penalty == 0.0f));
     if (D == 0) {
         while (true) {
             if (is_stop(cur)) { st.finish = "stop"; break; }
             if (!emit(cur)) break;
             if (pos + 1 >= cfg.ctx_max) { st.finish = "length"; break; }
-            guarded([&] { eng_.forward(&cur, 1, pos, logits.data()); });
+            int32_t gid = 0;
+            guarded([&] { eng_.forward_ex(&cur, 1, pos, logits.data(), 1, nullptr, greedy_ids ? &gid : nullptr); });
             st.dec_gpu += eng_.last_gpu_s; st.dec_cpu += eng_.last_cpu_s; st.dec_head += eng_.last_head_s;
             cached_.push_back(cur);
             ++pos;
-            cur = sampler_.sample(logits.data());
+            cur = greedy_ids ? gid : sampler_.sample(logits.data());
             sampler_.accept(cur);
         }
 } else {
@@ -324,6 +330,7 @@ void Generator::run(const std::vector<int32_t> & prompt, const GenParams & gp, c
         // drafts, which the PLD path may fill with suffix matches and the MTP path with draft head tokens.
         const int vcap = vcap_;
         std::vector<int32_t> bt(vcap + 1), vt(vcap), dr(vcap - 1);
+        int32_t vids[32] = {};   // greedy ids of the verify rows (vcap_ <= 17)
         std::vector<float> * hv = &hv_, * hvn = &hv_next_;
         // hv row 0 = h of position pos-1 (the last prefill row)
         std::memcpy(hv->data(), hprev.data(), sizeof(float) * H);
@@ -370,8 +377,11 @@ void Generator::run(const std::vector<int32_t> & prompt, const GenParams & gp, c
                 // Standard MTP path, identical to the main branch.
                 for (int j = 0; j < k_prev; ++j) bt[j] = dr[j];
                 bt[k_prev] = cur;
-                guarded([&] { eng_.mtp_forward(bt.data(), hv->data(), k_prev + 1, pos_new - k_prev, hm->data(), lmtp_.data(), pos_new); });
-                dr[0] = argmax(lmtp_.data(), V);
+                // adaptive drafting needs the softmax probability of the draft: it keeps the host logits
+                int32_t gid0 = 0;
+                const bool ids0 = greedy_ids && !adaptive;
+                guarded([&] { eng_.mtp_forward(bt.data(), hv->data(), k_prev + 1, pos_new - k_prev, hm->data(), lmtp_.data(), pos_new, ids0 ? &gid0 : nullptr); });
+                dr[0] = ids0 ? gid0 : argmax(lmtp_.data(), V);
                 De = D;
                 if (adaptive) {
                     float p = top1_prob(lmtp_.data(), V, dr[0]);
@@ -386,8 +396,9 @@ void Generator::run(const std::vector<int32_t> & prompt, const GenParams & gp, c
                     }
                 } else {
                     for (int i = 1; i < D; ++i) {
-                        guarded([&] { eng_.mtp_forward(&dr[i - 1], hm->data(), 1, pos_new + i, hm2->data(), lmtp_.data(), pos_new); });
-                        dr[i] = argmax(lmtp_.data(), V);
+                        int32_t gid = 0;
+                        guarded([&] { eng_.mtp_forward(&dr[i - 1], hm->data(), 1, pos_new + i, hm2->data(), lmtp_.data(), pos_new, greedy_ids ? &gid : nullptr); });
+                        dr[i] = greedy_ids ? gid : argmax(lmtp_.data(), V);
                         std::swap(hm, hm2);
                     }
                 }
@@ -405,7 +416,7 @@ void Generator::run(const std::vector<int32_t> & prompt, const GenParams & gp, c
 
             guarded([&] {
                 eng_.dn_snapshot(verify_T > 1);
-                eng_.forward_ex(vt.data(), verify_T, pos_new, lrows_.data(), verify_T, hvn->data());
+                eng_.forward_ex(vt.data(), verify_T, pos_new, lrows_.data(), verify_T, hvn->data(), greedy_ids ? vids : nullptr);
                 eng_.dn_snapshot(false);
             });
             st.dec_gpu += eng_.last_gpu_s; st.dec_cpu += eng_.last_cpu_s; st.dec_head += eng_.last_head_s;
@@ -416,7 +427,7 @@ void Generator::run(const std::vector<int32_t> & prompt, const GenParams & gp, c
             // supplies the new actual token. Over verify_T-1 drafts this is the main branch loop.
             int k = 0, cur_new = 0;
             for (int j = 0; j < verify_T; ++j) {
-                const int t = sampler_.sample(lrows_.data() + static_cast<size_t>(j) * V);
+                const int t = greedy_ids ? vids[j] : sampler_.sample(lrows_.data() + static_cast<size_t>(j) * V);
                 sampler_.accept(t);
                 if (j + 1 < verify_T && t == vt[j + 1]) {
                     k = j + 1;
