@@ -1,0 +1,8 @@
+FUSE=0 BPS3=1
+EMULATED_TOKEN T=1 median 27.727 ms  min 27.715 ms  max 27.743 ms  -> 202.0 GB/s
+FUSE=0 BPS3=0
+EMULATED_TOKEN T=1 median 28.036 ms  min 28.008 ms  max 28.063 ms  -> 199.7 GB/s
+FUSE=1 BPS3=1
+EMULATED_TOKEN T=1 median 30.167 ms  min 30.150 ms  max 30.199 ms  -> 185.6 GB/s
+FUSE=1 BPS3=0
+EMULATED_TOKEN T=1 median 30.573 ms  min 30.554 ms  max 30.593 ms  -> 183.2 GB/s

@@ -1,0 +1,13 @@
+ffn_gate 5120x17408    T=1     95.49 us   204.2 GB/s  (64 per token, 6.11 ms/token)
+ffn_up 5120x17408      T=1     94.59 us   206.1 GB/s  (64 per token, 6.05 ms/token)
+ffn_down 17408x5120    T=1    100.48 us   194.0 GB/s  (64 per token, 6.43 ms/token)
+ssm_qkv 5120x10240     T=1     57.34 us   200.0 GB/s  (48 per token, 2.75 ms/token)
+ssm_gate 5120x6144     T=1     35.84 us   192.0 GB/s  (48 per token, 1.72 ms/token)
+ssm_out 6144x5120      T=1     36.99 us   186.0 GB/s  (48 per token, 1.78 ms/token)
+attn_q 5120x12288      T=1     68.61 us   200.6 GB/s  (16 per token, 1.10 ms/token)
+attn_out 6144x5120     T=1     36.99 us   186.0 GB/s  (16 per token, 0.59 ms/token)
+attn_k 5120x1024       T=1      5.76 us   199.1 GB/s  (16 per token, 0.09 ms/token)
+attn_v 5120x1024       T=1      5.76 us   199.1 GB/s  (16 per token, 0.09 ms/token)
+lm_head 5120x248320    T=1   1306.37 us   212.9 GB/s  (1 per token, 1.31 ms/token)
+sum of isolated kernels per token: 28.025 ms, 5340.2 MiB -> 199.8 GB/s
+EMULATED_TOKEN T=1 median 28.073 ms  min 28.061 ms  max 28.088 ms  -> 199.5 GB/s

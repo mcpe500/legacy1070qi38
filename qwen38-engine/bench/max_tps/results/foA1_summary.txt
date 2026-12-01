@@ -1,0 +1,1 @@
+foA1_dec4k_r1 rc=0 peak_vram_mib=6037 "decode_tok_s":28.3017 "prefill_tok_s":90.477

@@ -649,6 +649,26 @@ struct GpuLayers::Impl {
         }
     }
 
+    // Several resident PTQ1_0 matrices that read the same quantized input: one launch (decode and MTP verify widths, T <= 5), bit-identical
+    // rows (E-M14). Returns false (nothing launched) when the combination is not eligible; the caller then issues the single gemv calls.
+    bool gemv_multi(std::initializer_list<const WMat *> ws, std::initializer_list<float *> outs, int T) {
+        const int n = static_cast<int>(ws.size());
+        if (n < 2 || n > 3 || (f16_ && f16_rot)) return false;
+        const uint8_t * Wp[3];
+        int64_t os[3];
+        float * ys[3];
+        int i = 0;
+        for (const WMat * w : ws) {
+            if (w->type != ternary::kTypePtq1_0 || w->src || w->in != (*ws.begin())->in) return false;
+            Wp[i] = w->p; os[i] = w->out; ++i;
+        }
+        i = 0;
+        for (float * y : outs) ys[i++] = y;
+        if (!gemv_ptq1_0_dp4a_multi_ok(n, os, (*ws.begin())->in, T)) return false;
+        CK(gemv_ptq1_0_dp4a_multi(n, Wp, os, ys, (*ws.begin())->in, act, T, st));
+        return true;
+    }
+
     // Keeps up to two uploads ahead of the multiplications. Upload k reuses buffer k & 1 once GEMV k - 2 has finished.
     void issue_uploads() {
         while (issued < seq.size() && issued < cur + 2) {
@@ -792,8 +812,10 @@ struct GpuLayers::Impl {
     void ffn(const LayerD & l, int T) {
         norm(l.post_norm, T);
         quant_rot({&l.ffn_gate, &l.ffn_up}, xn, kHidden, T, 0);
-        gemv(l.ffn_gate, xn, T, fg);
-        gemv(l.ffn_up, xn, T, fu);
+        if (!gemv_multi({&l.ffn_gate, &l.ffn_up}, {fg, fu}, T)) {
+            gemv(l.ffn_gate, xn, T, fg);
+            gemv(l.ffn_up, xn, T, fu);
+        }
         lora_add(loopad::P_UP, xn, fu, T);
         CK(op_silu_mul(fg, fu, static_cast<int64_t>(T) * kFFN, st));
         quant_rot({&l.ffn_down}, fg, kFFN, T, 2);
@@ -809,8 +831,10 @@ struct GpuLayers::Impl {
         }
         norm(l.attn_norm, T);
         quant_rot({&l.qkv, &l.gate_z}, xn, kHidden, T, 0);
-        gemv(l.qkv, xn, T, bufA);
-        gemv(l.gate_z, xn, T, bufB);
+        if (!gemv_multi({&l.qkv, &l.gate_z}, {bufA, bufB}, T)) {
+            gemv(l.qkv, xn, T, bufA);
+            gemv(l.gate_z, xn, T, bufB);
+        }
         lora_add(loopad::P_QKV, xn, bufA, T);
         if ((l.alpha.type == GT_BF16 || l.alpha.type == GT_F32) && l.beta.type == l.alpha.type && l.alpha.out == l.beta.out && l.alpha.in == l.beta.in &&
             !l.alpha.src && !l.beta.src) {
@@ -856,9 +880,11 @@ struct GpuLayers::Impl {
             gemv(l.wq, xn, T, bufA);
         } else {
             quant_rot({&l.wq, &l.wk, &l.wv}, xn, kHidden, T, 0);
-            gemv(l.wq, xn, T, bufA);
-            gemv(l.wk, xn, T, kproj);
-            gemv(l.wv, xn, T, vproj);
+            if (!gemv_multi({&l.wq, &l.wk, &l.wv}, {bufA, kproj, vproj}, T)) {
+                gemv(l.wq, xn, T, bufA);
+                gemv(l.wk, xn, T, kproj);
+                gemv(l.wv, xn, T, vproj);
+            }
             lora_add(loopad::P_Q, xn, bufA, T);
             lora_add(loopad::P_K, xn, kproj, T);
             lora_add(loopad::P_V, xn, vproj, T);
