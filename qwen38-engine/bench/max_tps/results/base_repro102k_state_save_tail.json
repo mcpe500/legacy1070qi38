@@ -1,0 +1,1 @@
+{"state_save":"/home/user/qwen38-repro/prefix.state","tokens":101957,"reused_tokens":0,"state_mib":1394.2,"prefill_s":1862.00,"prefill_tok_s":54.757,"save_s":3.48,"load_s":39.59,"state_load_s":0.00,"ctx":102400,"gpu_layers":64,"vram_used_mib":7252.2,"peak_rss_kb":799044}
