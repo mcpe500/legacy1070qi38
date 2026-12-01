@@ -76,6 +76,8 @@ is coherent (thinking mode on by default). The architecture loads and runs on sm
 ## E-I3. Layout sweep, UD-Q2_K_XL (llama-bench, `-ngl 99 -fa on`, f16 KV, `results/q2kxl_*.json`)
 
 "CPU blocks" = blocks whose routed experts (`ffn_*_exps`) stay in system RAM via `-ot ...=CPU`; everything else is on the GPU.
+Peak VRAM source for every row: `results/<run>.txt` (`peak_vram_mib=`), cross-checked against the sampled series in
+`results/<run>.vram` (max of the sampled MiB values; identical for all 18 llama-bench runs).
 
 | Run | CPU blocks | pp512 tok/s | tg tok/s | peak VRAM MiB |
 |---|---|---:|---:|---:|
@@ -106,6 +108,8 @@ What the numbers say:
 
 ## E-I4. Context and KV type, UD-Q2_K_XL
 
+Peak VRAM source for every row: `results/<run>.txt` (`peak_vram_mib=`), cross-checked against `results/<run>.vram`.
+
 | Run | Layout | Depth | KV | tg tok/s | peak VRAM MiB |
 |---|---|---:|---|---:|---:|
 | `q2kxl_cpu7_d16k_f16` | CPU {5, 18–23} | 16384 | f16 | 14.36 | 7763 |
@@ -128,6 +132,8 @@ It can be compared with the other Inkling quants.
 ## E-I6. Speculative decoding with the dspark drafter, UD-Q2_K_XL (llama-server, ctx 4096, q8_0 KV, CPU {5, 18–23})
 
 `run_server.sh`, 3 chat prompts, 256 tokens, temp 0, seed 42.
+Peak VRAM source for every row: `results/<run>.vram` (max of the sampled MiB series); the server runs have no `peak_vram_mib`
+line, so the sampler file is the only source of the number.
 
 | Run | code tok/s | explain tok/s | Indonesian tok/s | accepted / drafted | peak VRAM MiB |
 |---|---:|---:|---:|---|---:|
@@ -146,6 +152,7 @@ Note: all 256 tokens went into the thinking section for these prompts (Inkling t
 Header per block: blocks 0–8, 12, 18 use IQ2_S / IQ2_XS / IQ2_XXS gate_up; blocks 9–11, 13–17, 19–23 use IQ3_XXS gate_up.
 `ffn_down` is NVFP4 in blocks 0–19 and IQ4_NL in 20–23. **No IQ1_S**, so no block is a slow CPU path. The looped experts total
 4.88 GiB (Q2_K_XL: 3.94).
+Peak VRAM source for every row: `results/<run>.txt` (`peak_vram_mib=`), cross-checked against `results/<run>.vram`.
 
 | Run | Layout | Test | tok/s | peak VRAM MiB |
 |---|---|---|---:|---:|
@@ -171,6 +178,8 @@ PPL is 3.3 % lower with IQ3_XXS (both runs score the same text, so the differenc
 The HellaSwag gap (+2 points) is inside the 95 % intervals of 200 tasks.
 
 ## E-I9. Server check at the recommended settings (llama-server, ctx 16384, q8_0 KV, 3 prompts × 256 tokens)
+
+Peak VRAM source for every row: `results/<run>.vram` (max of the sampled MiB series).
 
 | Run | Layout | code / explain / Indonesian tok/s | peak VRAM MiB |
 |---|---|---|---:|
