@@ -93,3 +93,28 @@ use core::arch::asm;
 #[inline(always)] pub unsafe fn sts_v2(a: u32, v: [u32; 2]) { asm!("st.shared.v2.u32 [{a}], {{{x},{y}}};", a = in(reg32) a, x = in(reg32) v[0], y = in(reg32) v[1], options(nostack)); }
 #[inline(always)] pub unsafe fn ld_u32(p: *const u32) -> u32 { let r: u32; asm!("ld.global.u32 {r}, [{p}];", r = out(reg32) r, p = in(reg64) p, options(pure, readonly, nostack)); r }
 #[inline(always)] pub unsafe fn idiv(a: i32, b: i32) -> i32 { let r: i32; asm!("div.s32 {r}, {a}, {b};", r = out(reg32) r, a = in(reg32) a, b = in(reg32) b, options(pure, nomem, nostack)); r }
+#[inline(always)] pub unsafe fn fsqrt_rn(a: f32) -> f32 { let r: f32; asm!("sqrt.rn.f32 {r}, {a};", r = out(reg32) r, a = in(reg32) a, options(pure, nomem, nostack)); r }
+#[inline(always)] pub unsafe fn frcp_rn(a: f32) -> f32 { let r: f32; asm!("rcp.rn.f32 {r}, {a};", r = out(reg32) r, a = in(reg32) a, options(pure, nomem, nostack)); r }
+#[inline(always)] pub unsafe fn fdiv_rn(a: f32, b: f32) -> f32 { let r: f32; asm!("div.rn.f32 {r}, {a}, {b};", r = out(reg32) r, a = in(reg32) a, b = in(reg32) b, options(pure, nomem, nostack)); r }
+/// shared load that LLVM must not merge with an earlier load of the same address (ld.volatile.shared): keeps register pressure low like the C++ DN_VOL read.
+#[inline(always)] pub unsafe fn lds_f32_vol(a: u32) -> f32 { let r: f32; asm!("ld.volatile.shared.f32 {r}, [{a}];", r = out(reg32) r, a = in(reg32) a, options(nostack)); r }
+#[inline(always)] pub unsafe fn sts_f32(a: u32, v: f32) { sts_u32(a, v.to_bits()) }
+#[inline(always)] pub unsafe fn ld_f32(p: *const f32) -> f32 { f32::from_bits(ld_u32(p as *const u32)) }
+
+/// (ex2.approx(b), scale) of the nvcc expf sequence, for callers where nvcc contracts the final `mul` into a following add (silu: 1 + e).
+#[inline(always)] pub unsafe fn expf_parts(x: f32) -> (f32, f32) {
+    let (e, sc): (f32, f32);
+    asm!(
+        "{{.reg .f32 t, s, f8, y, a, b; .reg .b32 bi;",
+        "fma.rn.f32 t, {x}, 0f3BBB989D, 0f3F000000;",
+        "cvt.sat.f32.f32 s, t;",
+        "fma.rm.f32 f8, s, 0f437C0000, 0f4B400001;",
+        "add.f32 y, f8, 0fCB40007F;",
+        "neg.f32 y, y;",
+        "fma.rn.f32 a, {x}, 0f3FB8AA3B, y;",
+        "fma.rn.f32 b, {x}, 0f32A57060, a;",
+        "mov.b32 bi, f8; shl.b32 bi, bi, 23; mov.b32 {sc}, bi;",
+        "ex2.approx.ftz.f32 {e}, b;}}",
+        e = out(reg32) e, sc = out(reg32) sc, x = in(reg32) x, options(pure, nomem, nostack));
+    (e, sc)
+}

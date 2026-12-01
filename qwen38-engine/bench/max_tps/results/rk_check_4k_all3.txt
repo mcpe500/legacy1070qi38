@@ -1,0 +1,3 @@
+RK_CHECK gemv mismatching_floats=0 compared_floats=261554176
+RK_CHECK attn mismatching_floats=0 compared_floats=99864576
+RK_CHECK dn_rec mismatching_floats=0 compared_floats=2396749824
