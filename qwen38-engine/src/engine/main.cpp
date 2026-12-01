@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "arena.hpp"
+#include "argmax.hpp"
 #include "dump_targets.hpp"
 #include "engine.hpp"
 #include "generator.hpp"
@@ -93,11 +94,7 @@ std::string json_escape(const std::string & s) {
     return r;
 }
 
-int argmax(const float * v, int64_t n) {
-    int64_t best = 0;
-    for (int64_t i = 1; i < n; ++i) if (v[i] > v[best]) best = i;
-    return static_cast<int>(best);
-}
+int argmax(const float * v, int64_t n) { return argmax_first(v, n); }
 
 }  // namespace
 
