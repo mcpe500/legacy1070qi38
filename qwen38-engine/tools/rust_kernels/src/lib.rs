@@ -7,6 +7,7 @@ pub mod intr;
 pub mod gemv;
 pub mod tables;
 pub mod attn;
+pub mod dnrec;
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! { loop {} }

@@ -20,7 +20,7 @@ macro_rules! rep8 { ($i:ident, $b:block) => {{ rep4!($i, $b); { let $i = 4usize;
 /// f16 bits -> f32 with integer ops (src/common/f16bits.hpp f16_to_f32, finite and special cases).
 #[inline(always)]
 unsafe fn f16_soft(h: u32) -> f32 {
-    if cfg!(hwcvt) { return f16_cvt(h); }
+    if !cfg!(swcvt) { return f16_cvt(h); }
     let sign = (h & 0x8000) << 16;
     let e = (h >> 10) & 0x1F;
     let mut m = h & 0x3FF;
@@ -167,6 +167,7 @@ unsafe fn tile<const FULL: bool>(j0: i32, je: i32, kc: *const u8, vc: *const u8,
         m[r] = mn;
         rep8!(k, { o[r][k] = fmul(o[r][k], corr); });
     });
+    if cfg!(noV) { return; }
     if FULL {
         let mut pq = 0;
         while pq < 4 {
