@@ -1,0 +1,1 @@
+env taskset -c 0-3 /tmp/eng_dnvol -m /home/user/models/27b-bonsai-2.5/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf --gpu-layers auto --temp 0 --seed 42 --ctx 4096 -p $'<|im_start|>user\nWrite a Python class LRUCache with get and put in O(1), with docstrings and a short usage example.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n' --parse-special -n 128 

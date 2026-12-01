@@ -53,6 +53,21 @@ __device__ __forceinline__ float block_max(float v, float * red) {
     for (int i = 1; i < nw; ++i) r = fmaxf(r, red[i]);
     return r;
 }
+// block_sum for a block of exactly NW warps known at compile time (dn_rec_kernel: DH = 128 threads): the same warp reduction and the same
+// left-to-right sum of the NW partials, but without the runtime-bound loops that block_sum needs (FEAT-RK: the three reductions per token sit on the
+// critical path of the recurrence; the Rust port had the constant and was 4.3 % faster in the engine).
+template <int NW>
+__device__ __forceinline__ float block_sum_c(float v, float * red) {
+    const int lane = threadIdx.x & 31, w = threadIdx.x >> 5;
+    v = warp_sum(v);
+    __syncthreads();
+    if (lane == 0) red[w] = v;
+    __syncthreads();
+    float r = 0.0f;
+#pragma unroll
+    for (int i = 0; i < NW; ++i) r += red[i];
+    return r;
+}
 __device__ __forceinline__ float silu_f(float x) { return x / (1.0f + expf(-x)); }
 __device__ __forceinline__ float sigm_f(float x) { return 1.0f / (1.0f + expf(-x)); }
 
@@ -117,9 +132,11 @@ __global__ void dn_conv_kernel(const float * qkv, const float * w, float * state
 // Same recurrence as dn_rec_kernel_ref below, with the 128-value state column of the thread kept in registers for the whole
 // call: the state is read once and written once (the reference reads and writes it twice per token, 4 x 64 KiB per head).
 // Every multiply and add happens in the same order as in the reference, so the result is bit-identical.
+template <bool VOL, bool CB = false>
 __global__ void __launch_bounds__(DH) dn_rec_kernel(const float * conv_out, const float * gate, const float * beta, const float * z,
                                                     const float * ssm_norm, float * state_t, float * attn_o, int T, float eps) {
     __shared__ float qn[DH], kn[DH], red[8];
+    auto bsum = [&](const float v) { return CB ? block_sum_c<DH / 32>(v, red) : block_sum(v, red); };
     const int h = blockIdx.x, j = threadIdx.x, hk = h % QKH;
     float * Mt = state_t + static_cast<int64_t>(h) * DH * DH;
     const float scale = 1.0f / sqrtf(static_cast<float>(DH));
@@ -129,8 +146,8 @@ __global__ void __launch_bounds__(DH) dn_rec_kernel(const float * conv_out, cons
     for (int t = 0; t < T; ++t) {
         const float * row = conv_out + static_cast<int64_t>(t) * CONV_CH;
         const float qv = row[hk * DH + j], kv = row[QKH * DH + hk * DH + j], vj = row[2 * QKH * DH + h * DH + j];
-        const float sq = block_sum(qv * qv, red);
-        const float sk = block_sum(kv * kv, red);
+        const float sq = bsum(qv * qv);
+        const float sk = bsum(kv * kv);
         const float iq = 1.0f / fmaxf(sqrtf(sq), eps);
         const float ik = 1.0f / fmaxf(sqrtf(sk), eps);
         qn[j] = qv * iq;
@@ -150,12 +167,14 @@ __global__ void __launch_bounds__(DH) dn_rec_kernel(const float * conv_out, cons
         float o = 0.0f;
 #pragma unroll
         for (int i = 0; i < DH; ++i) {
-            const float m = col[i] + kn[i] * delta;
+            // kn is re-read from shared memory (volatile): without it ptxas keeps all 128 values of the first loop live across the
+            // delta computation (255 registers, 2 blocks per SM, 48 heads in two waves). Same values, same arithmetic.
+            const float m = VOL ? col[i] + static_cast<const volatile float *>(kn)[i] * delta : col[i] + kn[i] * delta;
             col[i] = m;
             o += m * qn[i];
         }
         o *= scale;
-        const float ms = block_sum(o * o, red);
+        const float ms = bsum(o * o);
         const float rs = 1.0f / sqrtf(ms / static_cast<float>(DH) + eps);
         const float zz = z[static_cast<int64_t>(t) * (VH * DH) + h * DH + j];
         attn_o[static_cast<int64_t>(t) * (VH * DH) + h * DH + j] = o * rs * ssm_norm[j] * silu_f(zz);
@@ -1070,7 +1089,7 @@ namespace {
 // loaded before any is used. Same per-thread element order (t, t + 256, ...), the same FP32 add, the same block_sum and the same
 // scale expression as add_kernel followed by rmsnorm_rows_kernel, so x and y are bit-identical (bench/e45/fuse_bench.cu: 0 of 1500
 // rows differ; 102K decode: 256/256 identical tokens). About 11 us -> 2.5 us per layer boundary at T = 1.
-template <int PER>
+template <int PER, bool CB = false>
 __global__ void __launch_bounds__(256) add_rmsnorm_v2_kernel(float * __restrict__ x, const float * __restrict__ yadd, const float * __restrict__ w,
                                                              float * __restrict__ out, int n, float eps) {
     __shared__ float red[8];
@@ -1083,7 +1102,7 @@ __global__ void __launch_bounds__(256) add_rmsnorm_v2_kernel(float * __restrict_
     float ss = 0.0f;
 #pragma unroll
     for (int k = 0; k < PER; ++k) { if (yr) xr[threadIdx.x + k * 256] = v[k]; ss += v[k] * v[k]; }
-    ss = block_sum(ss, red);
+    ss = CB ? block_sum_c<8>(ss, red) : block_sum(ss, red);   // CB: warp count 8 at compile time (E-RK, same sum order)
     const float scale = 1.0f / sqrtf(ss / static_cast<float>(n) + eps);
 #pragma unroll
     for (int k = 0; k < PER; ++k) orow[threadIdx.x + k * 256] = v[k] * scale * (w ? w[threadIdx.x + k * 256] : 1.0f);
@@ -1091,7 +1110,9 @@ __global__ void __launch_bounds__(256) add_rmsnorm_v2_kernel(float * __restrict_
 }  // namespace
 cudaError_t op_add_rmsnorm_rows(float * x, const float * yadd, const float * w, float * y, int n, int rows, float eps, cudaStream_t s) {
     if (n != 5120) return cudaErrorInvalidValue;
-    add_rmsnorm_v2_kernel<20><<<rows, 256, 0, s>>>(x, yadd, w, y, n, eps);
+    static const bool cb = [] { const char * e = std::getenv("QWEN_DN_CB"); return !e || std::atoi(e) != 0; }();   // shared switch with dn_rec (E-RK)
+    if (cb) add_rmsnorm_v2_kernel<20, true><<<rows, 256, 0, s>>>(x, yadd, w, y, n, eps);
+    else add_rmsnorm_v2_kernel<20><<<rows, 256, 0, s>>>(x, yadd, w, y, n, eps);
     return cudaGetLastError();
 }
 cudaError_t op_rmsnorm_rows(const float * x, const float * w, float * y, int n, int rows, float eps, cudaStream_t s) {
@@ -1135,7 +1156,20 @@ cudaError_t op_dn_conv(const float * qkv, const float * conv_w, float * conv_sta
 }
 cudaError_t op_dn_rec(const float * conv_out, const float * gate, const float * beta, const float * z, const float * ssm_norm,
                       float * state_t, float * attn_o, int T, float eps, cudaStream_t s) {
-    dn_rec_kernel<<<VH, DH, 0, s>>>(conv_out, gate, beta, z, ssm_norm, state_t, attn_o, T, eps);
+    static const bool vol = [] { const char * e = std::getenv("QWEN_DN_VOL"); return !e || std::atoi(e) != 0; }();   // default on, 0 = original codegen
+    const bool rk = (rk_mask() & 4) && T <= 8;   // opt-in Rust port (QWEN_RUST=4, tools/rust_kernels)
+    if (rk && rk_check_mode()) rk_dn_check_begin(state_t, s);
+    static const bool cb = [] { const char * e = std::getenv("QWEN_DN_CB"); return !e || std::atoi(e) != 0; }();   // default on: compile-time warp count in the block sums
+    if (!rk || rk_check_mode()) {
+        if (vol && cb) dn_rec_kernel<true, true><<<VH, DH, 0, s>>>(conv_out, gate, beta, z, ssm_norm, state_t, attn_o, T, eps);
+        else if (vol) dn_rec_kernel<true><<<VH, DH, 0, s>>>(conv_out, gate, beta, z, ssm_norm, state_t, attn_o, T, eps);
+        else if (cb) dn_rec_kernel<false, true><<<VH, DH, 0, s>>>(conv_out, gate, beta, z, ssm_norm, state_t, attn_o, T, eps);
+        else dn_rec_kernel<false><<<VH, DH, 0, s>>>(conv_out, gate, beta, z, ssm_norm, state_t, attn_o, T, eps);
+    }
+    if (rk) {
+        rk_launch_dn(conv_out, gate, beta, z, ssm_norm, state_t, attn_o, T, eps, vol, s);
+        if (rk_check_mode()) rk_dn_check_end(state_t, attn_o, T, s);
+    }
     return cudaGetLastError();
 }
 cudaError_t op_dn_rec_ref(const float * conv_out, const float * gate, const float * beta, const float * z, const float * ssm_norm,
@@ -1175,7 +1209,7 @@ cudaError_t op_attention(const float * qbuf, const float * qfull, const void * k
             if (e != cudaSuccess) return e;
         } else {
             const bool rk = (rk_mask() & 2) && !g_blockmax_armed;   // opt-in Rust port (QWEN_RUST=2, tools/rust_kernels); the sideband stays on C++
-            static const int hw = [] { const char * e = std::getenv("QWEN_ATTN_HWCVT"); return e ? std::atoi(e) : 0; }();   // E-RK: hardware fp16 conversion
+            static const int hw = [] { const char * e = std::getenv("QWEN_ATTN_HWCVT"); return e ? std::atoi(e) : 1; }();   // E-RK: hardware fp16 conversion (default on, 0 = integer conversion)
             if (!rk || rk_check_mode()) {
                 if (hw)
                     attention_kernel_decode_iso3<false, true><<<g2, kDecWarps * 32, 0, s>>>(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache),
