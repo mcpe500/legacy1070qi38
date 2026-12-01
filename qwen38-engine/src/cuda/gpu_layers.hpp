@@ -120,6 +120,8 @@ public:
     // GPU LM head (cfg.head). After forward() of T rows: RMSNorm(output_norm) of every row; the normed rows go to h_rows
     // (optional, [T][5120]) and the logits of the last n_out rows (n_out <= 8) to logits ([n_out][n_vocab], host).
     void head(int T, int n_out, float * logits, float * h_rows);
+    // Same, greedy: ids[n_out] = first-maximum token id of the logits of each of the last n_out rows (computed on the device, no logits copy).
+    void head_ids(int T, int n_out, int32_t * ids, float * h_rows);
     bool has_head() const;
     // GPU LM head on already-normed host rows h_host [n][5120] (n <= 8): the CPU MTP block uses it for its draft logits,
     // so a CPU draft step does not read the 1 GiB LM head from DDR4.
@@ -130,7 +132,7 @@ public:
     // MTP block on the GPU (cfg.mtp). concat_host [T][10240] = [rmsnorm(emb, enorm) | rmsnorm(h, hnorm)] (built on the host).
     // Fills the MTP KV at positions pos0 .. pos0+T-1; h_out (optional) receives shared_head_norm of the last row and logits
     // (optional) its logits through the GPU LM head.
-    void mtp_forward(const float * concat_host, int T, int pos0, float * h_out, float * logits, int pos_kv = -1);
+    void mtp_forward(const float * concat_host, int T, int pos0, float * h_out, float * logits, int pos_kv = -1, int32_t * ids = nullptr);   // ids: greedy draft id (device argmax), logits may then be null
     // pos_kv = the last position with a real target KV (QWEN_MTP_SHARED_KV=1 zero-shot mode): draft rows above it attend
     // only up to pos_kv of the borrowed cache. -1 (default) = pos0.
     // Copy the iso3 K/V cache of one target layer (positions 0..n-1) to the host: the P1 dump (--dump-kv63) reads

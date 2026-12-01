@@ -1,4 +1,5 @@
 #include "engine.hpp"
+#include "argmax.hpp"
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -1064,7 +1065,7 @@ void Engine::forward_stream(int T, int pos0) {
     gpu_->stream_end(x_, T);
 }
 
-void Engine::forward_ex(const int32_t * tokens, int T, int pos0, float * logits, int n_out, float * h_rows) {
+void Engine::forward_ex(const int32_t * tokens, int T, int pos0, float * logits, int n_out, float * h_rows, int32_t * ids) {
     if (T < 1 || T > cfg_.t_max || pos0 < 0 || pos0 + T > cfg_.ctx_max)
         throw std::runtime_error("forward: T or position out of range");
     if (n_out < 0 || n_out > T || (!h_rows && n_out > 8) || (n_out > 0 && !logits)) throw std::runtime_error("forward_ex: bad output request");
@@ -1095,7 +1096,11 @@ void Engine::forward_ex(const int32_t * tokens, int T, int pos0, float * logits,
         }
     }
     const auto c2 = Clk::now();
-    if ((h_rows || n_out > 0) && head_on_ && n_out <= 8) {
+    bool ids_done = false;
+    if (ids && n_out > 0 && head_on_ && n_out <= 8) {
+        gpu_->head_ids(T, n_out, ids, h_rows);   // greedy: argmax on the device, 4 bytes per row over PCIe instead of the logits
+        ids_done = true;
+    } else if ((h_rows || n_out > 0) && head_on_ && n_out <= 8) {
         gpu_->head(T, n_out, logits, h_rows);   // the stream after layer 63 is still on the device
     } else if (h_rows || n_out > 0) {
         if (!h_rows && n_out == 1) {
@@ -1124,6 +1129,8 @@ void Engine::forward_ex(const int32_t * tokens, int T, int pos0, float * logits,
             }
         }
     }
+    if (ids && !ids_done)
+        for (int r = 0; r < n_out; ++r) ids[r] = argmax_first(logits + static_cast<int64_t>(r) * n_vocab, n_vocab);
     const auto c3 = Clk::now();
     last_gpu_s = std::chrono::duration<double>(c1 - c0).count();
     last_cpu_s = std::chrono::duration<double>(c2 - c1).count();
@@ -1154,7 +1161,7 @@ void Engine::mtp_prefill(const int32_t * tokens, const float * h_in, int T, int 
     gpu_->mtp_kv(bufA_, T, pos0, kcache_[16], vcache_[16]);
 }
 
-void Engine::mtp_forward(const int32_t * tokens, const float * h_in, int T, int pos0, float * h_out, float * logits, int pos_kv) {
+void Engine::mtp_forward(const int32_t * tokens, const float * h_in, int T, int pos0, float * h_out, float * logits, int pos_kv, int32_t * ids) {
     if (!mtp_ok_) throw std::runtime_error("mtp_forward: no MTP block loaded");
     if (T < 1 || T > cfg_.t_max || pos0 < 0 || pos0 + T > cfg_.ctx_max) throw std::runtime_error("mtp_forward: T or position out of range");
     // concat(rmsnorm(embedding, enorm), rmsnorm(h, hnorm)) -> eh_proj, then an ordinary attention + FFN block with its own KV.
@@ -1166,7 +1173,7 @@ void Engine::mtp_forward(const int32_t * tokens, const float * h_in, int T, int 
         rmsnorm(proj_, kHidden, mtp_enorm_, eps_, dst);
         rmsnorm(h_in + static_cast<int64_t>(t) * kHidden, kHidden, mtp_hnorm_, eps_, dst + kHidden);
     }
-    if (mtp_gpu_) { gpu_->mtp_forward(bufA_, T, pos0, h_out, logits, pos_kv); return; }
+    if (mtp_gpu_) { gpu_->mtp_forward(bufA_, T, pos0, h_out, logits, pos_kv, ids); return; }
     qmatmul(*pool_, mtp_eh_, bufA_, T, x_, act_);
     attn_layer(64, mtp_L_, T, pos0);   // cache index 64 / 4 = 16
     ffn(mtp_L_, T);
@@ -1184,5 +1191,6 @@ void Engine::mtp_forward(const int32_t * tokens, const float * h_in, int T, int 
                 qmatmul(*pool_, lm_head_, hlast_, 1, logits, act_);
             }
         }
+        if (ids && logits) *ids = argmax_first(logits, n_vocab);   // CPU MTP block: the logits exist anyway
     }
 }

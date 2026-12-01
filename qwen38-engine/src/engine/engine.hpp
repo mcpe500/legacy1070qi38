@@ -102,7 +102,10 @@ public:
 
     // Like forward(), for speculative verification: logits of the last n_out rows go to logits[n_out][n_vocab] (n_out = 0 for none)
     // and, when h_rows != nullptr, the output-normed hidden state of every row to h_rows[T][5120] (the MTP head input).
-    void forward_ex(const int32_t * tokens, int T, int pos0, float * logits, int n_out, float * h_rows);
+    // ids (optional, [n_out]): greedy token ids of the n_out logit rows. With the GPU head they are computed on the device and `logits` is not
+    // written (n_out * 1 MB less over PCIe); without it the logits are computed as usual and ids = first maximum on the host. `logits` must still
+    // point to a buffer of n_out rows.
+    void forward_ex(const int32_t * tokens, int T, int pos0, float * logits, int n_out, float * h_rows, int32_t * ids = nullptr);
 
     // LM head only, for ALREADY output-normed hidden rows rows[n][5120] (--dump-targets): logits[n][n_vocab].
     // GPU head when it is resident (rows are uploaded directly), else the CPU qmatmul path. n <= 8 on the GPU path.
@@ -118,7 +121,7 @@ public:
     // positions (see src/engine/main.cpp for the pairing). Fills the MTP KV; the last row's hidden state (after the head norm)
     // goes to h_out and its logits to logits (either may be null). pos_kv = last position with a real target KV
     // (QWEN_MTP_SHARED_KV=1 zero-shot shared-KV mode, issue #70 P0.d); -1 = pos0.
-    void mtp_forward(const int32_t * tokens, const float * h_in, int T, int pos0, float * h_out, float * logits, int pos_kv = -1);
+    void mtp_forward(const int32_t * tokens, const float * h_in, int T, int pos0, float * h_out, float * logits, int pos_kv = -1, int32_t * ids = nullptr);   // ids: greedy draft token (device argmax with the GPU MTP block)
     // Prefill of the MTP KV only (no output): on the GPU when prefill streaming is available and T >= stream_min_t, else mtp_forward.
     void mtp_prefill(const int32_t * tokens, const float * h_in, int T, int pos0);
     // Host copy of one target layer's device K/V cache, positions 0..n-1 (--dump-kv63); throws when the layer is not on the GPU.
