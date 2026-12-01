@@ -1,0 +1,7 @@
+ternary_ab_test rc=0 canonicalize in=17408 out=1027: 360802 of 3631472 payload bytes rewritten ternary_ab_test: 180 cases, 180 bit-identical, 0 differ -> PASS 
+ptq1_lpg_test rc=0 PASS in=17408 out= 1027 T=64 (prefill) | rel_rms 9.845e-08 | argmax same ptq1_lpg_test: 57 cases, 0 fail, worst rel_rms 9.884e-08 -> PASS 
+ptq1_fast_gate rc=0 PASS in=17408 out=4093 T=64 | fast cos 1.00000000 | default cos 1.00000000 | ref kernel cos 1.00000000 | max|fast-default| 3.815e-06 | greedy diff 0 ptq1_fast_gate: 42 cases, 42 pass, 0 fail | worst f
+dn_rollback_test rc=0 [PASS] rollback keep=17 of 17: state byte-identical, outputs byte-identical dn_rollback_test: 9 cases, 0 fail -> PASS (verify batch 17, rollback bound enforced by the caller) 
+attn_long_test rc=0 [TIME] kv=iso3 n=131072 decode T=5: split-K 37.205 ms, v2 slices 9.269 ms (4.01x) attn_long_test: PASS (0 failing cases) 
+gemv_parity rc=2 usage: build/gemv_parity <GGUF> [type-id] 
+gpu_layers_parity rc=2 usage: build/gpu_layers_parity <GGUF> <ref_dir> [n_layers] [iso3|f32] 
