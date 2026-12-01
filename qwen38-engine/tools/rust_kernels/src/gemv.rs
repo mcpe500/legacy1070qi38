@@ -2,6 +2,12 @@
 //! gemv_ptq1_0_kernel_lpg<1, true, NM> (src/cuda/ternary_gemv.cu). Same group order per lane, same integer dot, same FP32 order.
 use crate::intr::*;
 
+// forced full unrolling with literal indices (the NVVM / LLVM unroll heuristics left `dg` in local memory in the rust-cuda route)
+macro_rules! rep2 { ($i:ident, $b:block) => {{ { let $i = 0usize; $b } { let $i = 1usize; $b } }}; }
+macro_rules! rep4 { ($i:ident, $b:block) => {{ rep2!($i, $b); { let $i = 2usize; $b } { let $i = 3usize; $b } }}; }
+macro_rules! rep5 { ($i:ident, $b:block) => {{ rep4!($i, $b); { let $i = 4usize; $b } }}; }
+macro_rules! rep8 { ($i:ident, $b:block) => {{ rep4!($i, $b); { let $i = 4usize; $b } { let $i = 5usize; $b } { let $i = 6usize; $b } { let $i = 7usize; $b } }}; }
+
 const LPG_LPR: u32 = 8;
 const LPG_RPB: i32 = (32 / LPG_LPR as i32) * 8; // 32 rows per block tile
 const ASTRIDE: u32 = 144;
@@ -12,15 +18,13 @@ unsafe fn dec5(w: u32) -> [u32; 5] {
     let mut lo = w & 0x00FF00FF;
     let mut hi = (w >> 8) & 0x00FF00FF;
     let mut o = [0u32; 5];
-    let mut s = 0;
-    while s < 5 {
+    rep5!(s, {
         lo = times3(lo);
         hi = times3(hi);
         o[s] = prmt::<0x7351>(lo, hi);
         lo &= 0x00FF00FF;
         hi &= 0x00FF00FF;
-        s += 1;
-    }
+    });
     o
 }
 
@@ -104,40 +108,31 @@ pub unsafe fn lpg_t1<const NM: usize, const FUSED: bool>(w: [*const u8; 3], y: [
             let d = f16_cvt(w6 >> 16);
             let mut dg = [0u32; 32];
             let ws = [w0, w1, w2, w3];
-            let mut j = 0;
-            while j < 4 {
+            rep4!(j, {
                 let o = dec5(ws[j]);
-                let mut s = 0;
-                while s < 5 { dg[j + 4 * s] = o[s]; s += 1; }
-                j += 1;
-            }
+                rep5!(s, { dg[j + 4 * s] = o[s]; });
+            });
             let o = dec5(w4);
-            let mut s = 0;
-            while s < 5 { dg[20 + 2 * s] = o[s]; s += 1; }
+            rep5!(s, { dg[20 + 2 * s] = o[s]; });
             let o = dec5(w5);
-            let mut s = 0;
-            while s < 5 { dg[21 + 2 * s] = o[s]; s += 1; }
+            rep5!(s, { dg[21 + 2 * s] = o[s]; });
             let mut m = prmt::<0x4140>(w6, 0);
             let mut tq = [0u32; 4];
-            let mut s = 0;
-            while s < 4 { m = times3(m); tq[s] = m; m &= 0x00FF00FF; s += 1; }
+            rep4!(s, { m = times3(m); tq[s] = m; m &= 0x00FF00FF; });
             dg[30] = prmt::<0x7531>(tq[0], tq[1]);
             dg[31] = prmt::<0x7531>(tq[2], tq[3]);
 
             let ap = sa + g * ASTRIDE;
             let mut ib = [0i32; 4];
-            let mut b = 0;
-            while b < 4 { ib[b] = -(lds_u32(sqs + (4 * g + b as u32) * 4) as i32); b += 1; }
-            let mut q = 0;
-            while q < 8 {
+            rep4!(b, { ib[b] = -(lds_u32(sqs + (4 * g + b as u32) * 4) as i32); });
+            rep8!(q, {
                 let av = lds_v4(ap + q as u32 * 16);
                 let k = q >> 1;
                 ib[k] = dp4a(dg[4 * q], av[0], ib[k]);
                 ib[k] = dp4a(dg[4 * q + 1], av[1], ib[k]);
                 ib[k] = dp4a(dg[4 * q + 2], av[2], ib[k]);
                 ib[k] = dp4a(dg[4 * q + 3], av[3], ib[k]);
-                q += 1;
-            }
+            });
             let dxp = sdx + 4 * g * 4;
             let mut sg = lds_f32(dxp) * (ib[0] as f32);
             sg = fma(lds_f32(dxp + 4), ib[1] as f32, sg);
