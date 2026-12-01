@@ -1,0 +1,8 @@
+PF=0 BPS4=3
+EMULATED_TOKEN T=1 median 27.762 ms  min 27.745 ms  max 27.786 ms  -> 201.7 GB/s
+PF=1 BPS4=3
+EMULATED_TOKEN T=1 median 27.849 ms  min 27.835 ms  max 27.865 ms  -> 201.1 GB/s
+PF=0 BPS4=4
+EMULATED_TOKEN T=1 median 28.077 ms  min 28.061 ms  max 28.098 ms  -> 199.4 GB/s
+PF=1 BPS4=4
+EMULATED_TOKEN T=1 median 29.638 ms  min 29.549 ms  max 29.695 ms  -> 188.9 GB/s
