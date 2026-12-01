@@ -1,0 +1,86 @@
+{
+  "id": "FEAT-RK",
+  "type": "perf",
+  "description": "Port the hot GPU kernels of qwen38-engine to Rust device code, measure them against the CUDA C++ kernels (bit identity on real data, micro benchmark, end to end), try Rust-specific tuning and port it back to C++ to separate language from tuning.",
+  "status": "completed",
+  "blocked_reason": null,
+  "branch": "exp/max-tps-rust",
+  "log": "qwen38-engine/bench/max_tps/EXPERIMENT-LOG.md E-RK1..E-RK10",
+  "results_dir": "qwen38-engine/bench/max_tps/results",
+  "result_files": [
+    "rk_profile_kernels.txt (nsys per-kernel tables before: 4K/32K/102K)", "rk_profile_kernels_final.txt (after)",
+    "rk_check_4k_gemv_attn.txt", "rk_check_32k_gemv_attn.txt", "rk_check_4k_all3.txt", "rk_check_4k_mtp2_all3.txt", "rk_check_rustcuda_gemv.txt (QWEN_RUST_CHECK bitwise compare on real model data)",
+    "rk_micro_pro_summary.txt", "rk_micro_pro2_summary.txt", "rk_micro_pro3_summary.txt", "rk_micro_rustcuda_gemv.txt (gemv_micro)",
+    "rk_f16_cvt_exhaustive.txt", "rk_rust_sass_gate.txt",
+    "rkh2_*, rkn*, rkc*, dn3*, dnv*, rkg1* (interleaved A/B runs: *_summary.txt, *.json)", "fin0r*/fin1r*/fin2r* (final 3-way table)",
+    "rkf_gates_summary.txt + rkf_* (final gates)", "rkf_repro102k_SUMMARY.md"
+  ],
+  "tools": ["tools/rust_kernels (build.sh, patch_ptx.py, bounds.txt, src/{intr,gemv,attn,dnrec,tables}.rs, sass_gate.sh, README.md, rustcuda_route/)", "src/cuda/rust_kernels.{cu,cuh}", "bench/max_tps/{attn_micro.cu,micro_ab.sh,abn.sh,abbin.sh,nsys_kernels.sh,kernel_table.py,rk_gates.sh}", "tests/cuda/f16_cvt_exhaustive.cu"],
+  "profile": {
+    "method": "nsys --cuda-graph-trace=node per decode token; ncu unavailable (ERR_NVGPUCTRPERM) so GB/s = bytes / nsys time; read ceiling 222.5 GB/s measured, 256 GB/s datasheet",
+    "before_ms_per_token": {
+      "4K": {"kernel_sum": 34.21, "gemv_lpg": 28.32, "dn_rec": 2.11, "attention_decode": 0.68},
+      "32K": {"kernel_sum": 42.28, "gemv_lpg": 28.33, "attention_decode": 8.67, "dn_rec": 2.11},
+      "102K": {"kernel_sum": 58.58, "attention_decode": 24.97, "gemv_lpg": 28.33, "dn_rec": 2.11}
+    },
+    "after_ms_per_token": {
+      "4K": {"kernel_sum": 33.32, "gemv_lpg": 28.0, "dn_rec": 1.68, "attention_decode": 0.62},
+      "32K": {"kernel_sum": 39.45, "attention_decode": 6.65},
+      "102K": {"kernel_sum": 51.76, "attention_decode": 18.96}
+    },
+    "bandwidth_GBps": {"gemv_before": 198, "gemv_after": 199, "gemv_pct_of_ceiling": 89.6, "attention_102K_before": 52, "attention_102K_after": 69, "attention_32K_before": 48, "attention_32K_after": 63, "note": "attention is issue/latency bound (31 % of the ceiling), GEMV has <= 10 % headroom"}
+  },
+  "rust_route": {
+    "primary": "rustc nightly --target nvptx64-nvidia-cuda (sm_70 PTX, patched to sm_61, ptxas -arch=sm_61), no_std, inline asm for dp4a/prmt/shfl.sync/cvt.f16/ld.nc/shared/bar/fma.rm/ex2, loaded by the C++ engine with cuModuleLoad + cuLaunchKernel (graph capturable); opt-in QWEN_RUST bitmask (1 GEMV, 2 attention, 4 dn_rec), QWEN_RUST_CUBIN, QWEN_RUST_CHECK shadow compare",
+    "second": "rust-cuda (rustc_codegen_nvvm, NVVM 7, nightly-2026-04-02): works for sm_61 after solving libclang/openssl/lib symlink/Cargo.lock obstacles (recipe tools/rust_kernels/rustcuda_route/build.sh); GEMV bit-identical, first build 10x slower (local-memory array), after forced unrolling 28.05 ms vs 27.45 ms C++ (-2.2 %)",
+    "sass_gate": "IDP.4A x228, HFMA2/HMUL2/HADD2 x0 on the Rust cubin; FP32 only, dp4a INT32 accumulation"
+  },
+  "per_kernel": {
+    "ptq1_lpg_gemv_T1": {
+      "bit_identical": "0 mismatches of 261554176 floats (4K, 64 tokens, all 64 layers + LM head); 22.1M more with MTP 2",
+      "micro_emulated_token_ms": {"cpp_original": 27.727, "rust": 27.576, "rust_fused_prologue": 27.505, "cpp_division_free_prologue": 27.563, "cpp_fused_prologue_default": 27.445, "cpp_prologue_plus_weight_preissue_rejected": 27.568, "rust_cuda_route": 28.05},
+      "e2e_4K_tok_s": {"cpp": 29.620, "rust_original_algorithm": 29.817, "rust_vs_tuned_cpp": "-0.17 %"},
+      "attribution": "Rust gain (+0.53 % micro) = no integer division in the staging prologue (T=1 known at compile time); ported back as QWEN_LPG_PRO=1/2 in C++ -> same or better (-0.95 %); language: 0"
+    },
+    "iso3_decode_attention": {
+      "bit_identical": "0 mismatches of 49139712 (4K) / 44384256 (32K depth) / 99864576 (4K, all 3 kernels) / 226181376 (MTP 2 verify); micro output hash identical at 32K and 102K",
+      "micro_us_per_layer": {"cpp_original_32K": 559.2, "rust_first_versions_32K": [2379, 1099, 763, 655], "rust_hw_fp16_cvt_32K": 432.0, "cpp_hw_fp16_cvt_32K": 431.2, "cpp_original_102K": 1611, "cpp_hw_102K": 1224.8, "rust_hw_102K": 1228.0},
+      "e2e_tok_s": {"32K": "23.059 -> 24.164 (+4.79 %) first A/B, 23.064 -> 24.651 (+6.88 %) with all FEAT-RK changes", "102K": "16.750 -> 18.607 (+11.09 %) first A/B, 16.754 -> 18.897 (+12.79 %) with all changes"},
+      "attribution": "first Rust port was 1.4-4x slower (LLVM unroll lottery, 3 data-dependent branches of the integer fp16 conversion cut the 16-position tile into basic blocks); branch-free hardware cvt.f32.f16 made Rust 22.8 % faster than C++; the same change in C++ (QWEN_ATTN_HWCVT) gives the identical 431 us: gain from the tuning, not Rust. cvt equals the integer conversion for all 63488 finite/inf fp16 patterns (NaN payload only differs)",
+      "decision": "C++ HWCVT default (lossless); Rust opt-in"
+    },
+    "dn_rec": {
+      "bit_identical": "dn_rec_ab_test T=1..8 via Rust; 0 mismatches of 2396749824 floats (4K) and 1814888448 (MTP 2)",
+      "engine_us_per_layer": {"cpp_original": 43.9, "cpp_vol": 37.3, "rust": 35.7, "cpp_compile_time_block_sum": 35.1},
+      "attribution": "255 registers came from nvcc merging two shared reads of kn (128 extra live values): volatile re-read gives 168 regs and 3 blocks/SM; Rust's extra 4 % came from the compile-time warp count in block_sum (runtime-bound loops on the critical path); ported back (QWEN_DN_CB) C++ is faster than Rust. __launch_bounds__(DH,3) alone: -6.2 % (spills), rejected"
+    },
+    "add_rmsnorm_v2": {"note": "not ported to Rust; C++ compile-time block sum 5.6 -> 5.4 us per launch (QWEN_DN_CB)"}
+  },
+  "end_to_end_tok_s": {
+    "method": "interleaved runs, medians of 3 (2 for secondary rows), same binary, FEAT-003 behaviour restored by QWEN_ATTN_HWCVT=0 QWEN_LPG_PRO=0 QWEN_DN_VOL=0 QWEN_DN_CB=0",
+    "4K": {"feat003": 29.618, "feat_rk_cpp": 30.353, "rust_all": 30.262, "bd1a69b_base": 28.024},
+    "32K": {"feat003": 23.064, "feat_rk_cpp": 24.651, "rust_all": 24.637, "bd1a69b_base": 21.967},
+    "102K": {"feat003": 16.754, "feat_rk_cpp": 18.897, "rust_all": 18.894, "bd1a69b_base": 16.355},
+    "repro_102k_N256_default": {"feat003": 16.991, "feat_rk": 19.395, "ids": "identical 256/256 (default, fp32_ref, int8)"},
+    "mtp2_p512_coding_id": {"feat003": [56.006, 54.783, 45.507], "feat_rk": [57.420, 55.869, 47.037]},
+    "qres_32K_102K": {"feat003": [24.048, 18.448], "feat_rk": [24.538, 18.772]},
+    "looped_T2_4K": {"feat003": 22.099, "feat_rk": 22.591},
+    "prefill_4K_32K": {"feat003": [110.30, 87.12], "feat_rk": [114.45, 88.25]}
+  },
+  "rust_vs_tuning_attribution": "Rust (same algorithm, same op order, same tuning) = C++ within +-0.3 % for GEMV, attention and dn_rec (rustc-NVPTX and rust-cuda). All measured speed-ups came from source-level tuning that C++ also expresses: division-free/fused GEMV prologue (-0.95 %), branch-free hardware fp16 conversion in attention (-23 % kernel time, 102K +11 % tok/s), volatile re-read to fit dn_rec in 168 registers (+0.95 %), compile-time block size in block sums (dn_rec 37.3 -> 35.1 us). The Rust ports found them (fast iteration, constants known at compile time) but the language itself gave nothing: ptxas decides the SASS.",
+  "decision_rule": {
+    "rust_default": "NO for every kernel: bit-identical yes, but not faster end to end than the tuned C++ (-0.0 .. -0.3 %); also needs a nightly toolchain and a patched PTX pipeline. Kept opt-in (QWEN_RUST) as a verified alternative.",
+    "cpp_tuning_default": "YES (lossless, env switch restores): QWEN_ATTN_HWCVT (default 1), QWEN_LPG_PRO (default 2), QWEN_DN_VOL (1), QWEN_DN_CB (1). Faster end to end on the median of repeated interleaved runs at every config, ids identical, all gates pass.",
+    "rejected": ["GEMV weight pre-issue before the prologue barrier (PRO=3): +0.45 % vs PRO 2", "dn_rec __launch_bounds__(DH,3) alone: -6.2 %", "rust-cuda as the primary route: -2.2 % and heavy toolchain", "min blocks 2/4/5 for the attention: slower"]
+  },
+  "gates": {
+    "sass_gate": "PASS", "rust_sass_gate": "PASS",
+    "unit_tests": "foundation, mt_dot, dfly2_select, loop_adapter, stop_filter, argmax 32580, ternary_ab 180/180, ptq1_lpg 57/57, ptq1_multi 35/35, head_argmax, head_topk, dn_rollback 9/9, dn_rec_ab, attn_long 131072, verify_t17 32/32, f16_cvt_exhaustive: all PASS",
+    "ids_LRU128": "no MTP, MTP 2, adaptive MTP 2 == base (cmp)",
+    "server_test": "66/69 (3 known mt_dot) and 69/69 with QWEN_MT_DOT=0, same as bd1a69b",
+    "looped_invariants_quick": "35 PASS, 0 FAIL",
+    "repro_102k_N256": "default / fp32_ref / int8 identical 256/256 to the expected ids",
+    "mtp_lossless": "ids MTP 2 and adaptive == base"
+  },
+  "commits": ["5206802", "7b13788", "71143d3"]
+}

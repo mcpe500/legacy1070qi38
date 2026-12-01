@@ -1,0 +1,25 @@
+{
+  "id": "FEAT-005",
+  "type": "docs",
+  "description": "Final integration: full after-run with the final build, TPS table before/after, regression suite, docs, summary. Depends on FEAT-001..004.",
+  "status": "pending",
+  "steps": [
+    "Rebuild clean (ninja -j4), scripts/sass_gate.sh, then run bench/max_tps/run.sh with ENGINE=build for every config of DONE check (1) with the same commands as the baseline, into results/new_*; peak VRAM <= 7373 MiB.",
+    "Run regression: ctest-style unit executables, tests/server_test.py (must be >= 66/69, confirm 3 mt_dot failures not worse; 69/69 with QWEN_MT_DOT=0), tests/looped_invariants.sh, bench/repro/repro_102k.sh N=256 (ids identical to base default; int8 identical to base int8), ids_run.sh with/without MTP vs base ids, tests/looped_invariants quick.",
+    "Generate qwen38-engine/bench/max_tps/RESULTS.md: table before (bd1a69b) vs after, decode and prefill at 4096/32768/102400, with/without MTP, default and QRES, looped T=2 at 4K, peak VRAM, source file for each cell; Rust result with numbers; list of kept/rejected experiments with one-line reasons.",
+    "Update qwen38-engine/docs/STATUS.md and README performance rows only for numbers measured here; add pointer in spec/AGENTS/KIRO-USAGE.md; confirm .gitignore covers tools/rust_host/target; git status shows no build*/ gguf/cubin/logs/target.",
+    "Commit locally; never push (the open-pr step pushes)."
+  ],
+  "acceptance_criteria": [
+    "RESULTS.md complete with all cells from result files",
+    "all regression checks pass, SASS gate PASS",
+    "git diff --stat contains no forbidden files"
+  ],
+  "verification": [
+    "scripts/sass_gate.sh PASS",
+    "tests/server_test.py >= 66/69",
+    "repro_102k.sh N=256 ids identical to base"
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}

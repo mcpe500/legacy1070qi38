@@ -1,0 +1,27 @@
+{
+  "id": "FEAT-001",
+  "type": "test",
+  "description": "Baseline: build bd1a69b (build_base) and the branch (build), write bench/max_tps harness, record baseline numbers and regression references. Independent of later FEATs; all others depend on it.",
+  "status": "completed",
+  "steps": [
+    "Create qwen38-engine/bench/max_tps/EXPERIMENT-LOG.md (header, rules, entry E-M0) and add a pointer entry in spec/AGENTS/KIRO-USAGE.md \u00a7 Riwayat Sesi.",
+    "Build the base: `git worktree`-free approach: in qwen38-engine run `cmake -G Ninja -S . -B build_base` from a checkout of bd1a69b (git worktree add ../max-tps-base bd1a69b is allowed outside the repo tree, or reuse ~/kiro-tmp/bonsai25/qwen38-engine.frozen if it equals bd1a69b: verify with a sha of ids). Build the branch in build/. Both `ninja -j4`. Run scripts/sass_gate.sh.",
+    "Write qwen38-engine/bench/max_tps/run.sh modeled on bench/looped_bonsai25/run_loop.sh (GPU-busy check, taskset -c 0-3, vram poll, .cmd/.json/.txt/.vram per run, ENGINE env to switch base/new). Configs: decode ctx 4096 (LRU ChatML prompt /tmp/lru_prompt.txt, -n 128; regenerate the file from run_loop.sh's $P if missing), --depth-bench 32768 and 102400 (-n 32); prefill pp tok/s from 4K prompt (see run_loop.sh prefill) and 32K (prefill32k) and 102K from repro prefix state; MTP (--mtp-gguf head --mtp-steps 2 --mtp-adaptive 0) at 4K on 3 prompts (bench/results/bonsai25_vs_2/prompts p512_chat coding_chat id_chat, -n 256); QWEN_ATTN_I8=1 at 32768/102400; looped --loop-passes 2 --loop-adapter v3.1 at 4K; peak VRAM for all.",
+    "Run the full baseline set with ENGINE=build_base (3 repeats at 4K for noise, report median and spread) into qwen38-engine/bench/max_tps/results/base_*; capture ids files (ids_run.sh with and without MTP) into qwen38-engine/bench/max_tps/results/base_ids_*.txt; run repro_102k.sh N=256 (creates ~/qwen38-repro prefix state, ~31 min) and keep expected ids for default and int8.",
+    "Run the regression suite on base: ctest-style test executables, tests/server_test.py (expect 66/69) and again with QWEN_MT_DOT=0 (69/69); then check out main 9246700 (separate worktree outside the repo tree, build ninja -j4 in its own build dir) and run server_test.py to find out whether the 3 mt_dot sampling checks also fail there; record result (even 'main lacks the hybrid path') in qwen38-engine/bench/max_tps/results/server_test_main.txt and the log.",
+    "Noise floor entry: report run-to-run decode tok/s variance (3 identical runs) so later wins are only claimed beyond it. Commit docs/scripts/results (not build dirs, not logs)."
+  ],
+  "acceptance_criteria": [
+    "run.sh runs end to end for ENGINE=build_base and produces result files for every config in DONE check (1)",
+    "base ids files and server_test baselines exist",
+    "main 9246700 server_test answer recorded",
+    "28.01 tok/s (+-3%) reproduced at 4K, else the discrepancy is logged"
+  ],
+  "verification": [
+    "scripts/sass_gate.sh -> PASS",
+    "bench/max_tps/run.sh base (all configs) completes with rc=0 per run",
+    "tests/server_test.py gives 66/69 on base, 69/69 with QWEN_MT_DOT=0"
+  ],
+  "blocked_reason": null,
+  "findings": "Result dir: qwen38-engine/bench/max_tps/results (prefix base_*). Harness: bench/max_tps/run.sh TAG [noise|depth|prefill|mtp|qres|looped|all]; TAG base->build_base, else build (ENGINE overrides). build_base = bd1a69b source in worktree .worktrees/max-tps-base (build dir qwen38-engine/build_base in the max-tps worktree; .worktrees/max-tps-base/qwen38-engine/build is a symlink to it); main 9246700 worktree .worktrees/max-tps-main (own build). Log: bench/max_tps/EXPERIMENT-LOG.md E-M0..E-M6.\nBaseline (bd1a69b): 4K decode median 28.024 (28.0271/28.0234/28.0241, spread 0.013%, 6037 MiB); depth32768 21.967 (6395); depth102400 16.355 (7261); prefill4K 110.05 pp, 32K 87.83 pp, 102K 54.757 pp (1862 s); MTP steps2 tok/s base->mtp: p512 26.99->48.92, coding 27.79->47.70, id 27.42->40.12 (6499 MiB, lossless ids); QRES I8 32K 23.336, 102K 18.069; looped T2 4K 21.175 (6373). repro102k N=256: fp32_ref 15.979, default 16.413, int8 18.198, ids identical to expected_ids_102k.json (copy results/base_expected_ids_102k.json); state ~/qwen38-repro/prefix.state reusable (WORK default) for new-vs-base 102K runs.\nIDs: results/base_ids_nomtp.txt == base_ids_mtp.txt (128 ids, cmp same). sass_gate PASS on build/. Unit executables all rc=0 (base_unit_summary.txt). server_test: base 66/69, QWEN_MT_DOT=0 69/69; main 9246700 own test 65/69 = same 3 mt_dot sampling fails + pld_max check, so the 3 failures are pre-existing (results/server_test_main.txt). Noise floor ~0.015% run to run; claim wins only above 0.5% and interleave with a base run. Note p512_chat stops at 50 tokens (EOS)."
+}

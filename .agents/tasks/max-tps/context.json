@@ -1,0 +1,24 @@
+{
+  "project_type": "C++17/CUDA 12.6 inference engine (sm_61), CMake+Ninja; optional Rust prototype under qwen38-engine/tools/rust_host (new)",
+  "language": "C++/CUDA (+Rust prototype)",
+  "build_system": "cmake -G Ninja -B build && ninja -C build -j4 in /home/user/kiroween-2026/legacy1070qi38/.worktrees/max-tps/qwen38-engine (use rtk err). Base binary for A/B: build_base from bd1a69b (git worktree or git stash-free: build bd1a69b in a separate dir qwen38-engine/build_base). Never commit build*/.",
+  "test_framework": "tests/*.cpp targets built by ninja (foundation_test, mt_dot_test, dfly2_select_test, loop_adapter_test, stop_filter_test, ternary_ab_test, dn_rollback_test, attn_long_test), tests/server_test.py (66/69 on bd1a69b; 3 mt_dot sampling fails, 69/69 with QWEN_MT_DOT=0), tests/looped_invariants.sh [quick], scripts/sass_gate.sh, bench/repro/repro_102k.sh (N=256), bench/looped_bonsai25/ids_run.sh ENGINE OUT [args] (LRU prompt /tmp/lru_prompt.txt ids gate)",
+  "build_command": "rtk err ninja -C build -j4",
+  "test_command": "scripts/sass_gate.sh; bench/looped_bonsai25/ids_run.sh build/qwen38-engine /tmp/ids.txt; cmp with base ids; tests/server_test.py; tests/looped_invariants.sh quick; N=256 bench/repro/repro_102k.sh (~35 min + 31 min prefill first time)",
+  "verification_instructions": "Before every GPU run: nvidia-smi --query-compute-apps=pid --format=csv,noheader must be empty and pgrep -x llama-server empty. Run engine under taskset -c 0-3, --temp 0 --seed 42. Numbers only from result files / rtk bypass output. Decode result JSON has decode_tok_s; peak VRAM via 0.25 s nvidia-smi poll as in bench/looped_bonsai25/run_loop.sh run().",
+  "snapshot_or_generated_files": "none checked in except result files under qwen38-engine/bench/max_tps/results (txt/json/cmd/vram small files; no logs>1MB, no .gguf/.cubin/target/).",
+  "environment_constraints": "One GPU program at a time. ninja -j4, cargo -j 4. taskset -c 0-3 for CPU work. FP32 only (no half arithmetic); int8 via __dp4a. No allocation in token loop. VRAM cap 7373 MiB. No push by coder steps; no sudo. cargo/rustc NOT installed (no ~/.cargo): install with rustup user-local (network works). nsys/ncu at /usr/local/cuda-12.6/bin. Wrap every shell command in rtk.",
+  "contribution_requirements": "qwen38-engine/AGENTS.md hard rules 1-11: log every experiment (hypothesis->command->numbers->decision, failures with root cause) in qwen38-engine/bench/max_tps/EXPERIMENT-LOG.md while it happens, with a pointer in spec/AGENTS/KIRO-USAGE.md. Read skills .agents/skills/pascal-sm61-cuda, iso3-kv-and-mtp, memory-budget-24gb before touching src/cuda or src/engine. Production changes lossless vs bd1a69b ids; else opt-in env switch or rejected.",
+  "key_patterns": "Env switches QWEN_* read in src/cuda (QWEN_ATTN_I8, QWEN_FUSE_NORM, QWEN_ROT_V2, QWEN_PTQ1_*, QWEN_MTP_SPARSE, QWEN_ATTN_DEC, QWEN_MT_DOT); CUDA graph capture/replay in src/cuda/gpu_layers.cu ~L1076-1084 (gc.use_graph from --cuda-graph, engine.cpp:265); per-run JSON with decode_tok_s printed by src/engine/main.cpp ~L502; depth bench via --depth-bench N -n 32; bench scripts in bench/looped_bonsai25/run_loop.sh as a template for run()+vram poll.",
+  "relevant_files": [
+    "qwen38-engine/AGENTS.md",
+    "qwen38-engine/docs/STATUS.md",
+    "spec/AGENTS/KIRO-USAGE.md (E19-E48)",
+    "qwen38-engine/bench/looped_bonsai25/{EXPERIMENT-LOG.md,run_loop.sh,ids_run.sh,run_mtp_race.sh}",
+    "qwen38-engine/bench/repro/repro_102k.sh",
+    "qwen38-engine/src/cuda/{gpu_layers.cu,ternary_gemv.cu,dp4a_gemv.cu,ops.cu,attn_i8_qres.cu,head_topk.cu}",
+    "qwen38-engine/src/engine/{engine.cpp,generator.cpp,sampler.cpp,tokenizer.cpp,server.cpp,main.cpp}",
+    "qwen38-engine/CMakeLists.txt"
+  ],
+  "directory_structure": "qwen38-engine/{src/{cuda,engine,cpu,common,packer},tests,bench/{results,repro,looped_bonsai25,e45..e47,dfly2},scripts,docs,tools}; new: bench/max_tps/{EXPERIMENT-LOG.md,results/,run.sh}; optional tools/rust_host/. Models: ~/models/27b-bonsai-2.5/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf, MTP head ~/kiro-tmp/bonsai25/b25_head_blk64.gguf, looped adapter ~/models/looped-qwen38/v3.1/ckpt_200.safetensors. Repro prefix state ~/qwen38-repro (does not exist yet; ~31 min prefill)."
+}

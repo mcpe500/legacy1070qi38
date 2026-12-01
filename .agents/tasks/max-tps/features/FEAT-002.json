@@ -1,0 +1,26 @@
+{
+  "id": "FEAT-002",
+  "type": "feat",
+  "description": "Rust: measure host-side share of token wall time, then build a Rust prototype and compare head-to-head against C++. Independent of FEAT-003/004 but needs FEAT-001 harness; run before kernel work so host-bound conclusions steer later FEATs.",
+  "status": "completed",
+  "steps": [
+    "Install Rust user-local: `curl https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path` (no sudo), source ~/.cargo/env, record rustc version. All cargo commands `cargo build --release -j 4` under taskset -c 0-3.",
+    "Measure host overhead on base build at 4K decode (no MTP, MTP 2) and 102K: `nsys profile --trace=cuda,nvtx,osrt -o ... build/qwen38-engine ...` (GPU busy check first). From nsys stats compute per token: GPU kernel busy time vs wall time (gaps between graph launches), cudaGraphLaunch/cudaStreamSynchronize/cudaMemcpy durations, sampler/argmax host time (head_topk.cu path, sampler.cpp), tokenizer/detok, MTP draft/verify host logic in generator.cpp. Also instrument via engine timers (st.decode_s in main.cpp) and a QWEN_HOST_TIMERS-style opt-in if needed (no alloc in the token loop). Result: host_share = (wall - gpu_busy)/wall per config, written to results/host_overhead_*.txt and the log (E-M1).",
+    "Decision gate: if host_share < 3% of token time at every config, a Rust host driver cannot gain more than that; still build the minimal prototype below to prove it with numbers, but cap effort.",
+    "Prototype under qwen38-engine/tools/rust_host (Cargo.toml, .gitignore target/): (a) FFI host driver: Rust binary linking the engine's existing CUDA objects/static lib (C ABI shim `extern \"C\"` over Engine decode step + CUDA graph replay) or cudarc loading the existing cubin; run the identical decode loop (same graph, same sampler argmax) for 128 tokens at 4K and 32 steps at 32K/102K; (b) Rust sampler (temp 0 argmax + top-k/p, seeded) and Rust BPE tokenizer microbench vs src/engine/sampler.cpp and tokenizer.cpp on identical inputs with ids compared for equality; (c) optionally Rust HTTP/SSE microbench only if server share is non-trivial.",
+    "Head-to-head table (C++ vs Rust, tok/s median of 3, ids identical) into results/rust_vs_cpp.txt and log E-M2. Also give a reasoned + measured statement on CUDA kernels in Rust (e.g. rust-cuda/NVPTX build of the GEMV inner loop cannot emit IDP.4A scheduling better than nvcc: either test a PTX/SASS check or cite the host-share and GEMV bandwidth numbers). Do not spend >1 hour on the kernel-in-Rust proof.",
+    "Keep tools/rust_host in tree only if it is faster or provides a useful documented tool (README with build/run, excluded from default ninja build); otherwise log, delete the directory and keep numbers. Ensure target/ never committed."
+  ],
+  "acceptance_criteria": [
+    "host_share measured and logged for 4K, 4K+MTP, 102K",
+    "Rust prototype ran identical work with identical ids, numbers in results/rust_vs_cpp.txt",
+    "clear keep/remove decision logged with numbers"
+  ],
+  "verification": [
+    "cargo build --release -j 4 in tools/rust_host succeeds",
+    "rust vs cpp ids cmp equal",
+    "ninja -C build -j4 still builds the engine"
+  ],
+  "blocked_reason": null,
+  "findings": "host_share (host-caused gaps>=5us, nsys, build_base): 4K nomtp 1.118% (411us/tok), 4K MTP2 3.150% (662us/tok), 102K 1.742% (1075us/tok); wall-busy incl in-graph gaps 1.99/3.94/2.23%. Rust driver (same engine objects) == C++: medians 4K 28.0165(cpp)/28.0310(rust scalar)/28.1380(rust avx2 argmax); 32K 22.7776/22.7490/22.8358; 102K 16.5930/16.5789/16.6368; ids identical (4K == base_ids_nomtp). Only gain = AVX2 argmax (+0.26..0.43%, 200us->14us per token), equally possible in C++ (candidate lossless production change: sampler.cpp greedy path + main.cpp argmax). Rust tokenizer ids identical, 25-30% faster (irrelevant); Rust sampler ids identical, not faster. Kernel in Rust: NVPTX dp4a gives same IDP.4A SASS (rustc rejects sm_61, patched .target); no port. Decision: keep tools/rust_host as opt-in documented tool (ninja -C build qwen38_rust_ffi; cargo build --release -j 4), reject Rust host rewrite. Largest host target = MTP2 (3.15%). Side finding: build_base depth loop is 1.6% slower than branch build (22.41 vs 22.78 at 32K) due to main.cpp host argmax codegen; use branch build as depth baseline. Files: bench/max_tps/results/{host_overhead_4k_nomtp,host_overhead_4k_mtp2,host_overhead_102k_nomtp,rust_vs_cpp,rust_tok_microbench,rust_sampler_microbench,rust_kernel_sass_check,rv_basecheck_d32768}.txt, rv_*.json; log E-M7..E-M11; commit b8ea397."
+}

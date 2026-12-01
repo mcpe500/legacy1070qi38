@@ -1,0 +1,26 @@
+{
+  "id": "FEAT-004",
+  "type": "perf",
+  "description": "Speculative decoding and configuration experiments (MTP steps/adaptive, tree/multi-draft, draft head quantization, QRES at depth, chunk/KV/graph/thread settings). Depends on FEAT-001; independent of FEAT-003 files but must be re-measured on top of FEAT-003 kept changes.",
+  "status": "completed",
+  "steps": [
+    "MTP sweep on 3 prompts (p512_chat, coding_chat, id_chat; bench/looped_bonsai25/run_mtp_race.sh as template): --mtp-steps 1/2/3, --mtp-adaptive 0/1 with --mtp-p-keep/--mtp-p-cont/--mtp-window grid, QWEN_MTP_SPARSE, --verify-t, --pld on/off, and the MTP head from other quantizations if present (b25_head_blk64.gguf Q-type vs Q8/Q4 requantized; check tools/bonsai_mtp_train inject_mtp_gguf.py --mtp-only-out). Lossless check: ids equal to --mtp-steps 0 run. Choose per-prompt best and a default if safe (default stays MTP off unless explicit already).",
+    "Draft variants: tree/multi-draft with 2 candidates at depth 1 (top-2 of head) verified in one batched verify (verify_t up to 17 exists); estimate expected accepted length from logged acceptance first (93-97% code, 70% Indonesian) and implement only if expected gain > noise; recall E47 multi-row verify rejected: read why before coding.",
+    "MTP at depth: 32768 and 102400 with and without QWEN_ATTN_I8=1 (--depth-bench path cannot use MTP prefix? if not supported use state-load repro prompt with --gen-mtp-steps 2); report tok/s and acceptance.",
+    "Configuration sweep: --tmax (prefill chunk), --kv iso3 vs f32 where it fits, --cuda-graph 0/1, --stream-min-t, --pin-stream, --threads, CPU pinning (taskset -c 0-3 vs 0,1,2,3 sibling choices vs governor), --gpu-head/--fit-ctx-for-gpu-head; GPU clocks via nvidia-smi -q -d CLOCK,PERFORMANCE (record throttling; no sudo changes).",
+    "Looped T=2 at 4K re-measure on final build; MTP + loop check only as a regression row.",
+    "Every experiment logged in EXPERIMENT-LOG.md; changes to defaults only when lossless and beyond noise."
+  ],
+  "acceptance_criteria": [
+    "MTP sweep table in results/ and log with best config per prompt",
+    "all kept MTP/config changes lossless vs --mtp-steps 0 ids",
+    "looped T=2 4K number recorded"
+  ],
+  "verification": [
+    "bench/max_tps/run.sh mtp configs complete",
+    "ids_run.sh MTP ids == no-MTP ids",
+    "tests/looped_invariants.sh quick passes"
+  ],
+  "blocked_reason": null,
+  "findings": "No default changed. MTP sweep (75 runs, all lossless vs --mtp-steps 0 at 4K): results/f4_table.txt; best per prompt adaptive k0.3/c0.95 (p512 +4%, id +2.3%), k0.3/c0.70 coding +3.9%, inside draft-decision variance; default adaptive 0.5/0.85 kept. PLD and Looped heads lose. Tree/multi-draft not implemented (estimate E-M26). MTP at 32K depth 1.24x (31.4-32.1 vs 25.9); 102K impossible (MTP block goes to CPU, state layout mismatch). MTP vs no-MTP ids diverge at 28K depth in base build too (pre-existing). Config sweep results/cfg_table.txt: threads/pinning/stream inert, kv f32 +1.5% lossy, --cuda-graph 0 with MTP +0.5-0.7% lossless (opt-in), gpu-head 0 6.8x slower. Looped T=2 4K 22.582 tok/s (E-M29), MTP+loop 40.4. Log E-M25..E-M30; scripts bench/max_tps/mtp_sweep.sh, cfg_sweep.sh."
+}

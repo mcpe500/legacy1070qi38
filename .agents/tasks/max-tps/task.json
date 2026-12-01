@@ -1,0 +1,13 @@
+{
+  "task_id": "task-max-tps",
+  "task_description": "Maximize real tok/s of qwen38-engine (Ternary Bonsai 2.5 27B PTQ1_0, GTX 1070 Ti) incl. a Rust prototype; lossless; PR to main with TPS table",
+  "status": "pending",
+  "feature_order": [
+    "FEAT-001",
+    "FEAT-002",
+    "FEAT-003",
+    "FEAT-004",
+    "FEAT-005"
+  ],
+  "blocked_reason": null
+}
