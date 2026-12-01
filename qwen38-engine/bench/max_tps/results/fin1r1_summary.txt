@@ -1,0 +1,14 @@
+fin1r1_dec4k_r1 rc=0 peak_vram_mib=6037 "decode_tok_s":30.3414 "prefill_tok_s":91.967
+fin1r1_depth32768 rc=0 peak_vram_mib=6395 "decode_tok_s":24.6513 
+fin1r1_depth102400 rc=0 peak_vram_mib=7261 "decode_tok_s":18.8678 
+fin1r1_prefill4k rc=0 peak_vram_mib=6037 "decode_tok_s":29.6262 "prefill_tok_s":114.641
+fin1r1_prefill32k rc=0 peak_vram_mib=6395 "decode_tok_s":26.8735 "prefill_tok_s":88.334
+fin1r1_mtp_p512_chat_base rc=0 peak_vram_mib=6037 "decode_tok_s":29.6805 "prefill_tok_s":117.997
+fin1r1_mtp_p512_chat_mtp rc=0 peak_vram_mib=6499 "decode_tok_s":57.3837 "prefill_tok_s":110.513
+fin1r1_mtp_coding_chat_base rc=0 peak_vram_mib=6037 "decode_tok_s":30.1107 "prefill_tok_s":114.006
+fin1r1_mtp_coding_chat_mtp rc=0 peak_vram_mib=6499 "decode_tok_s":55.8860 "prefill_tok_s":112.197
+fin1r1_mtp_id_chat_base rc=0 peak_vram_mib=6037 "decode_tok_s":30.1648 "prefill_tok_s":102.216
+fin1r1_mtp_id_chat_mtp rc=0 peak_vram_mib=6499 "decode_tok_s":46.9389 "prefill_tok_s":100.840
+fin1r1_qres_depth32768 rc=0 peak_vram_mib=6395 "decode_tok_s":24.5444 
+fin1r1_qres_depth102400 rc=0 peak_vram_mib=7261 "decode_tok_s":18.7906 
+fin1r1_looped_T2_4k rc=0 peak_vram_mib=6371 "decode_tok_s":22.5553 "prefill_tok_s":72.970

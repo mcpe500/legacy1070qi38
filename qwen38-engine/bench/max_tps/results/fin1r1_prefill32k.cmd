@@ -1,0 +1,1 @@
+env taskset -c 0-3 /home/user/kiroween-2026/legacy1070qi38/.worktrees/max-tps/qwen38-engine/build/qwen38-engine -m /home/user/models/27b-bonsai-2.5/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf --gpu-layers auto --temp 0 --seed 42 --ctx 32768 -f /tmp/mt_p32k.Vg7JKg --parse-special -n 16 
