@@ -1,0 +1,1361 @@
+
+prompt: <|im_start|>user
+Remember this fact for later: the secret passphrase of the vault is MAGENTA-FALCON-42.
+
+Below is a source listing.
+
+===== FILE bench/README.md =====
+# Benchmark
+
+Benchmark engine khusus dan perbandingan sequensial dengan llama.cpp. Dua runtime **tidak boleh
+berjalan bersamaan**; GPU harus kosong sebelum tiap run.
+
+## Instrumen utama
+
+| Skrip | Fungsi |
+|---|---|
+| `compare_llamacpp.sh` | head-to-head Qwen Q4_K_M: prompt 509 token, 256 token decode, llama.cpp lalu `qwen38-engine` |
+| `bonsai_ctx_run.sh` | satu run engine dengan sampler VRAM `nvidia-smi` tiap 100 ms |
+| `bonsai128k_queue.sh` | antrian berurutan probe kedalaman, needle, MTP, dan state 128K |
+| `make_long_prompt.py` | membuat prompt needle + source tree dengan token target yang tepat |
+| `bonsai_bench.sh` | benchmark runtime llama.cpp/PrismML untuk model Bonsai |
+| `bonsai_intel*.sh`, `bonsai_intel_summary.py` | benchmark kualitas/log-likelihood Bonsai |
+| `bench_summary.py` | merangkum JSON run dan membuat tabel Markdown |
+
+## Head-to-head Qwen
+
+```bash
+bench/compare_llamacpp.sh
+```
+
+Hasil utama: [`results/final_comparison.md`](results/final_comparison.md). Run standar memakai
+prompt 509 token, 256 token decode, temperature 0, seed 42, KV `iso3`, MTP 2, empat core fisik,
+dan VRAM maksimum 7373 MiB. Output mentah berada di `results/stage5/`.
+
+## Konteks panjang Ternary Bonsai
+
+Ringkasan terpusat: [`results/bonsai128k/README.md`](results/bonsai128k/README.md).
+
+### Probe decode pada kedalaman
+
+```bash
+bench/bonsai_ctx_run.sh PTQ1_0_ctx131072_depth \
+  -m "$HOME/models/27b-bonsai/Ternary-Bonsai-2-27B-PTQ1_0.gguf" \
+  --gpu-layers auto --ctx 131072 --depth-bench 131072 -n 33
+```
+
+Ulangi dengan `Q2_0` dan konteks 4096, 32768, serta 65536. Probe:
+
+1. me-reset DeltaNet;
+2. mengosongkan seluruh KV GPU dan CPU;
+3. menjalankan satu warm-up di posisi `depth - 33`, lalu mengukur 32 langkah decode di posisi `depth - 32 ... depth - 1` (perintah memakai `-n 33`).
+
+Jadi angka `decode_tok_s` mengukur **biaya attention pada kedalaman tersebut**, bukan
+prefill prompt sepanjang konteks. KV yang kosong membuat Attention membaca rentang penuh dengan
+nilai nol.
+
+### Generasi nyata pada 4K
+
+```bash
+bench/bonsai_ctx_run.sh Q2_0_ctx4k_short \
+  -m "$HOME/models/27b-bonsai/Ternary-Bonsai-2-27B-Q2_0.gguf" \
+  --gpu-layers auto --ctx 4096 -p "The capital of France is" -n 16
+```
+
+### Prompt panjang dan state
+
+```bash
+python3 bench/make_long_prompt.py "$MODEL" 4096 /tmp/bonsai-4k.txt \
+  --prefix-out /tmp/bonsai-prefix.txt
+
+./build/qwen38-engine -m "$MODEL" --parse-special -f /tmp/bonsai-prefix.txt \
+  --state-save /tmp/bonsai-state.bin --ctx 4096
+./build/qwen38-engine -m "$MODEL" --parse-special -f /tmp/bonsai-question.txt \
+  --state-load /tmp/bonsai-state.bin --ctx 4096 -n 16
+```
+
+`make_long_prompt.py` memakai tokenizer engine sendiri dan corpus source tree. `prompt_code.txt`
+adalah potongan corpus kecil untuk uji needle.
+
+## Kernel dan MTP Bonsai
+
+```bash
+./build/ternary_ab_test      # byte-identity kernel v2 vs referensi
+./build/ternary_bench        # GB/s PTQ1_0/Q2_0 ref vs v2
+./build/qwen38-engine -m "$HOME/models/27b-bonsai/Ternary-Bonsai-2-27B-PTQ1_0-mtpqwen.gguf" \
+  --gpu-layers auto --ctx 4096 -f bench/prompt512.txt -n 256 --mtp-adaptive 0 --mtp-steps 2
+```
+
+Alat penyuntikan/distilasi ada di `tools/bonsai_mtp_train/`. Untuk angka plumbing terukur lihat
+`results/bonsai128k/README.md`.
+
+## Bonsai: runtime lain dan kualitas
+
+- Perbandingan runtime: [`results/ternary_bonsai_comparison.md`](results/ternary_bonsai_comparison.md).
+- Log eksperimen 27 langkah: [`results/bonsai/EXPERIMENT-LOG.md`](results/bonsai/EXPERIMENT-LOG.md).
+- Ledger setiap run dan VRAM: [`results/bonsai/RUNS.md`](results/bonsai/RUNS.md).
+- Kualitas: [`results/bonsai/intel/INTEL.md`](results/bonsai/intel/INTEL.md).
+
+Angka 17–20 tok/s pada tabel Bonsai berasal dari llama.cpp/PrismML, bukan `qwen38-engine`.
+Jangan menggabungkannya dengan probe 128K engine.
+
+## Aturan pengukuran
+
+- Temperature 0, seed 42, empat core fisik (`taskset -c 0-3`).
+- Hanya satu proses GPU; periksa `nvidia-smi --query-compute-apps` dan `pgrep` sebelum run.
+- Puncak VRAM adalah sampel `nvidia-smi` tertinggi, bukan angka RAM GPU statis.
+- Budget proses: 7373 MiB VRAM dan 14,2 GB RAM host.
+- File `.vram.csv`, `.err`, `.server.log`, dan log antrian adalah artefak mentah lokal dan tidak
+  boleh di-commit; yang dilacak adalah ringkasan `.txt`/Markdown dan tabel hasil.
+
+Baca dulu `.agents/skills/webui-and-parity-bench/SKILL.md` dan
+`.agents/skills/memory-budget-24gb/SKILL.md`.
+
+===== FILE bench/ab_main_vs_exp.sh =====
+#!/usr/bin/env bash
+# A/B run of two engine binaries on the benchmark prompt (509 tokens + 256 decode, temp 0, seed 42), alternating A, B, A, B so that
+# both see the same page cache state. Each run is a full process (load, prefill, decode). Writes OUTDIR/ab_<label>_<i>.{txt,err,vram.csv}
+# and prints one summary line per run plus a token-identity check of every run against the first A run.
+#   bench/ab_main_vs_exp.sh MAIN_BIN EXP_BIN [ROUNDS=2] [extra engine args...]
+set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 2
+cd "$ROOT" || exit 2
+A="$1"; B="$2"; R="${3:-2}"; shift 3 2>/dev/null || shift $#
+OUT="${OUTDIR:-$ROOT/bench/results/experiments}"
+mkdir -p "$OUT"
+M="$HOME/models/27b/Qwen3.8-27B-UD-Q4_K_M.gguf"
+pkill -x llama-server 2>/dev/null
+for i in $(seq 1 "$R"); do
+  for lab in main exp; do
+    bin="$A"; [ "$lab" = exp ] && bin="$B"
+    while [ -n "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader)" ]; do sleep 3; done
+    tag="ab_${lab}_$i"
+    nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -lms 200 > "$OUT/$tag.vram.csv" 2>/dev/null &
+    SMI=$!
+    taskset -c 0-3 "$bin" -m "$M" -p "$(cat bench/prompt512.txt)" -n 256 --temp 0 --seed 42 --gpu-layers 32 --kv iso3 --dp4a all "$@" \
+      > "$OUT/$tag.txt" 2> "$OUT/$tag.err"
+    kill "$SMI" 2>/dev/null; wait "$SMI" 2>/dev/null
+    python3 - "$OUT" "$tag" <<'PY'
+import json, sys, os
+out, tag = sys.argv[1], sys.argv[2]
+def load(t):
+    l = [x for x in open(os.path.join(out, t + ".txt"), encoding="utf-8").read().splitlines() if x.startswith('{"prompt_tokens"')]
+    return json.loads(l[-1]) if l else None
+d = load(tag)
+if not d:
+    print(tag, "no result"); sys.exit(0)
+v = [int(x) for x in open(os.path.join(out, tag + ".vram.csv")).read().split() if x.strip().isdigit()]
+ref = load("ab_main_1")
+same = "n/a" if not ref else ("IDENTICAL" if ref["ids"] == d["ids"] else "DIFFER")
+acc = 100.0 * d["draft_n_accepted"] / d["draft_n"] if d["draft_n"] else 0
+print(f"{tag}: pp {d['prompt_tokens']/d['prefill_s']:.2f} tok/s (prefill {d['prefill_s']:.1f} s) tg {d['decode_tok_s']:.3f} tok/s "
+      f"MTP {d['draft_n_accepted']}/{d['draft_n']} ({acc:.0f}%) peak VRAM {max(v) if v else 'n/a'} MiB peak RSS {d['peak_rss_kb']/1024:.0f} MiB "
+      f"load {d['load_s']:.1f} s ids vs ab_main_1: {same}")
+PY
+  done
+done
+
+===== FILE bench/bench_summary.py =====
+#!/usr/bin/env python3
+"""Helpers of bench/compare_llamacpp.sh.
+  bench_summary.py llama  TAG OUTDIR NGL SPEC RSS_KB     -> OUTDIR/TAG.summary.json  (from TAG.response.json and TAG.vram.csv)
+  bench_summary.py engine TAG OUTDIR MTP                 -> OUTDIR/TAG.summary.json  (from TAG.txt, the engine's JSON line, and TAG.vram.csv)
+  bench_summary.py table  OUTDIR OUTFILE                 -> the Markdown comparison"""
+import json
+import os
+import sys
+
+
+def vram_peak(path):
+    try:
+        v = [int(x) for x in open(path).read().split() if x.strip().isdigit()]
+        return max(v) if v else None
+    except Exception:
+        return None
+
+
+def first_diff(a, b):
+    n = min(len(a), len(b))
+    for i in range(n):
+        if a[i] != b[i]:
+            return i
+    return None if len(a) == len(b) else n
+
+
+def llama(tag, out, ngl, spec, rss_kb):
+    p = os.path.join(out, tag)
+    s = {"tag": tag, "engine": "llama-server", "ngl": int(ngl), "spec": spec, "ok": False}
+    try:
+        d = json.load(open(p + ".response.json"))
+        t = d["timings"]
+        s.update(ok=True, pp_tok_s=t["prompt_per_second"], tg_tok_s=t["predicted_per_second"], prompt_n=t["prompt_n"], predicted_n=t["predicted_n"],
+                 prompt_ms=t["prompt_ms"], draft_n=t.get("draft_n", 0) or 0, draft_acc=t.get("draft_n_accepted", 0) or 0, tokens=d.get("tokens", []),
+                 text=d.get("content", ""))
+    except Exception as e:
+        s["error"] = str(e)
+    s["peak_vram_mib"] = vram_peak(p + ".vram.csv")
+    s["peak_rss_mib"] = int(rss_kb) / 1024.0 if str(rss_kb).isdigit() else None
+    json.dump(s, open(p + ".summary.json", "w"))
+    print(tag, {k: v for k, v in s.items() if k not in ("tokens", "text")})
+
+
+def engine(tag, out, mtp):
+    p = os.path.join(out, tag)
+    s = {"tag": tag, "engine": "qwen38-engine", "mtp": int(mtp), "ok": False}
+    try:
+        lines = [l for l in open(p + ".txt", encoding="utf-8").read().splitlines() if l.startswith('{"prompt_tokens"')]
+        d = json.loads(lines[-1])
+        s.update(ok=True, pp_tok_s=d["prompt_tokens"] / d["prefill_s"], tg_tok_s=d["decode_tok_s"], prompt_n=d["prompt_tokens"], predicted_n=d["generated_tokens"],
+                 prompt_ms=d["prefill_s"] * 1000.0, ttft_ms=d.get("ttft_s", 0) * 1000.0, draft_n=d["draft_n"], draft_acc=d["draft_n_accepted"], tokens=d["ids"],
+                 text=d["text"], peak_rss_mib=d["peak_rss_kb"] / 1024.0, rss_anon_mib=d["rss_anon_kb"] / 1024.0, heap_allocs=d["heap_allocs_in_decode_forward"],
+                 gpu_layers=d["gpu_layers"], kv=d["kv"], load_s=d["load_s"])
+    except Exception as e:
+        s["error"] = str(e)
+    s["peak_vram_mib"] = vram_peak(p + ".vram.csv")
+    json.dump(s, open(p + ".summary.json", "w"))
+    print(tag, {k: v for k, v in s.items() if k not in ("tokens", "text")})
+
+
+def table(out, outfile):
+    S = {}
+    for f in sorted(os.listdir(out)):
+        if f.endswith(".summary.json"):
+            j = json.load(open(os.path.join(out, f)))
+            S[j["tag"]] = j
+    cap = 7373
+
+    def row(s, label):
+        if not s.get("ok"):
+            return "| %s | failed: %s | | | | | | |" % (label, s.get("error", "no result"))
+        acc = ("%.0f %% (%d / %d)" % (100.0 * s["draft_acc"] / s["draft_n"], s["draft_acc"], s["draft_n"])) if s.get("draft_n") else "no MTP"
+        vram = s.get("peak_vram_mib")
+        return "| %s | %.2f | %.2f | %s | %s | %s | %s | %s |" % (
+            label, s["pp_tok_s"], s["tg_tok_s"], acc, "%d%s" % (vram, "" if vram <= cap else " (over cap)") if vram else "n/a",
+            "%.0f" % s["peak_rss_mib"] if s.get("peak_rss_mib") else "n/a", s["prompt_n"], s["predicted_n"])
+
+    main_l = S.get("llama_selected")
+    main_e = S.get("engine_mtp2")
+    L = []
+    L.append("# Head-to-head: llama.cpp (iso3 KV + draft-mtp 2) vs qwen38-engine\n")
+    L.append("Prompt: `bench/prompt512.txt` (509 tokens), 256 generated tokens, temperature 0, seed 42 (top_k 1 for llama-server). "
+             "GTX 1070 Ti (8192 MiB, VRAM cap 7373 MiB), Ryzen 5 2400G pinned to cores 0-3, 16 GB DDR4, same GGUF (Qwen3.8-27B-UD-Q4_K_M). "
+             "The two programs ran one after the other, never together. Peak VRAM = highest `nvidia-smi` memory.used sample (200 ms) over the whole run, "
+             "Peak RSS = VmHWM of the process (includes the file pages of the mapped model).\n")
+    L.append("## Headline\n")
+    L.append("| Program (configuration) | pp tok/s | tg tok/s | MTP accept | Peak VRAM MiB | Peak DDR4 RSS MiB | prompt tokens | generated |")
+    L.append("|---|---:|---:|---|---:|---:|---:|---:|")
+    if main_l:
+        L.append(row(main_l, "llama-server `-ngl %d` iso3 KV + draft-mtp 2" % main_l["ngl"]))
+    if main_e:
+        L.append(row(main_e, "qwen38-engine `--gpu-layers 32 --kv iso3 --dp4a all --mtp-steps 2`"))
+    L.append("")
+    if main_l and main_e and main_l.get("ok") and main_e.get("ok"):
+        L.append("Ratios (engine / llama-server): pp %.2fx, tg %.2fx.\n" % (main_e["pp_tok_s"] / main_l["pp_tok_s"], main_e["tg_tok_s"] / main_l["tg_tok_s"]))
+        d = first_diff(main_e["tokens"], main_l["tokens"])
+        L.append("Generated tokens, engine vs llama-server: %s.\n" % ("identical (%d tokens)" % len(main_e["tokens"]) if d is None else
+                 "first difference at token %d of %d / %d (both use an iso3 KV cache but with different attention numerics: llama.cpp quantizes the KV of all 16 attention layers and converts it to f16 for flash attention, the engine quantizes the 8 GPU layers and keeps FP32 on the CPU layers; greedy outputs of a 3-bit KV cache are not expected to match for 256 tokens)" % (d, len(main_e["tokens"]), len(main_l["tokens"]))))
+    r2l, r2e = S.get("llama_selected_r2"), S.get("engine_mtp2_r2")
+    if r2l and r2e:
+        L.append("## Repeat round (same commands again; the page cache is in a different state, which moves the prompt-processing numbers)\n")
+        L.append("| Program (configuration) | pp tok/s | tg tok/s | MTP accept | Peak VRAM MiB | Peak DDR4 RSS MiB | prompt tokens | generated |")
+        L.append("|---|---:|---:|---|---:|---:|---:|---:|")
+        L.append(row(r2l, "llama-server `-ngl %d` iso3 KV + draft-mtp 2" % r2l["ngl"]))
+        L.append(row(r2e, "qwen38-engine `--gpu-layers 32 --kv iso3 --dp4a all --mtp-steps 2`"))
+        L.append("")
+    L.append("## All runs\n")
+    L.append("| Run | pp tok/s | tg tok/s | MTP accept | Peak VRAM MiB | Peak DDR4 RSS MiB | prompt tokens | generated |")
+    L.append("|---|---:|---:|---|---:|---:|---:|---:|")
+    for tag in sorted(S):
+        s = S[tag]
+        if tag.startswith("llama_selected"):
+            continue
+        label = ("llama-server -ngl %d, %s" % (s["ngl"], "draft-mtp 2" if s["spec"] != "none" else "no MTP")) if s["engine"] == "llama-server" else \
+                ("qwen38-engine, %s" % ("adaptive MTP" if "adaptive" in tag else "--mtp-steps %d" % s["mtp"]))
+        L.append(row(s, "`%s`: %s" % (tag, label)))
+    L.append("")
+    probes = [s for t, s in S.items() if t.startswith("llama_ngl") and not t.endswith("_r2")]
+    if probes:
+        L.append("## llama-server layer count (largest -ngl whose peak VRAM stays at or under %d MiB)\n" % cap)
+        L.append("| -ngl | peak VRAM MiB | under cap | pp tok/s | tg tok/s |")
+        L.append("|---:|---:|---|---:|---:|")
+        for s in sorted(probes, key=lambda x: x["ngl"]):
+            v = s.get("peak_vram_mib")
+            L.append("| %d | %s | %s | %s | %s |" % (s["ngl"], v if v else "n/a", "yes" if v and v <= cap and s.get("ok") else "no", "%.2f" % s["pp_tok_s"] if s.get("ok") else "failed", "%.2f" % s["tg_tok_s"] if s.get("ok") else "failed"))
+        L.append("")
+    L.append("## Notes\n")
+    L.append("- **Decode (tg):** the engine is about 3 % faster in both rounds (2.58 / 2.59 against 2.50 / 2.51 tok/s). Both programs are bound by reading the CPU-resident weights from DDR4 each step; the engine keeps 32 layers on the GPU, llama.cpp 25, and the engine's MTP accepted 96 % of its drafts against 91 %. The engine without MTP decodes at 2.44, llama-server without MTP at 2.25 tok/s.")
+    L.append("- **Prompt processing (pp):** the engine is slower, 0.47x. The GPU sits on a PCIe Gen3 x1 link (0.84 GB/s measured), and the engine streams the 32 CPU-resident layers (7 GiB) through VRAM for every prefill, which costs about 9 s whatever the prompt length; the engine's pp also includes the MTP prefill (about 5 s for 509 tokens: 16.97 tok/s with `--mtp-steps 0`, 13.4 with 2). llama.cpp's own pp moves with the layer count and the page cache (28.7 tok/s at -ngl 25, 17.0 to 17.4 at -ngl 24 and 26 in the same conditions).")
+    L.append("- **Memory:** the engine's peak RSS is 9.2 GiB against 14.6 GiB for llama-server. llama-server's figure includes the whole mapped 16 GB GGUF; the engine drops the file pages of the layers it keeps in VRAM and streams the rest.")
+    L.append("- **VRAM:** both stay under the 7373 MiB cap (7239 and 7245 MiB). llama-server at -ngl 26 needs 7473 MiB and is excluded.")
+    L.append("- **MTP accept %** is drafts accepted / drafts proposed. The two programs draft with different rules (llama.cpp stops drafting under a confidence threshold, the engine always drafts the configured number), so the percentages are not strictly comparable.")
+    L.append("- Commands: `bench/compare_llamacpp.sh` (this file), engine run = `taskset -c 0-3 build/qwen38-engine -m GGUF -p \"$(cat bench/prompt512.txt)\" -n 256 --temp 0 --seed 42 --gpu-layers 32 --kv iso3 --dp4a all --mtp-steps 2`, llama-server run = `taskset -c 0-3 llama-server -m GGUF -ngl N -c 2048 -np 1 -t 4 -ctk iso3 -ctv iso3 -ctkd iso3 -ctvd iso3 --spec-type draft-mtp --spec-draft-n-max 2`, then POST /completion with `n_predict 256, temperature 0, top_k 1, seed 42, cache_prompt false`. Raw data: `bench/results/stage5/`.\n")
+    open(outfile, "w").write("\n".join(L) + "\n")
+    print("wrote", outfile)
+
+
+if __name__ == "__main__":
+    c = sys.argv[1]
+    if c == "llama":
+        llama(*sys.argv[2:7])
+    elif c == "engine":
+        engine(*sys.argv[2:5])
+    elif c == "table":
+        table(*sys.argv[2:4])
+
+===== FILE bench/bonsai128k_queue.sh =====
+#!/usr/bin/env bash
+# Long-context verification queue of exp/bonsai-128k-context, run strictly one after the other (one engine on the GPU).
+# Prompts: bench/make_long_prompt.py (ChatML: needle + source listing + question, run with --parse-special), e.g.
+#   python3 bench/make_long_prompt.py MODEL.gguf 131008 /tmp/b128/p131008.txt --prefix-out /tmp/b128/pre131008.txt
+# and /tmp/b128/question.txt = the question part alone (the continuation for --state-load / --state-test).
+# Every run goes through bench/bonsai_ctx_run.sh (peak VRAM sampled at 100 ms, max RSS from /usr/bin/time).
+set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT" || exit 2
+M=/home/user/models/27b-bonsai
+P=/tmp/b128
+R="bench/bonsai_ctx_run.sh"
+log() { echo "[$(date '+%F %T')] $*"; }
+guard() {   # refuse to start while another process holds the GPU
+    local n
+    n=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader | grep -c .)
+    if [ "$n" -gt 0 ]; then log "GPU busy (another compute process), stopping"; exit 3; fi
+}
+
+# 1. decode at full depth (KV zeroed), every context, both packings
+for q in PTQ1_0 Q2_0; do
+  for c in 4096 32768 65536 131072; do
+    guard; log "depth $q $c"; $R ${q}_ctx${c}_depth -m $M/Ternary-Bonsai-2-27B-$q.gguf --gpu-layers auto --ctx $c --depth-bench $c -n 33
+  done
+done
+# 2. needle at 4K, both packings, and the MTP test file (Qwen's blk.64 injected, decode with drafts)
+for q in PTQ1_0 Q2_0; do
+  guard; log "needle 4k $q"; $R ${q}_ctx4k_needle_chat -m $M/Ternary-Bonsai-2-27B-$q.gguf --gpu-layers auto --ctx 4096 --parse-special -f $P/p4032.txt -n 24
+done
+guard; log "mtp p512"; $R PTQ1_0mtpqwen_p512_mtp -m $M/Ternary-Bonsai-2-27B-PTQ1_0-mtpqwen.gguf --gpu-layers auto --ctx 4096 -f bench/prompt512.txt -n 256 --mtp-adaptive 0 --mtp-steps 2
+guard; log "nomtp p512"; $R PTQ1_0mtpqwen_p512_mtp0 -m $M/Ternary-Bonsai-2-27B-PTQ1_0-mtpqwen.gguf --gpu-layers auto --ctx 4096 -f bench/prompt512.txt -n 256 --mtp-steps 0
+# 3. 128K: one prefill of the 130965-token prefix, in-process round trip (save, continue, reset, load, continue: bit-identical),
+#    then a fresh process resumes from the file (instant continuation)
+guard; log "ptq1 128k state-test"; $R PTQ1_0_ctx131072_statetest -m $M/Ternary-Bonsai-2-27B-PTQ1_0.gguf --gpu-layers auto --ctx 131072 --parse-special \
+    -f $P/pre131008.txt --state-test $P/ptq1_128k.state --cont-file $P/question.txt -n 24
+guard; log "ptq1 128k load"; $R PTQ1_0_ctx131072_load -m $M/Ternary-Bonsai-2-27B-PTQ1_0.gguf --gpu-layers auto --ctx 131072 --parse-special \
+    --state-load $P/ptq1_128k.state -f $P/question.txt -n 24
+# 4. 32K full needle prompt, 64K save + load
+guard; log "ptq1 32k"; $R PTQ1_0_ctx32768_needle -m $M/Ternary-Bonsai-2-27B-PTQ1_0.gguf --gpu-layers auto --ctx 32768 --parse-special -f $P/p32704.txt -n 24
+guard; log "ptq1 64k save"; $R PTQ1_0_ctx65536_save -m $M/Ternary-Bonsai-2-27B-PTQ1_0.gguf --gpu-layers auto --ctx 65536 --parse-special \
+    -f $P/pre65472.txt --state-save $P/ptq1_64k.state
+guard; log "ptq1 64k load"; $R PTQ1_0_ctx65536_load -m $M/Ternary-Bonsai-2-27B-PTQ1_0.gguf --gpu-layers auto --ctx 65536 --parse-special \
+    --state-load $P/ptq1_64k.state -f $P/question.txt -n 24
+log "done"
+
+===== FILE bench/bonsai128k_v2_queue.sh =====
+#!/usr/bin/env bash
+# Verification queue of exp/bonsai-128k-prefill-opt-v2 (issue #52), strictly sequential, one engine on the GPU.
+# Usage: bench/bonsai128k_v2_queue.sh STAGE...   stages: vram depth needle state64 state128load qwen
+# Prompts in /tmp/b128 (bench/make_long_prompt.py, ChatML, --parse-special): p4032/p32704/p65472/p131008, pre*, question.txt.
+# Every run goes through bench/bonsai_ctx_run.sh (refuses to start on a busy GPU, 50 ms VRAM sampling, cap check).
+set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT" || exit 2
+M=/home/user/models/27b-bonsai
+Q=/home/user/models/27b/Qwen3.8-27B-UD-Q4_K_M.gguf
+P=/tmp/b128
+R="bench/bonsai_ctx_run.sh"
+OUT="${OUT_DIR:-$ROOT/bench/results/bonsai128k_v2}"
+log() { echo "[$(date '+%F %T')] $*"; }
+run() { log "run $1"; "$R" "$@"; local rc=$?; log "done $1 rc=$rc $(tail -1 "$OUT/$1.txt" 2>/dev/null)"; return $rc; }
+
+for stage in "$@"; do
+  case "$stage" in
+    vram)   # Q2_0 64K transient: same command as the #51 run that peaked at 7417 MiB, three times
+      for i in 1 2 3; do run Q2_0_ctx65536_vram_r$i -m $M/Ternary-Bonsai-2-27B-Q2_0.gguf --gpu-layers auto --ctx 65536 --depth-bench 65536 -n 33; done ;;
+    depth)
+      for q in PTQ1_0 Q2_0; do for c in 4096 32768 65536 131072; do
+        run ${q}_ctx${c}_depth -m $M/Ternary-Bonsai-2-27B-$q.gguf --gpu-layers auto --ctx $c --depth-bench $c -n 33
+      done; done ;;
+    needle)
+      run PTQ1_0_ctx4k_needle -m $M/Ternary-Bonsai-2-27B-PTQ1_0.gguf --gpu-layers auto --ctx 4096 --parse-special -f $P/p4032.txt -n 24
+      run Q2_0_ctx4k_needle -m $M/Ternary-Bonsai-2-27B-Q2_0.gguf --gpu-layers auto --ctx 4096 --parse-special -f $P/p4032.txt -n 24
+      run Q2_0_ctx32768_needle -m $M/Ternary-Bonsai-2-27B-Q2_0.gguf --gpu-layers auto --ctx 32768 --parse-special -f $P/p32704.txt -n 24 ;;
+    state64)
+      run PTQ1_0_ctx65536_statetest -m $M/Ternary-Bonsai-2-27B-PTQ1_0.gguf --gpu-layers auto --ctx 65536 --parse-special \
+          -f $P/pre65472.txt --state-test $P/ptq1_64k.state --cont-file $P/question.txt -n 24
+      run PTQ1_0_ctx65536_load -m $M/Ternary-Bonsai-2-27B-PTQ1_0.gguf --gpu-layers auto --ctx 65536 --parse-special \
+          --state-load $P/ptq1_64k.state -f $P/question.txt -n 24 ;;
+    state128load)
+      run PTQ1_0_ctx131072_load -m $M/Ternary-Bonsai-2-27B-PTQ1_0.gguf --gpu-layers auto --ctx 131072 --parse-special \
+          --state-load $P/ptq1_128k.state -f $P/question.txt -n 24 ;;
+    qwen)
+      run qwen_q4km_p5_mtp0 -m $Q --gpu-layers 32 --ctx 4096 --mtp-steps 0 -n 48
+      QWEN_MT_DOT=0 run qwen_rollback_test -m $Q --gpu-layers 32 --ctx 4096 --rollback-test ;;
+    m3)   # decode after the M3 changes: depth probe incl. 512 and 16K, real generation with and without MTP 2 drafts
+      for c in 512 4096 16384 32768 65536 131072; do
+        cx=$(( c < 4096 ? 4096 : c ))
+        run m3_PTQ1_0_d${c}_depth -m $M/Ternary-Bonsai-2-27B-PTQ1_0.gguf --gpu-layers auto --ctx $cx --depth-bench $c -n 33
+      done
+      for c in 4096 32768 65536 131072; do
+        run m3_Q2_0_d${c}_depth -m $M/Ternary-Bonsai-2-27B-Q2_0.gguf --gpu-layers auto --ctx $c --depth-bench $c -n 33
+      done
+      MT=$M/Ternary-Bonsai-2-27B-PTQ1_0-mtpqwen.gguf
+      run m3_mtpqwen_p512_mtp0 -m $MT --gpu-layers auto --ctx 4096 -f bench/prompt512.txt -n 256 --mtp-steps 0
+      run m3_mtpqwen_p512_mtp2 -m $MT --gpu-layers auto --ctx 4096 -f bench/prompt512.txt -n 256 --mtp-adaptive 0 --mtp-steps 2
+      run m3_mtpqwen_p4k_mtp0 -m $MT --gpu-layers auto --ctx 8192 --parse-special -f $P/p4032.txt -n 128 --mtp-steps 0
+      run m3_mtpqwen_p4k_mtp2 -m $MT --gpu-layers auto --ctx 8192 --parse-special -f $P/p4032.txt -n 128 --mtp-adaptive 0 --mtp-steps 2
+      run m3_mtpqwen_rollback -m $MT --gpu-layers auto --ctx 4096 --rollback-test ;;
+    final128)
+      run final_PTQ1_0_ctx131072_statetest -m $M/Ternary-Bonsai-2-27B-PTQ1_0.gguf --gpu-layers auto --ctx 131072 --parse-special \
+          -f $P/pre131008.txt --state-test $P/ptq1_128k_v2.state --cont-file $P/question.txt -n 24 ;;
+    *) log "unknown stage $stage" ;;
+  esac
+done
+log "queue finished: $*"
+
+===== FILE bench/bonsai25_vs_2.sh =====
+#!/usr/bin/env bash
+# Ternary Bonsai 2.5 27B vs Ternary Bonsai 2 27B on this machine (GTX 1070 Ti, Ryzen 5 2400G): download, load check, parity gates,
+# speed/VRAM/RSS per context, 128K needle + state round trip, MTP race, intelligence (PPL, KLD, task subsets), report, branch, PR.
+#
+# Run it in YOUR OWN terminal (tmux/ssh, NOT inside the opencode session: stage "gpu" SIGSTOPs every opencode process).
+# The machine needs the GPU, network (huggingface.co, github.com) and a logged-in `gh`.
+#
+#   bench/bonsai25_vs_2.sh                      # every stage, in order (several hours; 128K prefill is ~60 min per model)
+#   STAGES="download probe build" bench/bonsai25_vs_2.sh
+#   STAGES="depth mtp report" bench/bonsai25_vs_2.sh
+#   SKIP_PR=1 bench/bonsai25_vs_2.sh            # everything except push + gh pr create
+#   STAGES="build gates load depth needle mtp report pr" bench/bonsai25_vs_2.sh   # rerun on the existing branch (no branch stage; failed runs are retried,
+#                                                  finished ones skipped; a stale frozen engine is rebuilt; an existing PR body is updated)
+#
+# Stages (in this order): branch download probe build gates load depth needle real mtp intel report pr
+#   branch    git fetch, then git checkout -b exp/bonsai-2.5-vs-2 origin/main (never touches main); the script and the summarizer are carried over
+#   download  hf download both Bonsai 2.5 GGUFs into ~/models/27b-bonsai-2.5, verify size and LFS sha256
+#   probe     gguf tensor/metadata probe (bench/gguf_probe.py, standalone parser, includes a type diff Bonsai 2 vs 2.5) (blk.64 / nextn tensors, block_count, tokenizer hash), try to extract the 2.5 head as a sidecar (CPU only)
+#   build     taskset -c 0-3 ninja -C build -j4 (qwen38-engine, ternary_ab_test) and freeze a copy of the engine for the whole run
+#   gates     scripts/sass_gate.sh (must PASS), ternary_ab_test (must be bit-identical)
+#   load      does the engine load Bonsai 2.5 and give sane greedy output (versus Bonsai 2, same prompt)
+#   depth     decode tok/s, peak VRAM, RSS at 512..131072 (depth probe, protocol of bonsai_overnight_v2/depth_matrix.md) + real 4K generation
+#   needle    128K-class needle prompts + state round trip (prefill tok/s, answer, VRAM); Bonsai 2 only up to 32K unless B2_LONG=1
+#   real      one long ChatML request at REAL_CTX (default 102400) as a user sends it: TTFT, prefill, decode, wall; no MTP and best head
+#   mtp       MTP race (protocol of bonsai_overnight_v2/mtp_race): 2.5 built-in head, r3 sidecar, user head, extracted 2.5 head; lossless check
+#   intel     llama-perplexity: WikiText-2 PPL, KLD vs Qwen Q4_K_M, HellaSwag/Winogrande/ARC/MMLU subsets (same commands as bench/results/bonsai/intel)
+#   report    bench/bonsai25_vs_2_summary.py -> REPORT.md, figure
+#   pr        git add (script, summarizer, probe, results dir only), commit, push -u origin, gh pr create --base main or a REST PATCH of the body (gh api) when the PR exists
+#
+# Every stage is resumable: a run whose result file already has "rc":0 is skipped (a failed run is retried) (FORCE=1 reruns everything; delete a raw/<tag>.txt to rerun one).
+# A failed run (for example 128K not fitting) is recorded in raw/<tag>.fail.txt and the script goes on; nothing here aborts the whole run
+# except: no GPU, a failed download/sha256, a failed SASS gate, or a dirty tree at the branch step.
+#
+# Prompts: the race prompts and the real 4K prompt exist in two forms. "chat_*" rows wrap the text in ChatML with thinking closed
+# (<|im_start|>user ... <|im_end|> <|im_start|>assistant <think></think>, run with --parse-special, as bench/make_long_prompt.py does):
+# these are the primary rows, because Bonsai 2.5 is chat tuned and emits the end token at once after a raw text prompt. The raw rows are
+# kept (RAW_RACE=0 skips the raw race rows of new configs). A run that generates 0 tokens is reported as "0 tokens (stopped)", not as 0 tok/s.
+# 128K: when the Bonsai 2.5 LM head lands on the CPU at ctx 131072, the depth probe and the needle run are repeated at the largest
+# context that keeps the head on the GPU (engine flag --fit-ctx-for-gpu-head 1, tags b25fit_*), and both rows are reported.
+#
+# Env: STAGES, RAW_RACE=0, SKIP_PR=1, FORCE=1, B2_LONG=1 (also run Bonsai 2 at 64K/128K needle+state, +2 h), NEEDLE_CTXS="4096 32768 65536 131072",
+#      DEPTH_CTXS, MTP_STEPS="2" (or "2 3"), B2_INTEL_FILL=0 (skip the Bonsai 2 PTQ1_0 ARC/MMLU fill-in runs), PRISM_DIR, WORK (scratch, default ~/kiro-tmp/bonsai25),
+#      BRANCH, FIT_CTX_FALLBACK=122880 (used when the engine cannot report the fitting context), PAUSE_OPENCODE=0 (do not SIGSTOP opencode), HF_TOKEN.
+set -u
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 2
+BR="${BRANCH:-exp/bonsai-2.5-vs-2}"
+RES="$ROOT/bench/results/bonsai25_vs_2"
+RAW="$RES/raw"
+WORK="${WORK:-$HOME/kiro-tmp/bonsai25}"
+M2DIR="$HOME/models/27b-bonsai"
+M25DIR="$HOME/models/27b-bonsai-2.5"
+HF_REPO="prism-ml/Ternary-Bonsai-2.5-27B-GGUF"
+M2="$M2DIR/Ternary-Bonsai-2-27B-PTQ1_0.gguf"
+F25="Ternary-Bonsai-2.5-27B-PTQ1_0.gguf";     S25=5993834848; H25=929560ec9d37cf3cadd4b00cc87b51c570082a628dd830b4692dc0b2ed18dbbe
+F25M="Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf"; S25M=6232818944; H25M=e0fc5f3d47b9c926d52677d303b19df356a2376614b3e1cb9973865fc04ca431
+M25="$M25DIR/$F25"
+M25MTP="$M25DIR/$F25M"
+R3="$M2DIR/procreations-mtp/r3_mtp_blk64_q4_k_m.gguf"
+UQ4="$M2DIR/mtp_blk64_q4_k_m.gguf"
+QWEN="$HOME/models/27b/Qwen3.8-27B-UD-Q4_K_M.gguf"
+GGUFPY="$HOME/llama.cpp/gguf-py"
+STOCK="$HOME/llama.cpp/build-iso3/bin"
+PRISM="${PRISM_DIR:-$HOME/llama-prism/llama-prism-b12128-d7b2896}"
+KLD_BASE="${KLD_BASE:-$HOME/kiro-tmp/qwen_q4km_wiki40.kld}"
+ENG="$WORK/qwen38-engine.frozen"
+ALL_STAGES="branch download probe build gates load depth needle real mtp intel report pr"
+STAGES="${STAGES:-$ALL_STAGES}"
+DEPTH_CTXS="${DEPTH_CTXS:-512 4096 16384 32768 65536 98304 114688 131072}"
+NEEDLE_CTXS="${NEEDLE_CTXS:-4096 32768 65536 131072}"
+MTP_STEPS="${MTP_STEPS:-2}"
+export PATH="$HOME/.local/bin:$PATH"
+
+now() { date '+%F %T'; }
+log() { echo "[$(now)] $*"; }
+want() { [[ " $STAGES " == *" $1 "* ]]; }
+die() { log "FATAL: $*"; exit 1; }
+banner() { echo; echo "=================================================================="; log "STAGE $1"; echo "=================================================================="; }
+status() { mkdir -p "$RES"; printf '%s\t%s\t%s\n' "$(now)" "$1" "$2" >> "$RES/status.tsv"; log "$1: $2"; }
+
+# ---------------------------------------------------------------------------------------------------------------- GPU isolation
+GPU_HELD=0
+gpu_begin() {
+  [ "$GPU_HELD" = 1 ] && return 0
+  command -v nvidia-smi > /dev/null 2>&1 || die "nvidia-smi not found: this stage needs the GPU"
+  nvidia-smi > /dev/null 2>&1 || die "nvidia-smi fails: no usable GPU"
+  GPU_HELD=1
+  trap 'gpu_end' EXIT INT TERM       # SIGCONT must always happen
+  if [ "${PAUSE_OPENCODE:-1}" = 1 ]; then "$ROOT/bench/gpu_isolate.sh" pause; fi
+  "$ROOT/scripts/gpu_isolate.sh" || die "scripts/gpu_isolate.sh refuses to start (GPU busy or over budget); free the GPU and rerun"
+  pgrep -x llama-server > /dev/null && die "llama-server is running; stop it first (never run it next to the engine)"
+}
+gpu_end() {
+  [ "$GPU_HELD" = 1 ] || return 0
+  GPU_HELD=0
+  "$ROOT/bench/gpu_isolate.sh" resume
+}
+
+# ---------------------------------------------------------------------------------------------------------------- engine runs
+b25_ok() { grep -qs '"rc":0' "$RAW/b25_sanity.txt"; }
+
+engine_err() {   # engine_err FILE : the engine's own error lines of a .err (everything before the /usr/bin/time -v block)
+  local pre errs
+  pre="$(awk '/^Command (exited|terminated|being timed)/{exit} NF' "$1" 2> /dev/null)"
+  errs="$(printf '%s\n' "$pre" | grep -iE '^(error|fatal|terminate|cuda error|.*(out of memory|cudaerror))' | tail -n 4)"
+  [ -n "$errs" ] || errs="$(printf '%s\n' "$pre" | tail -n 6)"
+  printf '%s\n' "$errs"
+}
+
+# run TAG engine-args... : one engine run through bench/bonsai_ctx_run.sh. Skipped only when raw/TAG.txt already holds a result line
+# with "rc":0; a run that failed earlier (rc != 0, raw/TAG.fail.txt) is retried.
+run() {
+  local tag="$1"; shift
+  if [ -z "${FORCE:-}" ] && grep -qs "\"tag\":\"$tag\",\"rc\":0" "$RAW/$tag.txt"; then
+    # a finished run whose LM head sat on the CPU because of the context, measured with an older engine than the current frozen copy
+    # (the chunk ladder / ctx report of this build may keep the head on the GPU now): keep the old result as .prev and rerun it
+    if grep -qs '^LM head: CPU' "$RAW/$tag.err" && [ "$ENG" -nt "$RAW/$tag.err" ]; then
+      log "rerun $tag: its LM head was on the CPU with an older engine"
+      mv -f "$RAW/$tag.txt" "$RAW/$tag.prev.txt"
+    else
+      log "skip $tag (done)"; return 0
+    fi
+  fi
+  local rc try
+  for try in 1 2 3 4 5 6; do
+    log "run $tag"
+    OUT_DIR="$RAW" ENGINE_BIN="$ENG" "$ROOT/bench/bonsai_ctx_run.sh" "$tag" "$@"
+    rc=$?
+    [ "$rc" = 3 ] || break
+    log "GPU busy, retry in 30 s ($try/6)"; sleep 30
+  done
+  log "done $tag rc=$rc: $(tail -1 "$RAW/$tag.txt" 2> /dev/null)"
+  if [ "$rc" != 0 ]; then
+    {
+      echo "tag=$tag rc=$rc"
+      echo "args: $*"
+      engine_err "$RAW/$tag.err"
+      echo "--- time -v (kept separately) ---"
+      grep -E "Elapsed|Maximum resident|Exit status" "$RAW/$tag.err" 2> /dev/null
+    } > "$RAW/$tag.fail.txt"
+    status "run-failed" "$tag rc=$rc: $(engine_err "$RAW/$tag.err" | head -1 | cut -c1-160)"
+  else
+    rm -f "$RAW/$tag.fail.txt"
+  fi
+  return "$rc"
+}
+
+COMMON=(--gpu-layers auto)
+
+# chatml FILE_IN FILE_OUT : the text of FILE_IN as one ChatML user turn with thinking closed (run the engine with --parse-special).
+chatml() {
+  python3 - "$1" "$2" <<'PY'
+import sys
+t = open(sys.argv[1], encoding="utf-8").read().rstrip("\n")
+open(sys.argv[2], "w", encoding="utf-8").write("<|im_start|>user\n" + t + "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n")
+PY
+}
+
+# fit_ctx_run : Bonsai 2.5 at --ctx 131072 with --fit-ctx-for-gpu-head 1; prints the context the engine settled on (empty on failure).
+fit_ctx_run() {
+  run b25fit_dmax_depth -m "$M25" "${COMMON[@]}" --ctx 131072 --fit-ctx-for-gpu-head 1 --depth-bench max -n 33 >&2
+  grep -o '"ctx":[0-9]*' "$RAW/b25fit_dmax_depth.txt" 2> /dev/null | head -1 | cut -d: -f2
+}
+head_on_cpu() { grep -qs '^LM head: CPU' "$RAW/$1.err"; }
+
+# ================================================================================================================ main
+main() {
+  cd "$ROOT" || exit 2
+
+  # ------------------------------------------------------------------------------------------------------------ branch
+  if want branch; then
+    banner "branch: $BR from origin/main"
+    git fetch origin || die "git fetch origin failed (network?)"
+    cur="$(git branch --show-current)"
+    if [ "$cur" = "$BR" ]; then
+      log "already on $BR"
+    else
+      if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+        git status --short --untracked-files=no
+        die "tracked changes in the work tree; commit or stash them first (untracked files are fine and are carried over)"
+      fi
+      if git show-ref --verify --quiet "refs/heads/$BR"; then
+        git checkout "$BR" || die "git checkout $BR failed"
+      else
+        git checkout -b "$BR" origin/main || die "git checkout -b $BR origin/main failed (an untracked file would be overwritten?)"
+      fi
+    fi
+    [ -f "$ROOT/bench/bonsai25_vs_2.sh" ] && [ -f "$ROOT/bench/bonsai25_vs_2_summary.py" ] || die "script or summarizer missing after checkout"
+    log "now on $(git branch --show-current) at $(git rev-parse --short HEAD)"
+  fi
+
+  mkdir -p "$RAW" "$WORK" "$RES/intel" "$RES/prompts"
+  exec > >(tee -a "$RES/run.log") 2>&1
+  log "bonsai25_vs_2 started, STAGES=[$STAGES] ROOT=$ROOT WORK=$WORK"
+
+  # ------------------------------------------------------------------------------------------------------------ download
+  if want download; then
+    banner "download Bonsai 2.5 into $M25DIR"
+    command -v hf > /dev/null || die "hf CLI not found (~/.local/bin/hf)"
+    mkdir -p "$M25DIR"
+    avail=$(df -BM --output=avail "$M25DIR" | tail -1 | tr -dc 0-9)
+    log "free disk: ${avail} MiB"
+    verify() {   # verify FILE SIZE SHA: 0 ok, 1 missing or wrong size, 2 sha mismatch (a marker file caches a good sha256)
+      local f="$1" sz="$2" sha="$3" mk="$1.sha256ok" got
+      [ -f "$f" ] && [ "$(stat -c %s "$f")" = "$sz" ] || return 1
+      [ -f "$mk" ] && [ "$(cat "$mk")" = "$sha $(stat -c %Y "$f")" ] && return 0
+      log "sha256sum $(basename "$f") ..."
+      got="$(sha256sum "$f" | awk '{print $1}')"
+      [ "$got" = "$sha" ] || { log "sha256 mismatch: got $got want $sha"; return 2; }
+      echo "$sha $(stat -c %Y "$f")" > "$mk"
+    }
+    for spec in "$F25:$S25:$H25" "$F25M:$S25M:$H25M"; do
+      IFS=: read -r f sz sha <<< "$spec"
+      verify "$M25DIR/$f" "$sz" "$sha"
+      rc=$?
+      if [ "$rc" = 0 ]; then log "$f present and verified"; continue; fi
+      [ "$rc" = 2 ] && { mv "$M25DIR/$f" "$M25DIR/$f.bad" && log "moved the bad file to $f.bad"; }
+      [ "${avail:-0}" -gt 7000 ] || die "less than 7 GB free in $M25DIR"
+      log "hf download $HF_REPO $f"
+      hf download "$HF_REPO" "$f" --local-dir "$M25DIR" || die "hf download $f failed (network? gated repo? set HF_TOKEN)"
+      verify "$M25DIR/$f" "$sz" "$sha" || die "$f failed size/sha256 verification after download"
+      log "$f verified: $sz bytes, sha256 $sha"
+    done
+    status "download" "both files verified"
+  fi
+
+  for f in "$M2" "$R3" "$UQ4"; do [ -f "$f" ] || log "WARNING: missing $f (the stages that use it will fail and be recorded)"; done
+
+  # ------------------------------------------------------------------------------------------------------------ probe
+  if want probe; then
+    banner "probe: GGUF metadata and tensor names (blk.64 / nextn)"
+    [ -f "$M25" ] || die "$M25 missing: run the download stage"
+    # standalone header parser (bench/gguf_probe.py): gguf-py cannot read PTQ1_0 (type 143) / Q2_0 (type 42); always overwrites probe.json / probe.txt
+    python3 bench/gguf_probe.py "$RES" "$M2" "$M25" "$M25MTP"
+    [ $? = 0 ] && status "probe" "probe.json / probe.txt written" || status "probe-failed" "bench/gguf_probe.py failed (see run.log)"
+    if [ -f "$M25MTP" ]; then
+      log "extracting the 2.5 head as a sidecar (CPU only)"
+      rm -f "$WORK/b25_head_blk64.gguf"
+      python3 tools/bonsai_mtp_train/inject_mtp_gguf.py --from-gguf "$M25MTP" --mtp-only-out "$WORK/b25_head_blk64.gguf" > "$RES/head_extract.log" 2>&1 \
+        && status "head-extract" "ok $(stat -c %s "$WORK/b25_head_blk64.gguf") bytes" || status "head-extract-failed" "see head_extract.log"
+    fi
+  fi
+
+  # ------------------------------------------------------------------------------------------------------------ build
+  if want build; then
+    banner "build: taskset -c 0-3 ninja -C build -j4"
+    taskset -c 0-3 ninja -C build -j4 qwen38-engine ternary_ab_test q4_0_parity || die "ninja build failed"
+    cp -f build/qwen38-engine "$ENG" && log "frozen engine copy: $ENG ($(git rev-parse --short HEAD))"
+    echo "engine from $(git rev-parse HEAD)$(git diff --quiet -- src CMakeLists.txt || echo '+dirty') on $(git branch --show-current)" > "$RES/engine_build.txt"
+    status "build" "ok"
+  fi
+  if ! want build && [ -x "$ENG" ] && [ -n "$(find src CMakeLists.txt -type f -newer "$ENG" -print -quit 2> /dev/null)" ]; then
+    # the frozen copy predates the sources (for example the F32 ssm_alpha/ssm_beta fix): rebuild so the fix is really used
+    log "engine sources are newer than the frozen copy $ENG: rebuilding"
+    taskset -c 0-3 ninja -C build -j4 qwen38-engine ternary_ab_test q4_0_parity || die "ninja build failed"
+    cp -f build/qwen38-engine "$ENG" || die "cannot refresh $ENG"
+    echo "engine from $(git rev-parse HEAD)$(git diff --quiet -- src CMakeLists.txt || echo '+dirty') on $(git branch --show-current)" > "$RES/engine_build.txt"
+    status "build" "frozen engine refreshed (sources changed)"
+  fi
+  [ -x "$ENG" ] || { [ -x build/qwen38-engine ] && cp -f build/qwen38-engine "$ENG"; }
+  [ -x "$ENG" ] || die "no engine binary ($ENG); run the build stage"
+
+  # ------------------------------------------------------------------------------------------------------------ gates
+  if want gates || want load || want depth || want needle || want real || want mtp || want intel; then gpu_begin; fi
+
+  if want gates; then
+    banner "gates: SASS gate and ternary_ab_test"
+    bash scripts/sass_gate.sh > "$RES/sass_gate.txt" 2>&1; rc=$?
+    tail -4 "$RES/sass_gate.txt"
+    [ "$rc" = 0 ] || { status "SASS-GATE-FAIL" "rc=$rc"; die "SASS gate failed (bench/results/bonsai25_vs_2/sass_gate.txt)"; }
+    status "sass_gate" "PASS"
+    scripts/gpu_isolate.sh -- taskset -c 0-3 build/ternary_ab_test > "$RES/ternary_ab_test.txt" 2>&1; rc=$?
+    tail -2 "$RES/ternary_ab_test.txt"
+    [ "$rc" = 0 ] && status "ternary_ab_test" "$(tail -1 "$RES/ternary_ab_test.txt")" || status "ternary_ab_test-FAIL" "rc=$rc"
+    if [ -x build/q4_0_parity ]; then   # Q4_0 GEMV (Bonsai 2.5 built-in MTP head) against the libggml dequantizer
+      scripts/gpu_isolate.sh -- taskset -c 0-3 build/q4_0_parity > "$RES/q4_0_parity.txt" 2>&1; rc=$?
+      tail -2 "$RES/q4_0_parity.txt"
+      [ "$rc" = 0 ] && status "q4_0_parity" "$(tail -1 "$RES/q4_0_parity.txt")" || status "q4_0_parity-FAIL" "rc=$rc (the MTP head rows below are not trustworthy)"
+    fi
+  fi
+
+  # ------------------------------------------------------------------------------------------------------------ load
+  if want load; then
+    banner "load: does the engine load Bonsai 2.5 (greedy sanity versus Bonsai 2)"
+    run b2_sanity  -m "$M2"  "${COMMON[@]}" --ctx 4096 -f bench/prompt5.txt -n 48 --temp 0 --seed 42 --mtp-steps 0
+    run b25_sanity -m "$M25" "${COMMON[@]}" --ctx 4096 -f bench/prompt5.txt -n 48 --temp 0 --seed 42 --mtp-steps 0
+    python3 - "$RAW" > "$RES/sanity.md" <<'PY'
+import json, sys, os
+raw = sys.argv[1]
+def get(t):
+    try:
+        for l in open(os.path.join(raw, t + ".txt"), encoding="utf-8"):
+            if l.startswith("{") and '"ids"' in l: return json.loads(l)
+    except Exception: pass
+a, b = get("b2_sanity"), get("b25_sanity")
+print("# Greedy sanity (prompt `The capital of France is`, 48 tokens, temp 0)\n")
+for n, d in (("Bonsai 2", a), ("Bonsai 2.5", b)):
+    if not d: print("- %s: **no result** (engine failed to load or run, see raw/*.fail.txt)" % n); continue
+    ids = d["ids"]; print("- %s: %d tokens, %d distinct ids, decode %.2f tok/s, text: `%s`" % (n, len(ids), len(set(ids)), d["decode_tok_s"], d["text"][:160].replace("\n", " ")))
+if a and b:
+    n = next((i for i, (x, y) in enumerate(zip(a["ids"], b["ids"])) if x != y), min(len(a["ids"]), len(b["ids"])))
+    print("\nFirst %d of %d generated ids are identical between the two models (different weights, so a divergence is expected)." % (n, len(a["ids"])))
+    ids, txt = b["ids"], b["text"].strip()
+    if not ids or not txt:
+        v = "SUSPICIOUS output (empty)"
+    elif b.get("finish") == "stop" and ids == a["ids"][:len(ids)]:
+        v = "sane: Bonsai 2.5 gives the same answer as Bonsai 2 (`%s`) and then ends with EOS (finish=stop after %d tokens; chat-tuned model, see the ChatML rows)" % (txt, len(ids))
+    elif b.get("finish") == "stop":
+        v = "sane: non-empty answer `%s`, then EOS (finish=stop after %d tokens)" % (txt[:60], len(ids))
+    elif len(set(ids)) > 5:
+        v = "sane (varied, non-empty text)"
+    else:
+        v = "SUSPICIOUS output (degenerate: %d distinct ids in %d tokens)" % (len(set(ids)), len(ids))
+    print("\nVerdict: %s" % v)
+PY
+    cat "$RES/sanity.md"
+    b25_ok && status "load" "Bonsai 2.5 loads and generates" || status "load-FAILED" "Bonsai 2.5 did not load; dependent 2.5 stages are skipped, see raw/b25_sanity.fail.txt"
+  fi
+
+  # ------------------------------------------------------------------------------------------------------------ depth
+  if want depth; then
+    banner "depth: decode tok/s, VRAM, RSS versus context"
+    depth_run() {   # depth_run LABEL MODEL CTX extra-args... ; 131072 falls back to 122880 when it fails
+      local lab="$1" m="$2" c="$3"; shift 3
+      local cx=$(( c < 4096 ? 4096 : c ))
+      run "${lab}_d${c}_depth" -m "$m" "${COMMON[@]}" --ctx "$cx" --depth-bench "$c" -n 33 "$@"
+      if [ $? != 0 ] && [ "$c" = 131072 ]; then
+        log "ctx 131072 refused for $lab, trying 122880"
+        run "${lab}_d122880_depth" -m "$m" "${COMMON[@]}" --ctx 122880 --depth-bench 122880 -n 33 "$@"
+      fi
+    }
+    for c in $DEPTH_CTXS; do
+      depth_run b2 "$M2" "$c"
+      b25_ok && depth_run b25 "$M25" "$c"
+    done
+    if b25_ok && head_on_cpu b25_d131072_depth; then
+      log "Bonsai 2.5: LM head on the CPU at ctx 131072; repeating the depth probe at the largest context that keeps it on the GPU"
+      fc="$(fit_ctx_run)"
+      [ -n "$fc" ] && status "fit-ctx" "Bonsai 2.5 LM head stays on the GPU up to ctx $fc" || status "fit-ctx-FAILED" "see raw/b25fit_dmax_depth.fail.txt"
+    fi
+    if b25_ok && [ -f "$M25MTP" ]; then   # the file with the head: without MTP (mtp-steps 0) and with it, as in depth_matrix.md
+      for c in 4096 32768 65536 114688 131072; do
+        depth_run b25mtp "$M25MTP" "$c" --mtp-steps 0
+        depth_run b25mtpon "$M25MTP" "$c" --mtp-adaptive 0 --mtp-steps 2
+      done
+    fi
+    mkdir -p "$RES/prompts"
+    chatml bench/prompt4k.txt "$RES/prompts/p4k_chat.txt"
+    log "real 4K prompt, ChatML (primary rows), no MTP"
+    run b2_p4k_chat_s0 -m "$M2" "${COMMON[@]}" --ctx 8192 --parse-special -f "$RES/prompts/p4k_chat.txt" -n 128 --temp 0 --seed 42 --mtp-steps 0
+    b25_ok && run b25_p4k_chat_s0 -m "$M25" "${COMMON[@]}" --ctx 8192 --parse-special -f "$RES/prompts/p4k_chat.txt" -n 128 --temp 0 --seed 42 --mtp-steps 0
+    log "real 4K prompt, raw text (no chat template), no MTP"
+    run b2_p4k_s0 -m "$M2" "${COMMON[@]}" --ctx 8192 -f bench/prompt4k.txt -n 128 --temp 0 --seed 42 --mtp-steps 0
+    b25_ok && run b25_p4k_s0 -m "$M25" "${COMMON[@]}" --ctx 8192 -f bench/prompt4k.txt -n 128 --temp 0 --seed 42 --mtp-steps 0
+  fi
+
+  # ------------------------------------------------------------------------------------------------------------ needle
+  if want needle; then
+    banner "needle: long prompts and state round trip"
+    printf '%s' "$(python3 -c "import sys; sys.path.insert(0,'bench'); import make_long_prompt as m; sys.stdout.write(m.QUESTION)")" > "$WORK/question.txt"
+    needle_run() {   # needle_run LABEL MODEL CTX
+      local lab="$1" m="$2" c="$3" n=$(( $3 - 64 ))
+      mkdir -p "$WORK/p"
+      if [ ! -s "$WORK/p/pre$n.txt" ]; then
+        log "make_long_prompt $n tokens (tokenizer of Bonsai 2, shared by both models)"
+        python3 bench/make_long_prompt.py "$M2" "$n" "$WORK/p/p$n.txt" --prefix-out "$WORK/p/pre$n.txt" || { status "prompt-failed" "$n"; return 1; }
+      fi
+      run "${lab}_c${c}_statetest" -m "$m" "${COMMON[@]}" --ctx "$c" --parse-special -f "$WORK/p/pre$n.txt" --state-test "$WORK/${lab}_$c.state" --cont-file "$WORK/question.txt" -n 24
+      local rc=$?
+      rm -f "$WORK/${lab}_$c.state"
+      return $rc
+    }
+    for c in $NEEDLE_CTXS; do
+      if [ "$c" -le 32768 ] || [ "${B2_LONG:-0}" = 1 ]; then needle_run b2 "$M2" "$c"
+      else log "Bonsai 2 at ctx $c: not rerun; the report shows an OLDER-BUILD recorded run (bench/results/bonsai_local_10h or bonsai128k_v2, decode not comparable). B2_LONG=1 reruns it with the current build, about 1 h per 128K"; fi
+      if b25_ok; then
+        needle_run b25 "$M25" "$c"
+        rc25=$?
+        if [ "$rc25" != 0 ] && [ "$c" = 131072 ]; then log "131072 failed for 2.5, trying 122880"; needle_run b25 "$M25" 122880
+        elif [ "$c" = 131072 ] && head_on_cpu b25_c131072_statetest; then
+          fc="$(fit_ctx_run)"; fc="${fc:-${FIT_CTX_FALLBACK:-122880}}"
+          log "Bonsai 2.5 LM head on the CPU at 131072: needle + state round trip at ctx $fc (largest context with the head on the GPU)"
+          needle_run b25 "$M25" "$fc"
+        fi
+      fi
+    done
+  fi
+
+  # ------------------------------------------------------------------------------------------------------------ real
+  # What a user feels at a long context: ONE ChatML request of about REAL_CTX tokens (needle + source listing + a task that asks for a
+  # long answer), prefill of the whole prompt, then up to 256 generated tokens. No depth probe, no saved state. Reported: time to first
+  # token, prefill tok/s, decode tok/s, total wall time, peak VRAM, RSS; without MTP and with each model's best head.
+  if want real; then
+    banner "real: one long ChatML request at ctx ${REAL_CTX:-102400}, as a user would send it"
+    rc_="${REAL_CTX:-102400}"; rn=$(( rc_ - 400 )); rp="$WORK/p/real$rc_.txt"
+    mkdir -p "$WORK/p"
+    if [ ! -s "$rp" ]; then
+      python3 bench/make_long_prompt.py "$M2" "$rn" "$WORK/p/realfull$rn.txt" --prefix-out "$WORK/p/realpre$rn.txt" || status "prompt-failed" "real $rn"
+      { cat "$WORK/p/realpre$rn.txt"
+        printf '\n\nEnd of the source listing.\nTask: explain in detail, in English, what this program does and how its main parts (GGUF packer, CUDA kernels, CPU path, engine, HTTP server) work together. Write at least 300 words.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n'
+      } > "$rp"
+    fi
+    RA=(--ctx "$rc_" --parse-special -f "$rp" -n 256 --temp 0 --seed 42)
+    run "real_b2_s0_c$rc_"  -m "$M2"  "${COMMON[@]}" "${RA[@]}" --gen-mtp-steps 0
+    b25_ok && run "real_b25_s0_c$rc_" -m "$M25" "${COMMON[@]}" "${RA[@]}" --gen-mtp-steps 0
+    run "real_b2_uq4_s2_c$rc_" -m "$M2" "${COMMON[@]}" "${RA[@]}" --mtp-gguf "$UQ4" --mtp-adaptive 1 --gen-mtp-steps 2
+    b25_ok && [ -f "$M25MTP" ] && run "real_b25mtp_s2_c$rc_" -m "$M25MTP" "${COMMON[@]}" "${RA[@]}" --mtp-adaptive 1 --gen-mtp-steps 2
+  fi
+
+  # ------------------------------------------------------------------------------------------------------------ mtp
+  if want mtp; then
+    banner "mtp: race (lossless: same ids as the no-draft baseline of the same model)"
+    cp -f bench/prompt512.txt "$RES/prompts/p512.txt"
+    printf '%s\n' 'Implement a thread-safe LRU cache in Python with O(1) get and put. Provide the full class `LRUCache` with `__init__(self, capacity: int)`, `get(self, key: str) -> object`, and `put(self, key: str, value: object) -> None`, using `collections.OrderedDict` and a `threading.Lock`. Then explain the eviction policy in one sentence and state the time complexity of each method.' > "$RES/prompts/coding.txt"
+    printf '%s\n' 'Jelaskan perbedaan antara list, tuple, dan set dalam bahasa Python: kapan masing-masing sebaiknya dipakai, bagaimana perilaku duplikat dan urutan pada setiap struktur, dan berikan satu contoh kode singkat untuk masing-masing.' > "$RES/prompts/id.txt"
+    # ChatML variants (thinking closed, --parse-special): the primary rows. Bonsai 2.5 ends a raw-text prompt at once (0 tokens).
+    for w in p512 coding id; do chatml "$RES/prompts/$w.txt" "$RES/prompts/${w}_chat.txt"; done
+    RACE_WL="chat_p512 chat_coding chat_id"
+    [ "${RAW_RACE:-1}" = 1 ] && RACE_WL="$RACE_WL p512 coding id"
+    race() {   # race CFG MODEL [sidecar-or-empty] : base (--gen-mtp-steps 0) and the MTP runs for every workload (chat_* = ChatML prompt)
+      local cfg="$1" m="$2" sc="${3:-}" w s pf
+      local -a ex
+      for w in $RACE_WL; do
+        if [[ "$w" == chat_* ]]; then pf="$RES/prompts/${w#chat_}_chat.txt"; ex=(--parse-special); else pf="$RES/prompts/$w.txt"; ex=(); fi
+        if [ "${cfg##*_}" = base ]; then
+          run "race_${cfg}_${w}" -m "$m" "${COMMON[@]}" --ctx 4096 -f "$pf" ${ex[@]+"${ex[@]}"} -n 256 --temp 0 --seed 42 --gen-mtp-steps 0
+        else
+          for s in $MTP_STEPS; do
+            if [ -n "$sc" ]; then
+              run "race_${cfg}_s${s}_${w}" -m "$m" "${COMMON[@]}" --ctx 4096 -f "$pf" ${ex[@]+"${ex[@]}"} -n 256 --temp 0 --seed 42 --mtp-gguf "$sc" --mtp-adaptive 1 --gen-mtp-steps "$s"
+            else
+              run "race_${cfg}_s${s}_${w}" -m "$m" "${COMMON[@]}" --ctx 4096 -f "$pf" ${ex[@]+"${ex[@]}"} -n 256 --temp 0 --seed 42 --mtp-adaptive 1 --gen-mtp-steps "$s"
+            fi
+          done
+        fi
+      done
+    }
+    race b2_base "$M2"
+    race b2_r3  "$M2" "$R3"
+    race b2_uq4 "$M2" "$UQ4"
+    if b25_ok; then
+      race b25_base "$M25"
+      race b25_r3  "$M25" "$R3"        # the Bonsai 2 heads on the 2.5 trunk: lossless either way, only acceptance changes
+      race b25_uq4 "$M25" "$UQ4"
+      if [ -f "$M25MTP" ]; then
+        race b25mtp_base "$M25MTP"
+        race b25mtp_builtin "$M25MTP"   # built-in head (blk.64 of the same file); if the engine rejects it the failure is recorded in raw/*.fail.txt
+      fi
+      [ -s "$WORK/b25_head_blk64.gguf" ] && race b25head "$M25" "$WORK/b25_head_blk64.gguf"   # the 2.5 head extracted as a sidecar
+    fi
+  fi
+
+  # ------------------------------------------------------------------------------------------------------------ intel
+  if want intel; then
+    banner "intel: llama-perplexity (never together with the engine)"
+    IDIR="$ROOT/bench/results/bonsai/intel"      # bench/bonsai_intel.sh writes here; the new logs are moved into $RES/intel
+    RL="$RES/intel/run_lines.txt"; touch "$RL"
+    ibench() {   # ibench TAG MODEL BINDIR NGL TASK N UB   (env KLD_BASE, KV, LD_LIBRARY_PATH from the caller)
+      local tag="$1" model="$2" bin="$3" ngl="$4" task="$5" n="$6" ub="$7"
+      if [ -z "${FORCE:-}" ] && grep "^$tag: " "$RL" | tail -1 | grep -qE ' OK( OVER CAP)?$'; then log "skip $tag (done)"; return 0; fi
+      [ -x "$bin/llama-perplexity" ] || { echo "$tag: task=$task n=$n ngl=$ngl score=[none] no llama-perplexity in $bin FAILED rc=127" >> "$RL"; return 1; }
+      log "intel $tag ($task n=$n ngl=$ngl bin=$bin)"
+      local line
+      line="$(UB="$ub" KV=q4_0 KLD_BASE="$KLD_BASE" "$ROOT/bench/bonsai_intel.sh" "$model" "$bin" "$tag" "$ngl" "$task" "$n")"
+      echo "$line" | tee -a "$RL"
+      for ext in log vram.csv; do [ -f "$IDIR/$tag.$ext" ] && mv -f "$IDIR/$tag.$ext" "$RES/intel/$tag.$ext"; done
+      echo "$line" | grep -qE ' OK( OVER CAP)?$' && ! echo "$line" | grep -q 'score=\[none\]'
+    }
+    prism_env() { export LD_LIBRARY_PATH="$PRISM" CUDA_CACHE_MAXSIZE=4294967296; }
+    if [ ! -s "$KLD_BASE" ]; then
+      log "Qwen reference logits missing, regenerating (about 15 min)"
+      ibench qwen_kldbase "$QWEN" "$STOCK" 25 kldbase 40 512
+    fi
+    # which llama.cpp loads Bonsai 2.5? first the PrismML fork used for Bonsai 2 PTQ1_0, then the stock iso3 build
+    CHOICE="$RES/intel/bin_choice.txt"
+    if [ ! -s "$CHOICE" ] || [ -n "${FORCE:-}" ]; then
+      ( prism_env; ibench b25_ppl "$M25" "$PRISM" 99 ppl 40 8 ) && echo prism > "$CHOICE"
+      if [ ! -s "$CHOICE" ]; then
+        [ -f "$RES/intel/b25_ppl.log" ] && cp -f "$RES/intel/b25_ppl.log" "$RES/intel/b25_ppl_prism_failed.log"
+        status "intel-prism-failed" "PrismML fork $PRISM cannot run Bonsai 2.5 (see intel/b25_ppl_prism_failed.log); trying the stock iso3 build"
+        ( unset LD_LIBRARY_PATH; ibench b25_ppl "$M25" "$STOCK" 99 ppl 40 128 ) && echo stock > "$CHOICE"
+      fi
+    fi
+    if [ -s "$CHOICE" ]; then
+      if [ "$(cat "$CHOICE")" = prism ]; then B="$PRISM"; UBX=8; prism_env; else B="$STOCK"; UBX=128; unset LD_LIBRARY_PATH; fi
+      status "intel-bin" "Bonsai 2.5 evaluated with $B"
+      ibench b25_ppl "$M25" "$B" 99 ppl 40 "$UBX"
+      ibench b25_kld "$M25" "$B" 99 kld 40 "$UBX"
+      ibench b25_hellaswag "$M25" "$B" 99 hellaswag 100 "$UBX"
+      ibench b25_winogrande "$M25" "$B" 99 winogrande 200 "$UBX"
+      ibench b25_arc "$M25" "$B" 99 arc 100 "$UBX" || ibench b25_arc "$M25" "$B" 80 arc 100 "$UBX"
+      ibench b25_mmlu "$M25" "$B" 99 mmlu 150 "$UBX" || ibench b25_mmlu "$M25" "$B" 80 mmlu 150 "$UBX"
+    else
+      status "intel-FAILED" "neither llama.cpp build loads Bonsai 2.5; the PrismML fork probably needs updating (intel/b25_ppl*.log)"
+    fi
+    if [ "${B2_INTEL_FILL:-1}" = 1 ] && [ -x "$PRISM/llama-perplexity" ]; then
+      # Bonsai 2 PTQ1_0 had no ARC/MMLU run in the earlier suite: same subsets as Qwen/Bonsai 2.5 so every column compares like with like
+      ( prism_env; ibench b2_ptq1_arc "$M2" "$PRISM" 99 arc 100 8; ibench b2_ptq1_mmlu "$M2" "$PRISM" 99 mmlu 150 8 )
+    fi
+  fi
+  gpu_end
+
+  # ------------------------------------------------------------------------------------------------------------ report
+  if want report; then
+    banner "report"
+    python3 bench/bonsai25_vs_2_summary.py "$RES" > "$RES/REPORT.md" && status "report" "REPORT.md and figure written" || status "report-FAILED" "summarizer error"
+    sed -n 1,60p "$RES/REPORT.md"
+  fi
+
+  # ------------------------------------------------------------------------------------------------------------ pr
+  if want pr && [ "${SKIP_PR:-0}" != 1 ]; then
+    banner "pr: commit, push, gh pr create"
+    [ "$(git branch --show-current)" = "$BR" ] || die "not on $BR; refusing to commit"
+    [ -s "$RES/REPORT.md" ] || die "no REPORT.md (run the report stage)"
+    git add bench/bonsai25_vs_2.sh bench/bonsai25_vs_2_summary.py bench/gguf_probe.py bench/results/bonsai25_vs_2 || die "git add failed"
+    if git diff --cached --quiet; then log "nothing new to commit"
+    else
+      git commit -m "exp: Bonsai 2.5 vs 2 rerun results (speed, VRAM, RAM, MTP, quality)" || die "git commit failed"
+    fi
+    git push -u origin "$BR" || die "git push failed"
+    # `gh pr edit` fails with the GraphQL "Projects (classic) is being deprecated" error: find the PR number and PATCH the body over REST.
+    slug="$(gh repo view --json nameWithOwner -q .nameWithOwner 2> /dev/null)"; slug="${slug:-mcpe500/legacy1070qi38}"
+    prnum="$(gh api "repos/$slug/pulls?head=${slug%%/*}:$BR&state=open" --jq '.[0].number // empty' 2> /dev/null)"
+    [ -n "$prnum" ] || prnum="$(gh pr view "$BR" --json number -q .number 2> /dev/null)"
+    if [ -n "$prnum" ]; then
+      log "PR #$prnum already exists: updating its body with the new REPORT.md (REST)"
+      gh api -X PATCH "repos/$slug/pulls/$prnum" -F body=@"$RES/REPORT.md" > /dev/null || log "WARNING: PATCH of PR #$prnum failed (gh auth?); the branch is pushed"
+    else
+      gh pr create --base main --head "$BR" --title "exp: Ternary Bonsai 2.5 27B vs Bonsai 2 (speed, VRAM, RAM, MTP, quality)" --body-file "$RES/REPORT.md" || die "gh pr create failed (gh auth login?)"
+    fi
+  elif want pr; then log "SKIP_PR=1: not pushing"; fi
+
+  log "finished. results: $RES"
+}
+
+main "$@"
+exit $?
+
+===== FILE bench/bonsai25_vs_2_summary.py =====
+#!/usr/bin/env python3
+"""Markdown report + SVG figure for bench/bonsai25_vs_2.sh.   bench/bonsai25_vs_2_summary.py RESULTS_DIR > REPORT.md
+Reads RESULTS_DIR/{raw,intel,probe.json,...}. Bonsai 2 numbers come from the same-session runs when they exist,
+otherwise from the earlier recorded runs in bench/results (marked with a dagger)."""
+import json
+import os
+import re
+import sys
+
+RES = os.path.abspath(sys.argv[1])
+BENCH_RES = os.path.dirname(RES)
+RAW = os.path.join(RES, "raw")
+MIB = 1024.0 * 1024.0
+
+
+def jlines(path):
+    out = []
+    try:
+        for l in open(path, encoding="utf-8", errors="replace"):
+            l = l.strip()
+            if l.startswith("{") and l.endswith("}"):
+                try:
+                    out.append(json.loads(l))
+                except ValueError:
+                    pass
+    except OSError:
+        pass
+    return out
+
+
+def get(tag, base=None):
+    """-> (engine json or None, wrapper json or None, raw text) of one run."""
+    p = os.path.join(base or RAW, tag + ".txt")
+    if not os.path.exists(p):
+        return None, None, ""
+    js = jlines(p)
+    eng = next((j for j in js if "tag" not in j), None)
+    wrap = next((j for j in js if "tag" in j), None)
+    return eng, wrap, open(p, encoding="utf-8", errors="replace").read()
+
+
+def f(x, nd=2, unit=""):
+    return "-" if x is None else ("%.*f%s" % (nd, x, unit))
+
+
+def speed(e, nd=2):
+    """Decode tok/s of an engine result, or '0 tokens (stopped)' when the run generated nothing (never 0.00 as a speed)."""
+    if not e:
+        return "-"
+    g = e.get("generated_tokens")
+    v = e.get("decode_tok_s")
+    if g is not None and g <= 1 and not v:
+        return "%d token%s (stopped)" % (g, "" if g == 1 else "s")
+    return f(v, nd)
+
+
+def head_line(tag):
+    """The engine's 'LM head:' placement line(s) of a run (from its .err)."""
+    out = []
+    try:
+        for l in open(os.path.join(RAW, tag + ".err"), encoding="utf-8", errors="replace"):
+            if l.startswith("LM head:") or l.startswith("--fit-ctx-for-gpu-head") or l.startswith("verify batch lowered"):
+                out.append(l.strip())
+    except OSError:
+        pass
+    return out
+
+
+def vram(w):
+    if not w:
+        return "-"
+    v = w.get("peak_vram_mib", 0)
+    return "%d%s" % (v, "" if w.get("vram_cap_ok", True) else " (over cap)")
+
+
+def rss(w, e=None):
+    kb = (w or {}).get("max_rss_kb") or (e or {}).get("peak_rss_kb")
+    return "-" if not kb else "%d" % (kb / 1024)
+
+
+def engine_error(tag):
+    """The engine's own error lines of a failed run: the .err before the /usr/bin/time -v block (not the time block itself)."""
+    pre = []
+    try:
+        for l in open(os.path.join(RAW, tag + ".err"), encoding="utf-8", errors="replace"):
+            if re.match(r"Command (exited|terminated|being timed)", l):
+                break
+            if l.strip():
+                pre.append(l.strip())
+    except OSError:
+        pass
+    errs = [l for l in pre if re.match(r"(?i)(error|fatal|terminate|cuda error)|out of memory|cudaerror", l)]
+    return (errs or pre)[-4:]
+
+
+def failed(tag):
+    p = os.path.join(RAW, tag + ".fail.txt")
+    if os.path.exists(p):
+        t = engine_error(tag)
+        if not t:   # no .err: take the engine lines of fail.txt (everything after the two header lines, before the time block)
+            t = [x for x in open(p, encoding="utf-8", errors="replace").read().splitlines()[2:] if not x.startswith("---")][:2]
+        return "FAILED: " + (" / ".join(t)[:110] if t else "no engine output")
+    return None
+
+
+def cell(tag, key="decode_tok_s", nd=2):
+    e, w, _ = get(tag)
+    if e and key in e:
+        return f(e[key], nd)
+    return failed(tag) or "-"
+
+
+L = []
+P = L.append
+P("# Ternary Bonsai 2.5 27B vs Ternary Bonsai 2 27B on the GTX 1070 Ti\n")
+P("Generated by `bench/bonsai25_vs_2.sh` (summary: `bench/bonsai25_vs_2_summary.py`). Engine runs: temp 0, seed 42, `taskset -c 0-3`, "
+  "one GPU program at a time, VRAM cap 7373 MiB. Peak VRAM = highest `nvidia-smi` sample, RSS = max resident set of the engine process. "
+  "A dagger marks a Bonsai 2 number taken from an earlier recorded run (other session) instead of this run.\n")
+
+# ------------------------------------------------------------------------------------------------ files / probe
+P("## 1. Files and head tensors\n")
+try:
+    probes = json.load(open(os.path.join(RES, "probe.json")))
+    P("| file | size (B) | block_count | tensors | tokenizer tokens | tokenizer sha256 (first 12) | blk.64/nextn tensors | blk.0 ssm_alpha / ssm_beta |")
+    P("|---|---:|---|---:|---:|---|---:|---|")
+    for p in probes:
+        if "error" in p:
+            P("| `%s` | %s | probe error: %s | | | | | |" % (p["file"], f"{p['size']:,}", p["error"]))
+            continue
+        ab = p.get("ssm_ab", {})
+        P("| `%s` | %s | %s | %s | %s | %s | %d | %s |" % (p["file"], f"{p['size']:,}", p.get("block_count", "-"), p.get("n_tensors", "-"), p.get("tokenizer_tokens", "-"),
+                                                          (p.get("tokenizer_sha256") or "-")[:12], len(p.get("head_tensors", [])),
+                                                          " / ".join(ab.get(k, "-") for k in ("blk.0.ssm_alpha.weight", "blk.0.ssm_beta.weight"))))
+    P("\nFull tensor names, types and shapes: `probe.txt`. Same tokenizer hash on both models means the shared long prompts are valid for both.")
+    P("\n**Type diff, Bonsai 2 versus each Bonsai 2.5 file** (tensors present in both whose ggml type differs):\n")
+    shown = False
+    for p in probes[1:]:
+        d = p.get("type_diff_vs_bonsai2")
+        if d is None:
+            continue
+        shown = True
+        if not d["n"]:
+            P("- `%s`: no type differences" % p["file"])
+        for g, v in d["groups"].items():
+            P("- `%s`: %s for %d tensors (e.g. `%s`)" % (p["file"], g, v["n"], "`, `".join(v["examples"][:2])))
+    if not shown:
+        P("_no type diff available (probe error or missing file)._")
+except (OSError, ValueError):
+    P("_probe.json missing._")
+P("")
+
+# ------------------------------------------------------------------------------------------------ gates
+P("## 2. Gates and load check\n")
+for name, path in (("SASS gate", "sass_gate.txt"), ("ternary_ab_test", "ternary_ab_test.txt")):
+    try:
+        t = open(os.path.join(RES, path), encoding="utf-8", errors="replace").read().strip().splitlines()
+        P("- %s: `%s`" % (name, t[-1] if t else "empty"))
+    except OSError:
+        P("- %s: not run" % name)
+try:
+    P("\n" + open(os.path.join(RES, "sanity.md"), encoding="utf-8").read().split("\n", 1)[1].strip())
+except OSError:
+    P("- greedy sanity: not run")
+P("")
+
+# ------------------------------------------------------------------------------------------------ depth
+CTXS = sorted({int(m.group(1)) for fn in (os.listdir(RAW) if os.path.isdir(RAW) else []) for m in [re.match(r"b(?:2|25|25mtp|25mtpon)_d(\d+)_depth\.txt$", fn)] if m})
+P("## 3. Decode speed, VRAM and RSS versus context (depth probe, 32 steps at the end of the context)\n")
+P("| ctx | B2 tok/s | B2.5 tok/s | B2.5 / B2 | B2 VRAM MiB | B2.5 VRAM MiB | B2 RSS MiB | B2.5 RSS MiB | B2.5-mtp file (no MTP) tok/s / VRAM | B2.5-mtp file (MTP 2) tok/s / VRAM |")
+P("|---:|---:|---:|---:|---:|---:|---:|---:|---|---|")
+series = {"b2": [], "b25": []}
+for c in CTXS:
+    tags = {k: "%s_d%d_depth" % (k, c) for k in ("b2", "b25", "b25mtp", "b25mtpon")}
+    got = {k: get(t) for k, t in tags.items()}
+    if not any(g[2] for g in got.values()):
+        continue
+    e2, w2, _ = got["b2"]; e5, w5, _ = got["b25"]
+    r = "-"
+    if e2 and e5 and e2.get("decode_tok_s"):
+        r = "%.3f" % (e5["decode_tok_s"] / e2["decode_tok_s"])
+    for k, e in (("b2", e2), ("b25", e5)):
+        if e:
+            series[k].append((c, e["decode_tok_s"]))
+
+    def mt(k):
+        e, w, _ = got[k]
+        return ("%s / %s" % (f(e["decode_tok_s"]), vram(w))) if e else (failed(tags[k]) or "-")
+    P("| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (c, cell(tags["b2"]) if e2 else (failed(tags["b2"]) or "-"), cell(tags["b25"]) if e5 else (failed(tags["b25"]) or "-"), r,
+                                                              vram(w2), vram(w5), rss(w2, e2), rss(w5, e5), mt("b25mtp"), mt("b25mtpon")))
+P("\nThe probe measures the attention cost at depth, not a real prefill. A row `122880` is the fallback when 131072 was refused.")
+P("")
+e_fit, w_fit, _ = get("b25fit_dmax_depth")
+if e_fit or failed("b25fit_dmax_depth") or any(x.startswith("LM head: CPU") for x in head_line("b25_d131072_depth")):
+    P("**128K and the LM head (Bonsai 2.5).** The engine keeps the LM head on the GPU when it fits the 7373 MiB cap next to 64 layers; "
+      "it tries prefill chunks 256, 128, 64, 32, 16 before giving up. When the head still does not fit, the engine prints the largest "
+      "context that keeps it on the GPU, and `--fit-ctx-for-gpu-head 1` lowers `--ctx` to it (an explicit `--ctx` is never changed otherwise).\n")
+    P("| run | ctx | decode tok/s | peak VRAM MiB | LM head placement (engine log) |")
+    P("|---|---:|---:|---:|---|")
+    for lab, tag in (("`--ctx 131072`", "b25_d131072_depth"), ("`--ctx 131072 --fit-ctx-for-gpu-head 1`", "b25fit_dmax_depth")):
+        e, w, _ = get(tag)
+        hl = " / ".join(head_line(tag)) or "-"
+        if e:
+            P("| %s | %s | %s | %s | %s |" % (lab, e.get("ctx", "-"), f(e["decode_tok_s"]), vram(w), hl[:300]))
+        else:
+            P("| %s | - | %s | | %s |" % (lab, failed(tag) or "not run", hl[:300]))
+    P("")
+P("Real 4K prompt (`bench/prompt4k.txt`, up to 128 tokens, no MTP). **ChatML** rows wrap the prompt as one user turn with thinking closed "
+  "(`--parse-special`, same template as the needle prompts); **raw** rows are the plain text, which the chat-tuned Bonsai 2.5 ends at once. "
+  "The chat rows are the ones to compare. A run that generates nothing shows `0 tokens (stopped)`, never a speed.\n")
+P("| model | prompt | prompt tokens | generated tokens | finish | prefill tok/s | decode tok/s | peak VRAM MiB | RSS MiB | load s |")
+P("|---|---|---:|---:|---|---:|---:|---:|---:|---:|")
+for ptype, suffix in (("ChatML", "_chat"), ("raw", "")):
+    for lab, key in (("Bonsai 2", "b2"), ("Bonsai 2.5", "b25")):
+        tag = "%s_p4k%s_s0" % (key, suffix)
+        e, w, _ = get(tag)
+        if e:
+            P("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (lab, ptype, e.get("prompt_tokens", "-"), e.get("generated_tokens", "-"), e.get("finish", "-"),
+                                                                   f(e.get("prefill_tok_s"), 1), speed(e), vram(w), rss(w, e), f(e.get("load_s"), 1)))
+        elif failed(tag) or ptype == "ChatML" or os.path.exists(os.path.join(RAW, tag + ".err")):
+            P("| %s | %s | | | | | %s | | | |" % (lab, ptype, failed(tag) or "not run"))
+P("")
+
+# ------------------------------------------------------------------------------------------------ needle
+P("## 4. Needle and state round trip (prefill of the whole prompt, then the question from saved state)\n")
+P("| ctx | model | prefill tok/s | decode tok/s | peak VRAM MiB | RSS MiB | state MiB | answer | round trip |")
+P("|---:|---|---:|---:|---:|---:|---:|---|---|")
+def old_source(c):
+    """Recorded Bonsai 2 run for ctx c from an EARLIER build: (dir, tag) or None. 131072 prefers the more recent bonsai_local_10h run."""
+    cands = {65536: [("bonsai128k_v2", "PTQ1_0_ctx65536_statetest")],
+             131072: [("bonsai_local_10h", "m3_final_PTQ1_0_ctx131072_statetest"), ("bonsai128k_v2", "final_PTQ1_0_ctx131072_statetest")]}.get(c, [])
+    for d, t in cands:
+        if os.path.exists(os.path.join(BENCH_RES, d, t + ".txt")):
+            return d, t
+    return None
+
+
+old_used = []
+NEEDLE_C = sorted({int(m.group(1)) for fn in (os.listdir(RAW) if os.path.isdir(RAW) else []) for m in [re.match(r"b(?:2|25)_c(\d+)_statetest\.txt$", fn)] if m} |
+                  {65536, 131072})
+for c in NEEDLE_C:
+    for lab, key in (("Bonsai 2", "b2"), ("Bonsai 2.5", "b25")):
+        tag = "%s_c%d_statetest" % (key, c)
+        e, w, txt = get(tag)
+        dag = ""
+        if not txt and key == "b2" and old_source(c):
+            d, t = old_source(c)
+            e, w, txt = get(t, os.path.join(BENCH_RES, d))
+            if txt:
+                dag = " † (older build)"
+                old_used.append((c, "bench/results/%s/%s.txt" % (d, t), e.get("decode_tok_s") if e else None))
+        if not txt:
+            if key == "b25" and failed(tag):
+                P("| %d | %s | %s | | | | | | |" % (c, lab, failed(tag)))
+            continue
+        ans = "yes" if re.search(r"from file: .*MAGENTA-FALCON-42", txt) else "NO"
+        rt = "PASS" if "round trip: tokens identical" in txt and "PASS" in txt else "FAIL"
+        if e is None:
+            P("| %d | %s%s | %s | | | | | | |" % (c, lab, dag, failed(tag) or "no result"))
+            continue
+        hl = head_line(tag) if key == "b25" else []
+        note = " (LM head on the CPU)" if any(x.startswith("LM head: CPU") for x in hl) else (" (head on GPU, ctx lowered by the fit flag)" if any("ctx lowered" in x for x in hl) else "")
+        P("| %d | %s%s%s | %s | %s | %s | %s | %s | %s | %s |" % (c, lab, dag, note, f(e.get("prefill_tok_s"), 1), speed(e) + (" †" if dag else ""), vram(w), rss(w), f(e.get("state_mib"), 0), ans, rt))
+for c, src, dec in old_used:
+    P("\n† ctx %d, Bonsai 2: **not measured in this run.** Recorded run of an older engine build, source `%s` (decode %s tok/s). "
+      "Its decode tok/s is **not comparable** with the Bonsai 2.5 row or with the depth probe in section 3 (later optimisations; compare prefill, answer and round trip only). "
+      "Set `B2_LONG=1` to rerun Bonsai 2 here with the current build." % (c, src, f(dec)))
+P("")
+
+# ------------------------------------------------------------------------------------------------ mtp
+P("## 5. MTP race (256 tokens, ctx 4096; acceptance = draft_n_accepted / draft_n; lossless = same ids as the no-draft run)\n")
+P("Every cell is `decode tok/s (acceptance) [generated tokens]`. **5a** uses ChatML prompts (thinking closed, `--parse-special`) and is the main "
+  "table: Bonsai 2.5 is chat tuned and ends a raw text prompt at once, so only the chat rows compare the two models fairly. **5b** keeps the "
+  "raw-text rows of the first run. A run that generates nothing shows `0 tokens (stopped)`, never a speed.\n")
+WL = (("p512", "prompt512"), ("coding", "coding (LRU cache)"), ("id", "Indonesian"))
+CFG = [("b2_base", "B2, no MTP"), ("b2_r3", "B2 + r3 sidecar"), ("b2_uq4", "B2 + user head (uq4)"),
+       ("b25_base", "B2.5, no MTP"), ("b25_r3", "B2.5 + r3 sidecar"), ("b25_uq4", "B2.5 + uq4 sidecar"),
+       ("b25mtp_base", "B2.5-mtp file, no MTP"), ("b25mtp_builtin", "B2.5-mtp file, built-in head (Q4_0)"), ("b25head", "B2.5 + its head extracted as sidecar")]
+steps = sorted({m.group(1) for fn in (os.listdir(RAW) if os.path.isdir(RAW) else []) for m in [re.match(r"race_.*_s(\d)_", fn)] if m}) or ["2"]
+baseline_of = {"b2": "b2_base", "b25": "b25_base", "b25mtp": "b25mtp_base", "b25head": "b25_base"}
+ids_cache = {}
+
+
+def ids(tag):
+    if tag not in ids_cache:
+        e = get(tag)[0]
+        ids_cache[tag] = e.get("ids") if e else None
+    return ids_cache[tag]
+
+
+def race_table(prefix, label):
+    rows = []
+    for cfg, name in CFG:
+        for s in (["-"] if cfg.endswith("_base") else steps):
+            cells, ok, seen, empty = [], True, False, False
+            for w, _ in WL:
+                wk = prefix + w
+                tag = "race_%s_%s" % (cfg, wk) if s == "-" else "race_%s_s%s_%s" % (cfg, s, wk)
+                e = get(tag)[0]
+                if not e:
+                    cells.append(failed(tag) or "-"); ok = False if s != "-" else ok
+                    continue
+                seen = True
+                acc = "" if not e.get("draft_n") else " (%.1f %%)" % (100.0 * e["draft_n_accepted"] / e["draft_n"])
+                cells.append("%s%s [%s]" % (speed(e), acc, e.get("generated_tokens", "?")))
+                if s != "-":
+                    fam = cfg.split("_")[0]
+                    ref = ids("race_%s_%s" % (baseline_of.get(fam, fam + "_base"), wk))
+                    mine = ids(tag)
+                    if ref is None or mine is None or ref != mine:
+                        ok = False
+                    elif not ref:
+                        empty = True   # both runs generated nothing: identical but proves nothing
+            if not seen and all(c == "-" for c in cells):
+                continue
+            verdict = "n/a" if s == "-" else ("n/a (0 tokens)" if ok and empty else ("yes" if ok else "NO or missing"))
+            rows.append("| %s | %s | %s | %s |" % (name, s, " | ".join(cells), verdict))
+    if not rows:
+        return False
+    P("**%s**\n" % label)
+    P("| config | steps | " + " | ".join(n for _, n in WL) + " | lossless |")
+    P("|---|---|" + "---:|" * len(WL) + "---|")
+    for r in rows:
+        P(r)
+    P("")
+    return True
+
+
+if not race_table("chat_", "5a. ChatML prompts (main table)"):
+    P("_no ChatML race rows yet (run the `mtp` stage)._\n")
+race_table("", "5b. Raw text prompts (no chat template)")
+P("Lossless compares each MTP run with the `--gen-mtp-steps 0` run of the same main model and the same prompt type (ids must match exactly). "
+  "For the built-in head the baseline is the no-draft run of the same `-mtp` file. A built-in head row that shows `FAILED` means the engine "
+  "rejected the head; the extracted-sidecar row is the fallback.")
+P("")
+
+# ------------------------------------------------------------------------------------------------ intel
+P("## 6. Intelligence (llama-perplexity, same commands as `bench/results/bonsai/intel`)\n")
+
+
+def parse_lines(path):
+    d = {}
+    try:
+        for l in open(path, encoding="utf-8"):
+            m = re.match(r"(\S+): task=(\S+) n=(\d+) ngl=(\d+) score=\[(.*?)\] peak_vram=(\d+) MiB wall=(\d+) s (.*)$", l.strip())
+            if m:
+                d[m.group(1)] = dict(task=m.group(2), n=int(m.group(3)), ngl=int(m.group(4)), score=m.group(5), vram=int(m.group(6)), wall=int(m.group(7)), st=m.group(8))
+    except OSError:
+        pass
+    return d
+
+
+old = parse_lines(os.path.join(BENCH_RES, "bonsai", "intel", "run_lines.txt"))
+new = parse_lines(os.path.join(RES, "intel", "run_lines.txt"))
+
+
+def num(s, pat):
+    m = re.search(pat, s or "")
+    return float(m.group(1)) if m else None
+
+
+def metric(r, task):
+    if not r or not r["st"].startswith("OK") or r["score"] == "none":
+        return "-"
+    s = r["score"]
+    if task == "ppl":
+        return "%.3f" % num(s, r"PPL = ([\d.]+)")
+    if task == "kld":
+        return "%.4f / %.2f %%" % (num(s, r"Mean KLD: ([\d.]+)"), num(s, r"Same top p: ([\d.]+)"))
+    if task == "hellaswag":
+        return "%.1f (N=%d)" % (num(s, r"acc_norm ([\d.]+)"), r["n"])
+    v = num(s, r"Final \w+ score\(\d+ tasks\): ([\d.]+)")
+    if v is None:
+        v = num(s, r"Final result: ([\d.]+)")
+    return "-" if v is None else "%.1f (N=%d)" % (v, r["n"])
+
+
+rows = [("Qwen3.8 Q4_K_M", "qwen_%s", old, {"ppl": "kldbase"}), ("Bonsai 2 PTQ1_0", "ptq1_%s", old, {}), ("Bonsai 2 Q2_0", "q2_%s", old, {}), ("Bonsai 2.5 PTQ1_0", "b25_%s", new, {})]
+P("| model | WikiText-2 PPL | KLD vs Qwen Q4_K_M / same top-1 | HellaSwag acc_norm | Winogrande | ARC-Challenge | MMLU |")
+P("|---|---:|---:|---:|---:|---:|---:|")
+for name, pat, src, alias in rows:
+    cs = []
+    for task in ("ppl", "kld", "hellaswag", "winogrande", "arc", "mmlu"):
+        r = src.get(pat % alias.get(task, task))
+        if r is None and name == "Bonsai 2 PTQ1_0" and task in ("arc", "mmlu"):
+            r = new.get("b2_ptq1_%s" % task)
+        cs.append(metric(r, task) if name != "Qwen3.8 Q4_K_M" or task != "kld" else "reference")
+    P("| %s | %s |" % (name, " | ".join(cs)))
+P("\nBonsai 2 and Qwen rows are the earlier recorded runs (`bench/results/bonsai/intel`); Bonsai 2 PTQ1_0 ARC/MMLU were run now at the same N as Qwen. "
+  "Subsets are small (binomial standard error 3 to 5 points), so differences under about 5 points on a task are noise. ")
+for tag, r in sorted(new.items()):
+    if not r["st"].startswith("OK") or r["score"] == "none":
+        P("- `%s` failed: %s (log: `intel/%s.log`)" % (tag, r["st"], tag))
+try:
+    P("- llama.cpp build used for Bonsai 2.5: `%s`" % open(os.path.join(RES, "intel", "bin_choice.txt")).read().strip())
+except OSError:
+    P("- no llama.cpp build could run Bonsai 2.5 (see `intel/b25_ppl*.log`)")
+P("")
+
+# ------------------------------------------------------------------------------------------------ failures / size
+P("## 7. Recorded failures and notes\n")
+fails = sorted(fn for fn in (os.listdir(RAW) if os.path.isdir(RAW) else []) if fn.endswith(".fail.txt"))
+if not fails:
+    P("No run failed in the current results.")
+for fn in fails:
+    t = open(os.path.join(RAW, fn), encoding="utf-8", errors="replace").read().strip().splitlines()
+    msg = engine_error(fn[:-9]) or [x for x in t[2
+generated: :] if not x.startswith("---")][:2]
+    P("- `%s
+{"prompt_tokens":27896,"generated_tokens":16,"ids":[27365,413,524,830,25322,71563,871,24295,17,60,198,262,387,13252,59327,82],"text":":] if not x.startswith(\"---\")][:2]\n    P(\"- `%s","load_s":38.12,"prefill_s":327.28,"prefill_tok_s":85.236,"decode_s":0.64,"decode_tok_s":24.9741,"heap_allocs_in_decode_forward":0,"peak_rss_kb":752636,"rss_anon_kb":219824,"rss_file_kb":504572,"swap_used_kb_before":1058428,"swap_used_kb_after":1058428,"parity_failures":0,"logits_cos":-1.000000,"top1_match":false,"gpu_layers":64,"gpu_arena_mib":6271.6,"gpu_weights_mib":5440.4,"gpu_kv_mib":400.0,"vram_used_mib":6394.2,"kv":"iso3","dp4a_mask":11565060,"decode_gpu_s":0.620,"decode_cpu_layers_s":0.000,"decode_head_s":0.021,"mtp_steps":0,"cycles":0,"draft_n":0,"draft_n_accepted":0,"accept_hist":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"mtp_adaptive":1,"mtp_prefill_s":0.000,"prefill_main_s":327.280,"mtp_draft_s":0.000,"mtp_verify_s":0.000,"mtp_rollback_s":0.000,"stream_min_t":40,"verify_t":5,"verify_t_requested":17,"roll_t":0,"pld_enabled":0,"pld_hits":0,"pld_candidates":0,"mtp_fills":0,"pld_step_us":0.00,"ttft_s":327.281,"finish":"length","temperature":0.000,"ctx":32768,"reused_tokens":0,"state_load_s":0.000}
