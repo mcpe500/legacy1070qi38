@@ -1,0 +1,1 @@
+RK_CHECK gemv mismatching_floats=0 compared_floats=128827392
