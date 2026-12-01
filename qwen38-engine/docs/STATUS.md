@@ -12,11 +12,13 @@ Model utama: **Ternary Bonsai 2.5 27B `PTQ1_0`** (5,99 GB, 1,75 bit/bobot), 64 l
 
 | Skenario | Hasil | Sumber |
 |---|---|---|
-| Decode 102K (satu request ChatML 102.021 token, 256 token keluar), default | **16,46 tok/s** (60,7 ms/token) | E48, `bench/repro/` |
-| Decode 102K, `QWEN_ATTN_I8=1` (attention int8-K) | **18,2 tok/s** (54,8 ms/token) | E46–E48 |
+| Decode 102K (satu request ChatML 102.021 token, 256 token keluar), default, setelah sesi max-tps (2026-12-02) | **19,39 tok/s** (51,6 ms/token), ids identik | `bench/max_tps/RESULTS.md`, `bench/max_tps/results/final_repro102k_SUMMARY.md` |
+| Decode 102K, `QWEN_ATTN_I8=1` (attention int8-K), setelah sesi max-tps | **19,20 tok/s** (52,1 ms/token) | idem |
+| Decode 102K default / int8-K sebelum sesi max-tps | 16,46 / 18,2 tok/s (60,7 / 54,8 ms/token) | E48, `bench/repro/` |
 | Decode 102K, kernel sebelum E46 (`bb09b16`) | 16,06 tok/s (62,3 ms/token) | E45 |
 | Prefill 102K (101.957 token) | 55,4 tok/s (1.839,7 s) | E45 |
-| Decode 4K, ChatML coding, tanpa MTP / MTP 2 (head bawaan 2.5) | 26,65 / 44,13 tok/s (MTP lossless) | `bench/results/bonsai25_vs_2/lpg_kernels.md` |
+| Decode 4K, ChatML coding, tanpa MTP / MTP 2 (head bawaan 2.5), setelah sesi max-tps (2026-12-02) | 30,09 / 55,79 tok/s (MTP lossless) | `bench/max_tps/RESULTS.md` |
+| Decode 4K, ChatML coding, tanpa MTP / MTP 2, sebelum sesi max-tps | 26,65 / 44,13 tok/s (MTP lossless) | `bench/results/bonsai25_vs_2/lpg_kernels.md` |
 | Prefill prompt 4K nyata | 112,6 tok/s | idem |
 | Needle 32K + round-trip state | prefill 83,6, decode 18,94 tok/s, PASS | idem |
 | Kualitas (WikiText-2 PPL) | Bonsai 2.5 10,245 · Bonsai 2 8,000 · Qwen Q4_K_M 5,916 | `bench/results/bonsai25_vs_2/REPORT.md` |

@@ -4,7 +4,7 @@ Engine inferensi khusus (C++/CUDA, tanpa runtime llama.cpp saat inferensi) untuk
 27B** pada GTX 1070 Ti 8 GB (Pascal SM 6.1), Ryzen 5 2400G (Zen 1, AVX2), dan 16 GB DDR4.
 
 **Status 2026-11-29:** Stage 1–5 selesai; jalur Ternary Bonsai 2.5 dengan konteks **102K end-to-end** (prefill nyata + state
-save/load) berjalan **16,5 tok/s** (default, bit-identik dengan versi sebelumnya) atau **18,2 tok/s** dengan attention int8-K
+save/load) berjalan **19,4 tok/s** (default, ids identik dengan referensi; 16,5 sebelum sesi max-tps, ukuran 2026-12-02, `bench/max_tps/RESULTS.md`) atau **19,2 tok/s** dengan attention int8-K
 (`QWEN_ATTN_I8=1`, KLD di lantai noise FP32). Posisi lengkap dan kelengkapan: [`docs/STATUS.md`](docs/STATUS.md). Rantai riset
 (E1–E48): [`../spec/AGENTS/KIRO-USAGE.md`](../spec/AGENTS/KIRO-USAGE.md). Riwayat Stage 1–5: [`docs/AFK_STATUS.md`](docs/AFK_STATUS.md).
 
@@ -99,9 +99,9 @@ Prompt yang dipakai ikut di repo (`bench/repro/prompt102k_*.txt`, dicek sha256),
 
 | Konfigurasi | Decode | ids |
 |---|---:|---|
-| `fp32_ref` (`QWEN_FUSE_NORM=0 QWEN_ROT_V2=0`, kernel sebelum E46) | 16,09 tok/s | identik dengan referensi 256/256 |
-| `default` | 16,46 tok/s | identik 256/256 |
-| `int8` (`QWEN_ATTN_I8=1`) | 18,25 tok/s | identik 256/256 (KLD 3,65e-4 vs lantai noise 3,16e-4) |
+| `fp32_ref` (`QWEN_FUSE_NORM=0 QWEN_ROT_V2=0`, kernel sebelum E46) | 18,55 tok/s (2026-12-02; 16,09 sebelum max-tps) | identik dengan referensi 256/256 |
+| `default` | 19,39 tok/s (2026-12-02; 16,46 sebelum max-tps) | identik 256/256 |
+| `int8` (`QWEN_ATTN_I8=1`) | 19,20 tok/s (2026-12-02; 18,25 sebelum max-tps) | identik 256/256 (KLD 3,65e-4 vs lantai noise 3,16e-4, diukur sebelum max-tps) |
 
 ## Yang diimplementasikan
 
@@ -180,9 +180,11 @@ Setiap `.cu` wajib lulus `scripts/sass_gate.sh` (IDP.4A ada, 0 `HFMA2/HMUL2`).
 
 | Skenario | Hasil | Sumber |
 |---|---|---|
-| 102K decode, default / int8-K / sebelum E46 | 16,46 / 18,2 / 16,06 tok/s | `bench/repro/`, E45–E48 |
+| 102K decode, default / int8-K (2026-12-02, setelah max-tps) | 19,39 / 19,20 tok/s | `bench/max_tps/RESULTS.md` |
+| 102K decode, default / int8-K / sebelum E46 (sebelum max-tps) | 16,46 / 18,2 / 16,06 tok/s | `bench/repro/`, E45–E48 |
 | 102K prefill (101.957 token) | 55,4 tok/s | E45 |
-| 4K ChatML coding, tanpa MTP / MTP 2 | 26,65 / 44,13 tok/s, MTP lossless | [`bench/results/bonsai25_vs_2/lpg_kernels.md`](bench/results/bonsai25_vs_2/lpg_kernels.md) |
+| 4K ChatML coding, tanpa MTP / MTP 2 (2026-12-02, setelah max-tps) | 30,09 / 55,79 tok/s, MTP lossless | `bench/max_tps/RESULTS.md` |
+| 4K ChatML coding, tanpa MTP / MTP 2 (sebelum max-tps) | 26,65 / 44,13 tok/s, MTP lossless | [`bench/results/bonsai25_vs_2/lpg_kernels.md`](bench/results/bonsai25_vs_2/lpg_kernels.md) |
 | Prompt 4K nyata, prefill | 112,6 tok/s | idem |
 | Needle 32K + state round trip | prefill 83,6, decode 18,94 tok/s, PASS | idem |
 | WikiText-2 PPL | 2.5: 10,245 · Bonsai 2: 8,000 · Qwen Q4_K_M: 5,916 | [`bench/results/bonsai25_vs_2/REPORT.md`](bench/results/bonsai25_vs_2/REPORT.md) |
