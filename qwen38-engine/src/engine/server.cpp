@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <csignal>
 #include <thread>
@@ -182,12 +183,15 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
                     {"requests", n_requests.load()}};
     };
 
-    auto stats_of = [](const GenStats & st, double live_tg) {
+    // max_tokens_effective is the same clamp the Generator applies (ctx_max - prompt - 1), so a client can see
+    // that a large requested max_tokens was cut to the room the context had left.
+    auto stats_of = [](const GenStats & st, double live_tg, int max_req, int max_eff) {
         const int fresh = st.prompt_tokens - st.reused_tokens;
         return json{{"prompt_tokens", st.prompt_tokens}, {"reused_tokens", st.reused_tokens}, {"reuse", st.reuse},
                     {"completion_tokens", st.generated},
                     {"pp_tok_s", st.prefill_s > 0 ? fresh / st.prefill_s : 0.0}, {"prefill_s", st.prefill_s},
                     {"tg_tok_s", live_tg}, {"ttft_ms", st.ttft_s * 1000.0}, {"mtp_steps", st.mtp_steps},
+                    {"max_tokens_requested", max_req}, {"max_tokens_effective", max_eff},
                     {"draft_n", st.draft_n}, {"draft_accepted", st.draft_acc},
                     {"accept_pct", st.draft_n > 0 ? 100.0 * st.draft_acc / st.draft_n : 0.0},
                     {"pld_hits", st.pld_hits}, {"pld_candidates", st.pld_candidates}, {"mtp_fills", st.mtp_fills}, {"cycles", st.cycles}};
@@ -354,7 +358,8 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
             } else {
                 msg["content"] = full;
             }
-            json x = stats_of(st, st.decode_s > 0 ? st.generated / st.decode_s : 0.0);
+            json x = stats_of(st, st.decode_s > 0 ? st.generated / st.decode_s : 0.0, gp.max_tokens,
+                              std::max(1, std::min(gp.max_tokens, cfg.ctx_max - static_cast<int>(ids.size()) - 1)));
             x.update(stats_json());
             x["stop_matched"] = sf.hit() ? json(sf.matched()) : json(nullptr);
             x["mtp_adaptive"] = gp.mtp_adaptive;
@@ -437,7 +442,8 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
                 if (!rest.empty()) chunk(json{{"content", rest}}, nullptr, nullptr);
             }
             busy = false;
-            json x = stats_of(st, st.decode_s > 0 ? st.generated / st.decode_s : 0.0);
+            json x = stats_of(st, st.decode_s > 0 ? st.generated / st.decode_s : 0.0, gp.max_tokens,
+                              std::max(1, std::min(gp.max_tokens, cfg.ctx_max - static_cast<int>(ids.size()) - 1)));
             x.update(stats_json());
             x["phase"] = "done";
             x["stop_matched"] = sf.hit() ? json(sf.matched()) : json(nullptr);
