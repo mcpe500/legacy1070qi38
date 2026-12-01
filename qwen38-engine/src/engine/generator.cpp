@@ -9,17 +9,14 @@
 #include <stdexcept>
 
 #include "arena.hpp"
+#include "argmax.hpp"
 
 namespace {
 using Clock = std::chrono::steady_clock;
 double secs(Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double>(b - a).count(); }
 constexpr int H = 5120;
 
-int argmax(const float * v, int64_t n) {
-    int64_t best = 0;
-    for (int64_t i = 1; i < n; ++i) if (v[i] > v[best]) best = i;
-    return static_cast<int>(best);
-}
+int argmax(const float * v, int64_t n) { return argmax_first(v, n); }
 
 // Softmax probability of token `best` (the argmax) over n logits.
 float top1_prob(const float * v, int64_t n, int best) {
