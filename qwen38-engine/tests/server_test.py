@@ -182,10 +182,13 @@ try:
         check("final chunk: finish_reason, usage, telemetry", len(final) == 1 and final[0]["choices"][0]["finish_reason"] in ("stop", "length")
               and final[0]["usage"]["completion_tokens"] > 0)
         x = final[0]["x_stats"]
-        for k in ("pp_tok_s", "tg_tok_s", "ttft_ms", "accept_pct", "vram_mib", "rss_mib", "draft_n", "mtp_steps"):
+        for k in ("pp_tok_s", "tg_tok_s", "ttft_ms", "accept_pct", "vram_mib", "rss_mib", "draft_n", "mtp_steps",
+                  "max_tokens_requested", "max_tokens_effective"):
             check("x_stats.%s present" % k, k in x, x.get(k))
         check("x_stats values are plausible", x["ttft_ms"] > 0 and x["tg_tok_s"] > 0.2 and x["vram_mib"] < 7373 and x["rss_mib"] > 100,
               "ttft %.0f ms, tg %.2f, vram %.0f, rss %.0f" % (x["ttft_ms"], x["tg_tok_s"], x["vram_mib"], x["rss_mib"]))
+        check("x_stats max_tokens clamp report", x["max_tokens_requested"] == 12 and x["max_tokens_effective"] == 12,
+              "requested %s effective %s" % (x["max_tokens_requested"], x["max_tokens_effective"]))
 
         # ---- multi-turn with prefix reuse
         m1 = [{"role": "system", "content": "You are a terse assistant."}, {"role": "user", "content": "My name is Zorblax. Please remember it and reply with just OK."}]
@@ -253,8 +256,10 @@ try:
         live = [e["x_stats"] for e in evp if isinstance(e, dict) and e.get("x_stats", {}).get("phase") == "decode"]
         check("stream: live telemetry carries pld_hits and mtp_fills", len(live) > 0 and all("pld_hits" in x and "mtp_fills" in x for x in live), len(live))
         check("stream with PLD: text identical to non-stream", "".join(dp).strip() == t1_.strip())
-        st, j = post("/v1/chat/completions", chat(rep_prompt, max_tokens=8, pld=True, pld_max=9))
-        check("pld_max out of range -> 400", st == 400)
+        # the server accepts 1..16 (kPldMax, verification batch of 17 rows); 17 and 0 are out of range
+        st, j = post("/v1/chat/completions", chat(rep_prompt, max_tokens=8, pld=True, pld_max=17))
+        st0, _ = post("/v1/chat/completions", chat(rep_prompt, max_tokens=8, pld=True, pld_max=0))
+        check("pld_max out of range -> 400", st == 400 and st0 == 400, (st, st0))
 
         # ---- stop strings (OpenAI `stop`): cut before the first match, finish_reason "stop", never leaked across chunks
         st, jb = post("/v1/chat/completions", chat(prompt, max_tokens=30, temperature=0))

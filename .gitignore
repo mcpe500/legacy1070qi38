@@ -1,2 +1,4 @@
 __pycache__/
 *.pyc
+# local git worktrees used for parallel branches
+.worktrees/

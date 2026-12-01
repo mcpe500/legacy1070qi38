@@ -19,3 +19,5 @@ bench/results/**/*.vmstat
 bench/results/**/*.server.log
 bench/results/**/*.err
 tests/ref_full.std*
+# the engine's own runtime log written next to the test log
+*.log.server
