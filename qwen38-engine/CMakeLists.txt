@@ -87,6 +87,13 @@ target_include_directories(qwen38-engine PRIVATE src/engine src/cpu src/packer s
 target_link_libraries(qwen38-engine PRIVATE gpu_cuda qmat gguf_index ${GGML_CPU_LIB} ${GGML_LIB} ${GGML_BASE_LIB} CUDA::cudart pthread)
 set_target_properties(qwen38-engine PROPERTIES BUILD_RPATH "${LLAMA_BUILD}/bin")
 
+# Optional Rust host prototype (tools/rust_host, max-tps FEAT-002): C ABI over Engine / Tokenizer / Sampler.
+# Not part of the default build: `ninja -C build qwen38_rust_ffi`, then `cargo build --release -j 4` in tools/rust_host.
+add_library(qwen38_rust_ffi STATIC EXCLUDE_FROM_ALL
+  tools/rust_host/shim/shim.cpp src/engine/engine.cpp src/engine/tokenizer.cpp src/engine/alloc_guard.cpp src/engine/sampler.cpp src/cpu/cpu_ops.cpp)
+target_include_directories(qwen38_rust_ffi PRIVATE src/engine src/cpu src/packer src/cuda third_party "${LLAMA_SRC}/ggml/include")
+target_link_libraries(qwen38_rust_ffi PUBLIC gpu_cuda qmat gguf_index ${GGML_CPU_LIB} ${GGML_LIB} ${GGML_BASE_LIB} CUDA::cudart pthread)
+
 # Stage 3 foundation: shared host code (iso3 reference, fp16 bit helpers) and its test.
 add_library(iso3_ref STATIC src/common/iso3_ref.cpp)
 target_include_directories(iso3_ref PUBLIC src/common)
