@@ -423,3 +423,15 @@ Build = branch head (FEAT-003 kept changes + FEAT-RK commits), model Ternary-Bon
 ## E-M30. FEAT-004 summary
 
 No default changed: every candidate was either inside noise (thresholds, window, verify-t, sparse, threads, pinning), lossy (kv f32, QRES, other-model heads), or a loss (PLD, other heads, CPU head). Recommended opt-ins: `--cuda-graph 0` with MTP (+0.5-0.7 %, lossless), per-prompt thresholds k0.3/c0.95 for id-style prompts (+2.3 %, single prompt). Not implemented with reasons: tree/multi-draft (E-M26), MTP at 102K (E-M27), requantized b25 head (E-M25 point 5). Tables: `bench/max_tps/results/f4_table.txt`, `cfg_table.txt`.
+
+
+# FEAT-005: final after-run, regression, RESULTS.md (2026-12-02)
+
+## E-M31. Clean rebuild and final after-run (`bench/max_tps/run.sh final all`, `results/final_*`)
+
+- Hypothesis: the branch head (FEAT-003 + FEAT-RK + FEAT-004 commits, c536b0c) is faster than bd1a69b at every config with the same harness, same prompts, same VRAM, and the numbers match the FEAT-RK/FEAT-004 interleaved measurements.
+- Action: `ninja -C build clean && taskset -c 0-3 ninja -C build -j4` (125 steps, ok), then `bench/max_tps/run.sh final all` (noise x3, depth 32768/102400, prefill 4K/32K, MTP 3 prompts, QRES, looped T=2), one GPU job at a time. Then the same harness with `EXTRA_ENV="QWEN_RUST=7 QWEN_RUST_CUBIN=.../rk.cubin QWEN_RUST_PRO=1"` as tag `finalrust`.
+- Numbers (`results/final_summary.txt`, `results/finalrust_summary.txt`, medians for 4K): 4K 30.352 (base 28.024, +8.31 %), 32K 24.624 (+12.09 %), 102K 18.758 (+14.69 %), MTP 2 p512/coding/id 57.276 / 55.789 / 47.039 (+17.1 / +17.0 / +17.2 %), looped T=2 22.639 (+6.91 %), prefill 4K 115.75 (+5.2 %), 32K 90.30 (+2.8 %), QRES 32K / 102K 24.534 / 18.776; peak VRAM unchanged from base (max 7261 MiB at 102K, cap 7373). Rust opt-in (`QWEN_RUST=7`): 30.238 / 24.608 / 18.903, MTP 57.154 / 55.684 / 46.977: within -0.4 .. +0.8 % of C++, i.e. noise (single 102K run +0.77 % against FEAT-RK median -0.02 %).
+- Regression (`rk_gates.sh final`, `results/final_gates_summary.txt`): SASS gate PASS, 16 unit executables PASS, ids no MTP / MTP 2 / adaptive MTP 2 == base, server_test 66/69 (the 3 known mt_dot checks) and 69/69 with `QWEN_MT_DOT=0`, looped_invariants quick 0 failed. `repro_102k.sh N=256`: default 19.389, int8 19.200, fp32_ref 18.545 tok/s, ids identical 256/256 to the expected ids (`results/final_repro102k_SUMMARY.md`). Rust: ids no MTP and MTP 2 == base, RK_CHECK 0 mismatches (527007744 gemv, 201314304 attn, 4831543296 dn_rec floats), 102K repro identical 256/256 (default 19.330, `results/finalrust_repro102k_SUMMARY.md`).
+- Failure: the first `rk_gates.sh final` run stopped with "GPU busy" right after the SASS gate. Cause: a leftover compute process held the GPU for a moment (none listed a minute later); the rerun passed. Not a code failure.
+- Decision: no default changes in FEAT-005. Table and conclusions in `bench/max_tps/RESULTS.md`. Docs (README, docs/STATUS.md 102K and 4K rows, KIRO-USAGE pointer) updated only with numbers measured here.

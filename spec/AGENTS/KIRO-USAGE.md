@@ -757,6 +757,8 @@ bit-identik di data model nyata (QWEN_RUST_CHECK), opt-in `QWEN_RUST`. Rust tida
 (konversi fp16 tanpa cabang di attention: 102K +11,1 %, prolog GEMV, tekanan register dn_rec, ukuran blok konstan) dibawa balik ke C++ dan menjadi default (lossless, ids identik):
 4K +2,5 %, 32K +6,9 %, 102K +12,8 % dibanding FEAT-003. Ringkasan: `bench/max_tps/EXPERIMENT-LOG.md` E-RK10.
 
+FEAT-005 (hasil akhir, E-M31): tabel sebelum/sesudah bd1a69b vs cabang (4K 28,02 -> 30,35; 32K 21,97 -> 24,62; 102K 16,36 -> 18,76; MTP 2 +17 %; Rust opt-in sama dengan C++ dalam +-0,4 %), regresi penuh lulus: `qwen38-engine/bench/max_tps/RESULTS.md`.
+
 ---
 
 *Kisah di atas disusun ulang pada 28 Nov 2026 dengan membaca transkrip kedua sesi

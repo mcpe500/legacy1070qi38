@@ -1,0 +1,1 @@
+[PASS] dfly2_select: top-32 ties, window/sink, clamp, stride bound, group isolation, flag expansion (200 trials x2)
