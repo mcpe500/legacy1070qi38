@@ -116,7 +116,7 @@ struct GpuLayers::Impl {
     WMat eh_w;
     const float * mtp_hn = nullptr;
     float * h_lg = nullptr;      // pinned host logits [8][V]
-    int32_t * h_ids = nullptr;   // pinned host ids [8] of head_argmax
+    int32_t * h_ids = nullptr;   // pinned host ids [8] of head_argmax, then 8 floats: the winners' softmax probabilities
     int64_t hd_v = 0;
     size_t hd_bytes = 0;
     std::vector<LayerD> L;
@@ -582,8 +582,11 @@ struct GpuLayers::Impl {
     // Device argmax of the first n rows of hd_lg (E-M20). The key words and the ids live in the head_topk staging buffer hd_tk (8 x 256 int32),
     // which is never in use at the same time (head_topk and head_argmax are separate calls).
     unsigned long long * hd_keys() const { return reinterpret_cast<unsigned long long *>(hd_tk); }
-    int32_t * hd_ids() const { return hd_tk + 32; }
-    cudaError_t argmax_rows(int n) { return head_argmax(hd_lg, hd_v, n, hd_keys(), hd_ids(), st); }
+    int32_t * hd_ids() const { return hd_tk + 32; }            // [8] ids, then [8] floats (top-1 probabilities): one 64-byte copy
+    cudaError_t argmax_rows(int n, bool with_p = false) {
+        return with_p ? head_argmax_p(hd_lg, hd_v, n, hd_keys(), hd_ids(), reinterpret_cast<float *>(hd_tk + 40), st)
+                      : head_argmax(hd_lg, hd_v, n, hd_keys(), hd_ids(), st);
+    }
 
     bool use_dp4a(const WMat & W) const { return W.type != GT_Q8_0 && gemv_dp4a_supported(W.type) && ((cfg.dp4a_mask >> W.type) & 1u); }
 
@@ -1044,7 +1047,7 @@ GpuLayers::GpuLayers(const GgufIndex & ix, const GpuConfig & cfg, float rms_eps)
     CK(q8_scratch_alloc(m.q8, cfg.t_max, q8_in));
     CK(actq8_alloc(m.act, cfg.t_max, kFFN));
     CK(op_rope_table(m.rope_cos, m.rope_sin, cfg.ctx_max, m.theta_scale, m.st));
-    if (cfg.head) CK(cudaHostAlloc(reinterpret_cast<void **>(&m.h_ids), sizeof(int32_t) * 8, cudaHostAllocDefault));
+    if (cfg.head) CK(cudaHostAlloc(reinterpret_cast<void **>(&m.h_ids), sizeof(int32_t) * 16, cudaHostAllocDefault));
     if (cfg.head) CK(cudaHostAlloc(reinterpret_cast<void **>(&m.h_lg), sizeof(float) * 8 * static_cast<size_t>(m.hd_v), cudaHostAllocDefault));
     CK(cudaHostAlloc(reinterpret_cast<void **>(&m.h_stage), std::max(static_cast<size_t>(cfg.t_max) * kHidden, static_cast<size_t>(kVH) * kDH * kDH) * sizeof(float), cudaHostAllocDefault));
     reset();
@@ -1127,7 +1130,7 @@ void GpuLayers::forward(float * x_host, int T, int pos0, const std::function<voi
 bool GpuLayers::has_head() const { return p_->cfg.head; }
 bool GpuLayers::has_mtp() const { return p_->cfg.mtp; }
 
-void GpuLayers::mtp_forward(const float * concat_host, int T, int pos0, float * h_out, float * logits, int pos_kv, int32_t * ids) {
+void GpuLayers::mtp_forward(const float * concat_host, int T, int pos0, float * h_out, float * logits, int pos_kv, int32_t * ids, float * top1p) {
     Impl & m = *p_;
     if (!m.cfg.mtp) throw std::runtime_error("GpuLayers::mtp_forward: no MTP block on the GPU");
     if (T < 1 || T > m.cfg.t_max || pos0 < 0 || pos0 + T > m.cfg.ctx_max) throw std::runtime_error("GpuLayers::mtp_forward: T or position out of range");
@@ -1162,10 +1165,11 @@ void GpuLayers::mtp_forward(const float * concat_host, int T, int pos0, float * 
         if (!m.cfg.head) throw std::runtime_error("GpuLayers::mtp_forward: logits need the GPU LM head");
         m.quant_rot({&m.hd_w}, m.xn, kHidden, 1, 0);
         m.gemv(m.hd_w, m.xn, 1, m.hd_lg);
-        if (ids) {   // greedy draft: the id only (4 bytes instead of the 1 MB logits row)
-            CK(m.argmax_rows(1));
-            CK(cudaMemcpy(m.h_ids, m.hd_ids(), sizeof(int32_t), cudaMemcpyDeviceToHost));
+        if (ids) {   // greedy draft: the id (and the winner's probability for adaptive drafting) instead of the 1 MB logits row
+            CK(m.argmax_rows(1, top1p != nullptr));
+            CK(cudaMemcpy(m.h_ids, m.hd_ids(), sizeof(int32_t) * 16, cudaMemcpyDeviceToHost));
             ids[0] = m.h_ids[0];
+            if (top1p) *top1p = reinterpret_cast<const float *>(m.h_ids)[8];
         } else {
             const size_t nb = sizeof(float) * static_cast<size_t>(m.hd_v);
             CK(cudaMemcpy(m.h_lg, m.hd_lg, nb, cudaMemcpyDeviceToHost));

@@ -1161,7 +1161,7 @@ void Engine::mtp_prefill(const int32_t * tokens, const float * h_in, int T, int 
     gpu_->mtp_kv(bufA_, T, pos0, kcache_[16], vcache_[16]);
 }
 
-void Engine::mtp_forward(const int32_t * tokens, const float * h_in, int T, int pos0, float * h_out, float * logits, int pos_kv, int32_t * ids) {
+void Engine::mtp_forward(const int32_t * tokens, const float * h_in, int T, int pos0, float * h_out, float * logits, int pos_kv, int32_t * ids, float * top1p) {
     if (!mtp_ok_) throw std::runtime_error("mtp_forward: no MTP block loaded");
     if (T < 1 || T > cfg_.t_max || pos0 < 0 || pos0 + T > cfg_.ctx_max) throw std::runtime_error("mtp_forward: T or position out of range");
     // concat(rmsnorm(embedding, enorm), rmsnorm(h, hnorm)) -> eh_proj, then an ordinary attention + FFN block with its own KV.
@@ -1173,7 +1173,7 @@ void Engine::mtp_forward(const int32_t * tokens, const float * h_in, int T, int 
         rmsnorm(proj_, kHidden, mtp_enorm_, eps_, dst);
         rmsnorm(h_in + static_cast<int64_t>(t) * kHidden, kHidden, mtp_hnorm_, eps_, dst + kHidden);
     }
-    if (mtp_gpu_) { gpu_->mtp_forward(bufA_, T, pos0, h_out, logits, pos_kv, ids); return; }
+    if (mtp_gpu_) { gpu_->mtp_forward(bufA_, T, pos0, h_out, logits, pos_kv, ids, top1p); return; }
     qmatmul(*pool_, mtp_eh_, bufA_, T, x_, act_);
     attn_layer(64, mtp_L_, T, pos0);   // cache index 64 / 4 = 16
     ffn(mtp_L_, T);
@@ -1191,6 +1191,9 @@ void Engine::mtp_forward(const int32_t * tokens, const float * h_in, int T, int 
                 qmatmul(*pool_, lm_head_, hlast_, 1, logits, act_);
             }
         }
-        if (ids && logits) *ids = argmax_first(logits, n_vocab);   // CPU MTP block: the logits exist anyway
+        if (ids && logits) {   // CPU MTP block: the logits exist anyway
+            *ids = argmax_first(logits, n_vocab);
+            if (top1p) *top1p = top1_prob_host(logits, n_vocab, *ids);
+        }
     }
 }
