@@ -348,3 +348,78 @@ Final profile (`results/rk_profile_kernels_final.txt`, ms per decode token / sha
 
 Kept as default (lossless, ids identical, every one has an env switch that restores the previous behaviour): (1) `QWEN_ATTN_HWCVT` hardware fp16 scale conversion in the decode attention (102K +11.1 %, 32K +4.8 %); (2) `QWEN_LPG_PRO` fused LPG prologue, T = 1 (-0.95 % emulated token); (3) `QWEN_DN_VOL` + `QWEN_DN_CB` dn_rec register pressure and compile-time block sums, and the same block sum in `add_rmsnorm_v2` (dn_rec 43.9 -> 35.1 us per layer = 0.42 ms per token; the VOL step alone gave 4K +0.95 %). Rejected: GEMV weight pre-issue (PRO 3), dn_rec `__launch_bounds__(DH, 3)` alone, Rust as the default for any kernel.
 Rust: GEMV (T = 1, 3 variants incl. LM head), iso3 decode attention (T <= 8) and dn_rec (T <= 8) are ported (`tools/rust_kernels`), bit-identical on real data (0 mismatches of 261.5M / 99.9M / 2.40G floats at 4K, 22.1M / 226.2M / 1.81G with MTP 2), SASS gate clean, opt-in with `QWEN_RUST` + `QWEN_RUST_CUBIN`. Per kernel, Rust vs the C++ with the same tuning: GEMV 27.505 vs 27.460 ms (micro), attention 432.0 vs 431.2 us (32K) and 1228 vs 1225 us (102K), dn_rec 35.7 vs 35.1 us (engine); end to end the Rust build is 0.0 .. 0.3 % slower. **Every speed-up found while porting came from a source-level change that C++ can express (division-free prologue, branch-free fp16 conversion, a register-pressure fix, a compile-time block size); none from the language.** Rust is therefore not made default; the default kernels are the tuned C++ ones, and the Rust ports stay as a verified, documented alternative.
+
+# FEAT-004: speculative decoding and configuration experiments (2026-12-02)
+
+Build = branch head (FEAT-003 kept changes + FEAT-RK commits), model Ternary-Bonsai-2.5-27B-PTQ1_0, `taskset -c 0-3`, temp 0 seed 42, one GPU job at a time. GPU clocks during every config run (`results/cfg_*.clk`, 1 s poll): SM 1607 MHz steady (a few 1860-1885 MHz samples), 43 W, 64-65 C; throttle-reason bitmask 0 except one sample of 0x4 (SW power cap) and the idle sample; no thermal or HW slowdown. No sudo clock changes were made.
+
+## E-M25. MTP sweep, 25 configs x 3 prompts (`bench/max_tps/mtp_sweep.sh f4`, `results/f4_table.txt`)
+
+- Hypothesis: the default adaptive drafting (p_keep 0.5, p_cont 0.85, up to 4 drafts) is not the best point for every prompt; fixed steps 1/2/3, other thresholds, `--verify-t`, `--mtp-window`, `--pld 1`, `QWEN_MTP_SPARSE=1` and the Looped-Qwen3.8 heads (Q4_K_M, Q8_0) may be better.
+- Command: ctx 4096, `-n 256`, prompts p512_chat (the model stops after 50 tokens, so only 13-17 cycles: too small a sample to tune on), coding_chat, id_chat, `--mtp-gguf b25_head_blk64.gguf` plus the flags of the row. Base = `--mtp-steps 0`: 29.67 / 30.10 / 30.20 tok/s.
+- Lossless: **all 75 runs have ids equal to the `--mtp-steps 0` run of the same prompt** (`lossless=True` column).
+- Results, tok/s (speed-up vs base), accepted/drafted:
+
+| config | p512 (50 tok) | coding | id |
+|---|---|---|---|
+| default adaptive (k0.5 c0.85) | 55.54 (1.87x) 92.5 % | 54.42 (1.81x) 89.7 % | 47.80 (1.58x) 87.9 % |
+| fixed 2 (E-M24 row) | 57.49 | 55.86 (1.86x) | 47.11 |
+| fixed 1 / fixed 3 | 45.36 / 56.04 | 47.41 / 55.45 | 42.98 / 45.24 |
+| adaptive k0.3 c0.95 | 57.77 | 54.67 | **48.91 (1.62x)** |
+| adaptive k0.3 c0.70 | 53.73 | **56.56 (1.88x)** | 47.35 |
+| adaptive k0.3 c0.85 | 54.54 | 55.90 | 48.37 |
+| adaptive k0.7 c0.85 / c0.95 | 50.89 / 53.59 | 54.65 / 54.62 | 47.00 / 46.60 |
+| `--mtp-window` 64 / 256 | 55.41 / 54.87 | 54.41 / 54.43 | 47.85 / 47.82 |
+| `--verify-t` 3 / 5 (fixed 2) | 57.35 / 57.32 | 55.95 / 55.09 | 46.96 / 47.11 |
+| `--pld 1` (adaptive / fixed 2) | 55.40 / 52.72 | 48.07 / 49.18 | 41.81 / 38.62 |
+| `QWEN_MTP_SPARSE=1` (adaptive / fixed 2) | 55.36 / 57.37 | 54.35 / 55.85 | 47.82 / 47.13 |
+| Looped head Q4_K_M / Q8_0 (fixed 2) | 46.19 / 44.13 (71 %) | 44.30 / 43.13 (64-66 %) | 36.59 / 36.18 (49-50 %) |
+
+- Findings. (1) Best per prompt: p512 adaptive k0.3 c0.95 57.77 (+4.0 % vs default, 13 cycles), coding adaptive k0.3 c0.70 56.56 (+3.9 %), id adaptive k0.3 c0.95 48.91 (+2.3 %). The winners differ per prompt and the best-vs-default spread (2-4 %) is of the size of the draft-decision variance of a 256-token run (a different draft decision changes the cycle count by 1-3 of 70-100); the single setting with the best mean over the two long prompts is k0.3 c0.85 (+2.7 % coding, +1.2 % id, -1.8 % p512 on 50 tokens), a +1.5 % average. Below the bar for changing a default. **Default stays** (adaptive 0.5 / 0.85). (2) `--mtp-window`, `--verify-t`, `QWEN_MTP_SPARSE` change nothing beyond +-1 %. (3) `--pld 1` loses 10-20 % on chat prompts (acceptance 43-70 % vs 88-93 %: PLD candidates replace better MTP drafts). Rejected. (4) The Looped-Qwen3.8 heads (trained against another base) accept 49-71 % against 88-93 % for the Bonsai head: 20-25 % slower than no change. Rejected, as in `bench/looped_bonsai25` (#69). (5) A requantized (Q8/Q4) b25 head was not made: `inject_mtp_gguf.py --mtp-only-out` needs the BF16 safetensors of the b25 head which is not on this machine (only the already packed `b25_head_blk64.gguf`, 227.9 MiB, 15 tensors); the draft step is 0.9 s of a 5.1 s run (`mtp_draft_s` 0.899 vs `mtp_verify_s` 3.733 on coding), so even a free draft would give at most 17 %, and a lossy head would only lower acceptance. Not pursued.
+- Cost split (coding, adaptive): draft 0.899 s, verify 3.733 s, rollback 0.072 s of 4.7 s: verify GEMV time (E-M23) dominates, the drafts are 19 %.
+
+## E-M26. Multi-draft / tree at depth 1: estimate, not implemented (2026-12-02)
+
+- Read first: E47 (spec/AGENTS/KIRO-USAGE.md) is the multi-row attention verify experiment, not a tree; its rejection reason (QRES verify at 102K, no net gain) does not decide this question. Relevant facts are the accept histograms of the sweep (`accept_hist`, accepted tokens per cycle; fixed 2): id_chat [24, 15, 67] of 106 cycles: the first draft misses in 23 % of the cycles, coding [2, 9, 79]: 2 %, p512 [0, 1, 16].
+- Estimate for 2 candidates at depth 1 (top-2 of the head, one batched verify): it can only help in cycles where the first draft misses. Even if the second candidate were right in 40 % of those (generous for a head with 93-97 % top-1 acceptance on code), id_chat gains 0.4 x 24 = 10 tokens of 256 (+4 %), coding 0.4 x 2 = 1 (+0.4 %). The cost is certain: one more verify row (T 3 -> 4: 33.22 -> 41.47 ms emulated GEMV time, +25 % of the verify, E-M23) in every cycle, plus a second DeltaNet branch state (the recurrence is sequential, the two candidates need separate states, so the verify cannot be one T-row batch over a single state without per-row state forks and rollback of two paths) and tree attention masks. Expected net: loss on all three prompts. Decision: not implemented, expected gain below noise and below the cost of the extra row.
+
+## E-M27. MTP at depth (32768; 102400 does not fit) (2026-12-02)
+
+- 102400: with `--mtp-gguf` the plan puts the MTP block on the **CPU** ("MTP block: CPU (does not fit the VRAM budget)", arena 7233.9 MiB of 7373, prefill chunk lowered to 256); `~/qwen38-repro/prefix.state` was written without the MTP block and is refused by `--state-load` ("written by a different model or layout"). A GPU MTP at 102K is impossible in 7373 MiB (the no-MTP 102K run already needs 7261 MiB), a CPU MTP head would make every draft step a CPU matmul chain; a second 31 min prefill would not change that. Not measured, with the reason.
+- 32768: state saved with the MTP head loaded (`--ctx 32768 --mtp-gguf ... --gen-mtp-steps 0`, 27896 prompt tokens, 5 m 48 s, 6866 MiB), then `--state-load`, 128 tokens of the continuation prompt, `results/f4_d32k_*.json`:
+
+| attention | no MTP | MTP fixed 2 (acc) | MTP adaptive (acc) |
+|---|---:|---:|---:|
+| FP32 (default) | 25.880 | 31.393 (75/106 = 70.8 %) | 32.034 (73/88 = 83.0 %) |
+| `QWEN_ATTN_I8=1` | 25.889 | 31.463 (76/106) | 32.115 (77/90) |
+
+  MTP at 28K depth: 1.24x. QRES changes the output (ids differ from FP32 from token 13 on), its speed is the same here (+0.03 %): at 28K the attention is not the limiter (+2 % in the depth bench at 32768).
+- ids: MTP ids differ from the no-MTP ids at token 98 (FP32) and token 104 (QRES). Cause: verify rows go through a different attention/GEMV T path than T = 1 and two logits are within float rounding. This is **not caused by the branch**: `build_base` (bd1a69b) on the same state gives MTP ids == branch MTP ids and no-MTP ids == branch no-MTP ids (`f4_d32k_basebuild_*`), and base MTP != base no-MTP. At 4K depth all 75 runs are exactly lossless. Base build at 28K: 23.27 no MTP / 26.92 MTP 2; branch 25.88 / 31.39 (+11.2 % / +16.6 %).
+
+## E-M28. Configuration sweep, 4K decode and adaptive MTP (`bench/max_tps/cfg_sweep.sh`, `results/cfg_table.txt`) (2026-12-02)
+
+- LRU prompt, 128 tokens, 2 rounds per config, default = `--cuda-graph 1`, `--threads` default, kv iso3, `taskset -c 0-3`. Core layout: 4 cores x 2 threads, siblings (0,4); 0-3 are four different cores.
+
+| config | tok/s (2 runs) | vs def | ids |
+|---|---|---:|---|
+| default (first runs of the sweep, GPU still cold) | 30.124 / 30.308 | 1.000 | |
+| `--cuda-graph 0` | 30.218 / 30.486 | +0.4 % | equal |
+| `--kv f32` | 30.670 / 30.684 | +1.5 % | **differ** (not lossless) |
+| `--threads` 1 / 2 / 8 | 30.330 / 30.339 / 30.350 | +0.4 % | equal |
+| CPUs 0,2,4,6 / 0-7 / 0 only | 30.356 / 30.355 / 30.343 | +0.4 % | equal |
+| `--stream-min-t 0` / `--pin-stream 0` | 30.319 / 30.362 | +0.4 % | equal |
+| `--gpu-head 0` | 4.450 / 4.466 | 0.148x | equal |
+| MTP default / `--cuda-graph 0` | 49.88 / 50.09 vs 50.69 / 50.74 | +1.4 % | equal |
+| MTP `--threads 1` / CPUs 0,2,4,6 | 50.09-50.13 / 50.07-50.16 | +0.2 % | equal |
+
+- Reading: everything that does not touch the GPU path (threads, pinning, sibling choice, stream settings; all layers are on the GPU so streaming options are inert) is equal to the 0.05 % spread; the "+0.4 %" of all later runs over the first default runs is GPU warm-up of the first two jobs, not a setting. `--gpu-head 0` puts the 1 MB-per-token logits matmul on the CPU: 6.8x slower. `--kv f32` fits at 4K and is 1.5 % faster but not lossless (and 4x KV bytes), opt-in only. Prefill `--tmax` 128..1024 was swept in E-M19 (flat).
+- `--cuda-graph 0` with MTP, A/B interleaved, 3 rounds, adaptive MTP (`results/f4_graph*`): coding 54.42 / 54.60 / 54.49 -> **54.98 / 54.87 / 54.82 (+0.71 %)**, id 47.85 / 47.88 / 47.84 -> **48.16 / 48.09 / 48.08 (+0.54 %)**, ids equal in all 12 runs. Spread within a config 0.1-0.2 %, so the gain is real but tiny (a batch of 2-5 tokens replays a per-T graph, the eager path is slightly faster at those widths). Decision: default **not** changed (no-MTP T = 1 is unchanged, depth and server behaviour with graphs off were not re-verified); `--cuda-graph 0` recommended as a free opt-in with MTP.
+
+## E-M29. Looped T = 2 at 4K and MTP + loop regression row (2026-12-02)
+
+- `--loop-passes 2 --loop-adapter v3.1`, LRU prompt, 128 tokens, 3 runs: **22.566 / 22.546 / 22.634 tok/s (mean 22.582)** (bd1a69b 21.175, E-M24 22.026: +6.6 % over base). Regression row with the Bonsai head (`--mtp-gguf`, adaptive): 40.376 tok/s, 85/100 drafts accepted, ids equal to the no-MTP looped run.
+- Gates: `ids_run.sh` ids of build (`--mtp-steps 0`), build with MTP, and `build_base` all `cmp` equal (`results/f4_ids_{nomtp,mtp,base}.txt`); `tests/looped_invariants.sh quick`: 0 failed.
+
+## E-M30. FEAT-004 summary
+
+No default changed: every candidate was either inside noise (thresholds, window, verify-t, sparse, threads, pinning), lossy (kv f32, QRES, other-model heads), or a loss (PLD, other heads, CPU head). Recommended opt-ins: `--cuda-graph 0` with MTP (+0.5-0.7 %, lossless), per-prompt thresholds k0.3/c0.95 for id-style prompts (+2.3 %, single prompt). Not implemented with reasons: tree/multi-draft (E-M26), MTP at 102K (E-M27), requantized b25 head (E-M25 point 5). Tables: `bench/max_tps/results/f4_table.txt`, `cfg_table.txt`.
