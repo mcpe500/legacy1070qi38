@@ -235,3 +235,33 @@ Numbers are quoted only from result files. Every entry: hypothesis, command, num
 - Hypothesis: the global-memory activation reads (LDG through L1) cost more than the shared-memory ones (LDS), so staging as many whole groups as fit (sg = 80 / 56 / 48 of 136 groups at T = 3 / 4 / 5, multiple of 8 so a warp never straddles the boundary) in shared memory and reading the rest from global recovers part of the 52 % gap. Implemented as template flag `PS` (outputs bit-identical by construction: same bytes, same arithmetic).
 - Result (`QWEN_PTQ1_PS=0/1`, micro): ffn_down T = 3 161.5 -> 163.2 us, T = 4 206.3 -> 200.3 us, T = 5 245.5 -> 252.2 us; emulated token 33.00 -> 33.35, 40.91 -> 41.26, 50.42 -> 51.11 ms. **No gain.** Decision: rejected, code reverted.
 - Root cause (no counters, inference from the numbers): the global-vs-shared source is not the limiter. ffn_down has 160 row tiles for 38 resident blocks (2 per SM at 128 registers): 4.2 tiles per block means 5 rounds, 84 % utilisation (ffn_up: 544 tiles, 14.3 -> 15 rounds, 95 %), and each block's prologue (activation sums for TT x 544 Q8 blocks, recomputed by all 38 blocks) is 3.4 times longer than at in = 5120. Candidates for FEAT-004 / later: precomputed integer block sums from the rotate kernel (removes the prologue loop), and a finer work unit than a 4-row warp task. Not attempted here (the verify GEMV path is shared with the lossless MTP contract and the gain would be at most about 3 ms of a 50 ms cycle).
+
+## E-M24. FEAT-003 summary: what was kept, rejected, and the before/after table (2026-12-01)
+
+Before = `build_base` (bd1a69b, `results/base_*`), after = branch build `results/new_*` (one `run.sh new all` pass, same harness, one GPU job at a time). Depth bench of the base build is 1.6 % slower for host-argmax codegen reasons (E-M9), so the 32K / 102K deltas include about 1.6 % of that.
+
+| config | base tok/s | new tok/s | delta | VRAM MiB base/new |
+|---|---:|---:|---:|---|
+| 4K decode, no MTP (median of 3) | 28.024 | 29.593 | +5.60 % | 6037/6037 |
+| 32K depth decode | 21.967 | 23.040 | +4.88 % | 6395/6395 |
+| 102K depth decode | 16.355 | 16.727 | +2.27 % | 7261/7261 |
+| MTP 2 p512 (adaptive 0) | 48.917 | 56.072 | +14.63 % | 6499/6499 |
+| MTP 2 coding | 47.699 | 54.614 | +14.50 % | 6499/6499 |
+| MTP 2 id | 40.123 | 46.003 | +14.65 % | 6499/6499 |
+| QRES int8 32K | 23.336 | 23.806 | +2.02 % | 6395/6395 |
+| QRES int8 102K | 18.069 | 18.313 | +1.35 % | 7261/7261 |
+| looped T=2 4K | 21.175 | 22.026 | +4.02 % | 6373/6371 |
+| prefill 4K (pp tok/s, one run, +-3 % run noise) | 110.05 | 113.36 | +3.0 % | 6037/6037 |
+| prefill 32K (pp tok/s) | 87.83 | 84.75 | -3.5 % single run; paired rerun `pf32.sh` (2 rounds each, `results/pf32*`): base 86.427 / 85.110, new 85.236 / 84.964 = -0.8 % | 6395/6395 |
+
+Prefill kernels (T > 5) were not changed by any kept experiment; the 32K prefill spread between the two builds is inside the run-to-run spread of that config (base alone: 87.83, 86.43, 85.11).
+repro_102k N=256 (`results/new_repro102k_SUMMARY.md`, state reused): fp32_ref 16.422, **default 16.991 tok/s (base 16.413, +3.5 %)**, int8 18.885 (base 18.198, +3.8 %); ids identical to the expected ids (256/256) in all three.
+
+Kept (all default on, each with an env switch that restores the bd1a69b behaviour, all lossless):
+1. T = 1 LPG GEMV with 3 persistent blocks per SM (`QWEN_PTQ1_BPS3=0` off) + one launch for GEMVs that share an input (`QWEN_FUSE_GEMV=0` off): 4K +1.33 % (E-M13, E-M14).
+2. AVX2 first-maximum argmax on the host (`QWEN_ARGMAX_SCALAR=1` off): +0.37 % no MTP, about +1 % MTP (E-M16).
+3. Greedy argmax and the draft probability on the device (`QWEN_GPU_ARGMAX=0` off): +3.81 % no MTP, MTP 2 +12.7 %, adaptive MTP +17 .. +19 % (E-M20, E-M21). Largest gain: the logits copy over the x1 PCIe link cost 1.2 ms per token.
+Rejected with numbers: silu folded into the rotation (+0.03 %), wide 16-byte weight loads (-0.6 %), graph branch for alpha/beta (-0.12 %), weight prefetch (no gain beyond the occupancy effect), partial activation staging at T >= 3 (no gain), exact-I2F in the prefill GEMV (no gain), prefill chunk size 128..1024 and `QWEN_PTQ1_PREFILL_LPG` / `QWEN_PTQ1_TILE` (flat or worse). Attention at depth: no lossless change found in the existing sweeps (E4-E23), QRES stays opt-in (lossy).
+
+Regression gates on the final build: `scripts/sass_gate.sh` PASS (`results/new_sass_gate.txt`); unit tests (`results/new_unit_summary.txt`): ternary_ab_test 180/180, ptq1_lpg_test 57/57, ptq1_multi_test 35/35, head_argmax_test 1100 rows, argmax_test 32580, dn_rollback_test 9/9, attn_long_test PASS (131072), verify_t17_test 32/32, foundation / mt_dot / dfly2 / loop_adapter / stop_filter PASS; ids LRU 128 no MTP, MTP 2, adaptive MTP 2 equal to base (`results/final_ids_*.txt`); `tests/server_test.py` 66/69 (the 3 pre-existing mt_dot sampling checks) and 69/69 with `QWEN_MT_DOT=0` (`results/new_server_test*.txt`), identical to bd1a69b; `tests/looped_invariants.sh quick` 35 PASS, 0 FAIL (`results/new_looped_invariants_quick.txt`).
+Open for FEAT-004 / later: the verify width GEMV at T >= 3 (E-M23), skipping the 20 KB hidden-state D2H when everything runs on the GPU (about 55 us per token, 0.16 %), rollback/snapshot copies (D2D 3 MB per DeltaNet layer, 2.7 % of an MTP cycle).
