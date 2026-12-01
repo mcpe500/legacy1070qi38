@@ -121,7 +121,7 @@ public:
     // positions (see src/engine/main.cpp for the pairing). Fills the MTP KV; the last row's hidden state (after the head norm)
     // goes to h_out and its logits to logits (either may be null). pos_kv = last position with a real target KV
     // (QWEN_MTP_SHARED_KV=1 zero-shot shared-KV mode, issue #70 P0.d); -1 = pos0.
-    void mtp_forward(const int32_t * tokens, const float * h_in, int T, int pos0, float * h_out, float * logits, int pos_kv = -1, int32_t * ids = nullptr);   // ids: greedy draft token (device argmax with the GPU MTP block)
+    void mtp_forward(const int32_t * tokens, const float * h_in, int T, int pos0, float * h_out, float * logits, int pos_kv = -1, int32_t * ids = nullptr, float * top1p = nullptr);   // ids: greedy draft token (device argmax with the GPU MTP block), top1p: its softmax probability
     // Prefill of the MTP KV only (no output): on the GPU when prefill streaming is available and T >= stream_min_t, else mtp_forward.
     void mtp_prefill(const int32_t * tokens, const float * h_in, int T, int pos0);
     // Host copy of one target layer's device K/V cache, positions 0..n-1 (--dump-kv63); throws when the layer is not on the GPU.

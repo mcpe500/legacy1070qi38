@@ -5,6 +5,7 @@
 #pragma once
 #include <immintrin.h>
 
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 
@@ -44,4 +45,13 @@ inline int argmax_first(const float * v, int64_t n) {
 #else
     return argmax_scalar_ref(v, n);
 #endif
+}
+
+// Softmax probability of the winner `best` over n logits: 1 / sum_i exp(v_i - v_best) with double accumulation (the draft probability of the
+// adaptive MTP drafter; same expression as top1_prob in generator.cpp).
+inline float top1_prob_host(const float * v, int64_t n, int best) {
+    const float mx = v[best];
+    double s = 0;
+    for (int64_t i = 0; i < n; ++i) s += std::exp(static_cast<double>(v[i] - mx));
+    return static_cast<float>(1.0 / s);
 }
