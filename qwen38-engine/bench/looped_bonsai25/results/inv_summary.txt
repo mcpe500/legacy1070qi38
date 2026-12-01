@@ -21,11 +21,16 @@ PASS a T=2 state is refused by a T=3 engine : rc=1
 PASS a T=2 state loads into a T=2 engine
 PASS server multi-turn at --loop-passes 2: prefix reused, answer == full prefill : PASS reused 30 of 55 | cached answer 'Zorblax' | full prefill answer 'Zorblax'
 PASS server completion at --loop-passes 2 : <think> We need answer user: "Write a Python class LRUCache 
-PASS server /v1/state/save at --loop-passes 2 : {"bytes":197572480,"path":"/tmp/loop_srv.state","seconds":0.515228639,"status":"ok","tokens":91}
-PASS server answer after --state-load equals the first answer : reused_tokens=0
+PASS server /v1/state/save at --loop-passes 2 : {"bytes":196564480,"path":"/tmp/loop_srv.state","seconds":0.508297173,"status":"ok","tokens":28}
+PASS after --state-load the next turn continues from the loaded state (all saved tokens reused, remembered) : PASS reused 28 (prefix) of 55, saved 28 | answer 'ORCHID-77'
+PASS server answer after --state-load equals the first answer (fresh prompt)
 PASS --loop-passes 2 --ctx 110000 is refused with the largest fitting context : largest context that fits: 86016
 PASS --fit-ctx-for-gpu-head 1 lowers the context for the loop : ctx lowered from 110000 to 86016
 PASS --loop-passes 2 --gpu-layers 40 is refused
 PASS a missing adapter file is refused
 PASS --loop-passes 9 is refused
+PASS --loop-active 2 is refused : error: --loop-active must be 1..1
+PASS --loop-passes 2 --loop-active 3 is refused : error: --loop-active must be 1..2
+PASS --loop-cd-ref last is refused : error: --loop-cd-ref must be prev or first
+PASS --loop-cd-omega nan is refused : error: --loop-cd-omega must be a finite number
 ---- 0 failed

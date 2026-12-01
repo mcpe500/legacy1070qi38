@@ -104,18 +104,20 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
     if (nblocks == 64 && cfg_.mtp_steps > 0 && cfg_.mtp_gguf.empty())
         std::fprintf(stderr, "mtp: blk.64 absent (Ternary Bonsai), draft head disabled (PLD runs on the draft path too: add --mtp-gguf)\n");
     if (cfg_.loop_passes < 1 || cfg_.loop_passes > 4) throw std::runtime_error("--loop-passes must be 1..4");
+    // checked for every pass count, so a bad loop option is refused even at --loop-passes 1 instead of being ignored silently
+    if (cfg_.loop_active < 0 || cfg_.loop_active > cfg_.loop_passes) throw std::runtime_error("--loop-active must be 1.." + std::to_string(cfg_.loop_passes));
+    if (cfg_.loop_cd_ref != "prev" && cfg_.loop_cd_ref != "first") throw std::runtime_error("--loop-cd-ref must be prev or first");
+    if (!std::isfinite(cfg_.loop_cd_omega)) throw std::runtime_error("--loop-cd-omega must be a finite number");
     if (cfg_.loop_passes > 1) {
         if (cfg_.gpu_layers != 64 && cfg_.gpu_layers != -1)
             throw std::runtime_error("--loop-passes " + std::to_string(cfg_.loop_passes) + " needs every layer on the GPU (--gpu-layers 64 or auto), not " +
                                      std::to_string(cfg_.gpu_layers));
         if (cfg_.gpu_head == 0) throw std::runtime_error("--loop-passes > 1 needs the LM head on the GPU (not --gpu-head 0)");
-        if (cfg_.loop_cd_ref != "prev" && cfg_.loop_cd_ref != "first") throw std::runtime_error("--loop-cd-ref must be prev or first");
         cfg_.gpu_layers = 64;   // auto means all 64 here: the loop has no partial-GPU form
         cfg_.gpu_head = 1;
         loop_ad_ = loopad::Adapter::open(cfg_.loop_adapter, cfg_.loop_map_identity ? loopad::HeadMap::Identity : loopad::HeadMap::Derived);
         loop_fp_ = loop_ad_->fingerprint();
         loop_bytes_ = static_cast<uint64_t>(loop_ad_->tensor_bytes());
-        if (cfg_.loop_active < 0 || cfg_.loop_active > cfg_.loop_passes) throw std::runtime_error("--loop-active must be 1.." + std::to_string(cfg_.loop_passes));
         loop_act_ = cfg_.loop_active ? cfg_.loop_active : cfg_.loop_passes;
     }
     expect(ix, "qwen35.embedding_length", kHidden);

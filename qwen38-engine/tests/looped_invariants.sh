@@ -108,7 +108,8 @@ run_engine "$R/inv_state_ok" --ctx 4096 -f "$PROMPT" --parse-special -n 4 --loop
 [ $rc4 -eq 0 ] && pass "a T=2 state loads into a T=2 engine" || fail "a T=2 state loads into a T=2 engine" "rc=$rc4"
 rm -f /tmp/loop_base.state /tmp/loop_T2.state
 
-# ---- 6. server at --loop-passes 2: completion, /v1/state/save, restart with --state-load gives the same answer and reuses the prefix
+# ---- 6. server at --loop-passes 2: completion, multi-turn prefix reuse, /v1/state/save, restart with --state-load: the next turn
+# continues from the loaded state (prefix reused, the model remembers it) and a fresh request gives the same answer as before
 SPORT=8791
 PROMPT_JSON='{"model":"x","messages":[{"role":"user","content":"Write a Python class LRUCache with get and put in O(1)."}],"max_tokens":24,"temperature":0,"seed":42}'
 start_server() {   # $1 = log base, rest = extra args
@@ -119,13 +120,14 @@ start_server() {   # $1 = log base, rest = extra args
   for _ in $(seq 1 240); do curl -s "http://127.0.0.1:$SPORT/health" >/dev/null 2>&1 && return 0; kill -0 $SPID 2>/dev/null || return 1; sleep 1; done
   return 1
 }
+rm -f /tmp/loop_srv.state "$R/inv_server_memo.json"
 if start_server "$R/inv_server1" --state-save /tmp/loop_srv.state; then
   curl -s -m 600 -H 'content-type: application/json' -d "$PROMPT_JSON" "http://127.0.0.1:$SPORT/v1/chat/completions" > "$R/inv_server_c1.json"
-  curl -s -m 600 -X POST "http://127.0.0.1:$SPORT/v1/state/save" > "$R/inv_server_save.json"
-  # multi-turn on the same server: the cached prefix (the per-pass caches included) is reused, and the answer equals a full prefill
-  python3 - "$SPORT" "$R/inv_server_mt.txt" <<'PY'
+  # multi-turn on the same server: the cached prefix (the per-pass caches included) is reused, and the answer equals a full prefill.
+  # The last request (the memo turn) is what /v1/state/save writes; the shutdown save afterwards writes the same session.
+  python3 - "$SPORT" "$R/inv_server_mt.txt" "$R/inv_server_memo.json" <<'PY'
 import http.client, json, sys
-port, out = int(sys.argv[1]), sys.argv[2]
+port, out, memo = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 def post(body):
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=900)
     c.request("POST", "/v1/chat/completions", json.dumps(body), {"content-type": "application/json"})
@@ -139,18 +141,34 @@ j3 = post(dict(b, messages=m2, cache_prompt=False))
 a2, a3 = j2["choices"][0]["message"]["content"], j3["choices"][0]["message"]["content"]
 ok = j2["x_stats"]["reused_tokens"] > 0 and j3["x_stats"]["reused_tokens"] == 0 and a2 == a3
 open(out, "w").write("%s reused %s of %s | cached answer %r | full prefill answer %r\n" % ("PASS" if ok else "FAIL", j2["x_stats"]["reused_tokens"], j2["x_stats"]["prompt_tokens"], a2, a3))
+mm = [{"role": "user", "content": "Remember the code word ORCHID-77. Reply with OK."}]
+am = post(dict(b, messages=mm))["choices"][0]["message"]["content"]
+json.dump({"messages": mm + [{"role": "assistant", "content": am}]}, open(memo, "w"))
 PY
   head -c 300 "$R/inv_server_mt.txt" | grep -q '^PASS' && pass "server multi-turn at --loop-passes 2: prefix reused, answer == full prefill" "$(head -c 160 "$R/inv_server_mt.txt")" || fail "server multi-turn at --loop-passes 2" "$(head -c 200 "$R/inv_server_mt.txt")"
+  curl -s -m 600 -X POST "http://127.0.0.1:$SPORT/v1/state/save" > "$R/inv_server_save.json"
   kill -INT $SPID; wait $SPID 2>/dev/null
   c1="$(python3 -c "import json,sys;print(json.load(open('$R/inv_server_c1.json'))['choices'][0]['message']['content'])" 2>/dev/null)"
   [ -n "$c1" ] && pass "server completion at --loop-passes 2" "$(echo "$c1" | head -c 60 | tr '\n' ' ')" || fail "server completion at --loop-passes 2"
   grep -q '"status":"ok"' "$R/inv_server_save.json" && [ -s /tmp/loop_srv.state ] && pass "server /v1/state/save at --loop-passes 2" "$(cat "$R/inv_server_save.json" | head -c 120)" || fail "server /v1/state/save at --loop-passes 2" "$(head -c 200 "$R/inv_server_save.json")"
-  if start_server "$R/inv_server2" --state-load /tmp/loop_srv.state; then
+  if [ -s "$R/inv_server_memo.json" ] && start_server "$R/inv_server2" --state-load /tmp/loop_srv.state; then
+    python3 - "$SPORT" "$R/inv_server_load.txt" "$R/inv_server_memo.json" "$R/inv_server_save.json" <<'PY'
+import http.client, json, sys
+port, out, memo, save = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
+c = http.client.HTTPConnection("127.0.0.1", port, timeout=900)
+msgs = json.load(open(memo))["messages"] + [{"role": "user", "content": "What was the code word? Reply with only the code word."}]
+c.request("POST", "/v1/chat/completions", json.dumps({"model": "x", "max_tokens": 12, "temperature": 0, "seed": 42, "enable_thinking": False,
+          "messages": msgs}), {"content-type": "application/json"})
+j = json.loads(c.getresponse().read())
+x, ans, saved = j["x_stats"], j["choices"][0]["message"]["content"], json.load(open(save)).get("tokens", 0)
+ok = x["reused_tokens"] > 0 and x["reused_tokens"] == saved and "ORCHID" in ans
+open(out, "w").write("%s reused %s (%s) of %s, saved %s | answer %r\n" % ("PASS" if ok else "FAIL", x["reused_tokens"], x.get("reuse"), x["prompt_tokens"], saved, ans))
+PY
+    head -c 300 "$R/inv_server_load.txt" | grep -q '^PASS' && pass "after --state-load the next turn continues from the loaded state (all saved tokens reused, remembered)" "$(head -c 160 "$R/inv_server_load.txt")" || fail "after --state-load the next turn continues from the loaded state" "$(head -c 200 "$R/inv_server_load.txt")"
     curl -s -m 600 -H 'content-type: application/json' -d "$PROMPT_JSON" "http://127.0.0.1:$SPORT/v1/chat/completions" > "$R/inv_server_c2.json"
     kill -INT $SPID; wait $SPID 2>/dev/null
     c2="$(python3 -c "import json,sys;print(json.load(open('$R/inv_server_c2.json'))['choices'][0]['message']['content'])" 2>/dev/null)"
-    reused="$(python3 -c "import json;print(json.load(open('$R/inv_server_c2.json'))['x_stats']['reused_tokens'])" 2>/dev/null)"
-    [ -n "$c2" ] && [ "$c1" = "$c2" ] && pass "server answer after --state-load equals the first answer" "reused_tokens=$reused" || fail "server answer after --state-load equals the first answer" "reused=$reused"
+    [ -n "$c2" ] && [ "$c1" = "$c2" ] && pass "server answer after --state-load equals the first answer (fresh prompt)" || fail "server answer after --state-load equals the first answer"
   else
     fail "server restart with --state-load at --loop-passes 2"
   fi
@@ -170,6 +188,12 @@ run_engine "$R/inv_plan_noad" --ctx 4096 -n 1 -p hi --loop-passes 2 --loop-adapt
 [ $rc -ne 0 ] && pass "a missing adapter file is refused" || fail "missing adapter refusal" "rc=$rc"
 run_engine "$R/inv_plan_p9" --ctx 4096 -n 1 -p hi --loop-passes 9; rc=$?
 [ $rc -ne 0 ] && pass "--loop-passes 9 is refused" || fail "--loop-passes 9 refusal" "rc=$rc"
+# loop options are validated at every pass count (not ignored at --loop-passes 1)
+for bad in "--loop-active 2" "--loop-passes 2 --loop-active 3" "--loop-cd-ref last" "--loop-cd-omega nan"; do
+  tag="$(echo "$bad" | tr -c 'a-z0-9' '_')"
+  run_engine "$R/inv_plan_bad$tag" --ctx 4096 -n 1 -p hi $bad; rc=$?
+  [ $rc -ne 0 ] && grep -q "loop-" "$R/inv_plan_bad$tag.err" && pass "$bad is refused" "$(grep -o 'error: .*' "$R/inv_plan_bad$tag.err" | head -1)" || fail "$bad refusal" "rc=$rc"
+done
 
 # ---- 8. mapping experiment: NLL of the first 2048 tokens of README.md, derived head mapping vs identity (not shipped: test-only flag)
 if [ "${1:-}" != "quick" ]; then
