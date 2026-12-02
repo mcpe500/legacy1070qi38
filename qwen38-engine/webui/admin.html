@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qwen38-engine · admin</title>
+<style>
+:root{
+  --mask:#0E110F;--mask-cu:#18201B;--silk:#E6E8DE;--silk-dim:#9DA399;
+  --gold:#CFA44C;--gold-idle:#6E5C33;--amber:#E8863A;
+  --die:#262C31;--laser:#929DA5;--fault:#E4544B;--line:#2A312B;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--mask);color:var(--silk);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{padding:16px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:20px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+header h1{font-size:16px;font-weight:600;color:var(--silk)}
+header .sub{color:var(--silk-dim);font-size:12px}
+header a{margin-left:auto;color:var(--silk-dim);font-size:12px;text-decoration:none}
+header a:hover{color:var(--gold)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.card{background:var(--mask-cu);border:1px solid var(--line);border-radius:8px;padding:16px}
+.card h2{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--silk-dim);margin-bottom:12px}
+.kv{display:flex;justify-content:space-between;align-items:baseline;padding:3px 0;border-bottom:1px solid var(--line);font-size:13px}
+.kv:last-child{border-bottom:none}
+.kv .k{color:var(--silk-dim);font-size:12px}
+.kv .v{color:var(--silk);font-weight:500;font-variant-numeric:tabular-nums}
+.kv .v.live{color:var(--amber)}
+.badge{display:inline-block;padding:1px 7px;border-radius:3px;font-size:11px;font-weight:600;letter-spacing:.04em}
+.badge.on{background:color-mix(in srgb,var(--amber) 15%,transparent);color:var(--amber);border:1px solid color-mix(in srgb,var(--amber) 40%,transparent)}
+.badge.off{background:color-mix(in srgb,var(--gold-idle) 15%,transparent);color:var(--silk-dim);border:1px solid color-mix(in srgb,var(--gold-idle) 40%,transparent)}
+.badge.ok{background:color-mix(in srgb,var(--gold) 15%,transparent);color:var(--gold);border:1px solid color-mix(in srgb,var(--gold) 40%,transparent)}
+.badge.err{background:color-mix(in srgb,var(--fault) 15%,transparent);color:var(--fault);border:1px solid color-mix(in srgb,var(--fault) 40%,transparent)}
+.bar-wrap{background:var(--die);border-radius:3px;height:6px;margin-top:4px;overflow:hidden}
+.bar-fill{height:100%;background:var(--amber);border-radius:3px;transition:width .4s}
+.bar-fill.ok{background:var(--gold)}
+.url-box{background:var(--die);border:1px solid var(--line);border-radius:5px;padding:8px 10px;font-family:monospace;font-size:13px;color:var(--silk);word-break:break-all;margin:8px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+button{background:var(--mask-cu);color:var(--silk);border:1px solid var(--line);border-radius:6px;padding:7px 14px;cursor:pointer;font:inherit;font-size:13px;min-height:36px}
+button:hover{border-color:var(--gold);color:var(--gold)}
+button.primary{background:var(--gold);color:var(--mask);border-color:var(--gold);font-weight:600}
+button.primary:hover{background:color-mix(in srgb,var(--gold) 85%,white)}
+button:disabled{opacity:.45;cursor:default}
+.key-box{display:flex;align-items:center;gap:8px;margin:8px 0}
+.key-val{flex:1;background:var(--die);border:1px solid var(--line);border-radius:5px;padding:6px 10px;font-family:monospace;font-size:13px;color:var(--silk);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.notice{background:color-mix(in srgb,var(--fault) 10%,transparent);border:1px solid color-mix(in srgb,var(--fault) 40%,transparent);border-radius:5px;padding:8px 12px;color:var(--fault);font-size:13px;margin-top:8px}
+.notice.warn{background:color-mix(in srgb,var(--amber) 8%,transparent);border-color:color-mix(in srgb,var(--amber) 35%,transparent);color:var(--amber)}
+#qr-wrap{margin-top:12px;text-align:center}
+#qr-wrap svg{max-width:200px;width:100%;height:auto}
+canvas.spark{display:block;width:100%;height:48px;margin-top:6px}
+.stat-big{font-size:28px;font-weight:700;color:var(--amber);font-variant-numeric:tabular-nums;line-height:1}
+.stat-unit{font-size:12px;color:var(--silk-dim);margin-left:4px}
+.msg{margin-top:6px;font-size:12px;color:var(--silk-dim);min-height:1.4em}
+</style>
+</head>
+<body>
+<header>
+  <h1>qwen38-engine</h1>
+  <span class="sub">admin</span>
+  <a href="/">← chat</a>
+</header>
+<div class="grid">
+
+  <!-- Card 1: Status -->
+  <div class="card">
+    <h2>Status</h2>
+    <div class="kv"><span class="k">model</span><span class="v" id="a_model">–</span></div>
+    <div class="kv"><span class="k">file</span><span class="v" id="a_file">–</span></div>
+    <div class="kv"><span class="k">ctx</span><span class="v" id="a_ctx">–</span></div>
+    <div class="kv"><span class="k">GPU layers</span><span class="v" id="a_gpu">–</span></div>
+    <div class="kv"><span class="k">KV type</span><span class="v" id="a_kv">–</span></div>
+    <div class="kv"><span class="k">state</span><span id="a_status" class="badge off">–</span></div>
+    <div class="kv"><span class="k">MTP</span><span id="a_mtp" class="badge off">–</span></div>
+    <div class="kv"><span class="k">uptime</span><span class="v" id="a_uptime">–</span></div>
+    <div style="margin-top:10px">
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--silk-dim);margin-bottom:2px">
+        <span>VRAM</span><span id="a_vram_txt">–</span>
+      </div>
+      <div class="bar-wrap"><div class="bar-fill ok" id="a_vram_bar" style="width:0%"></div></div>
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--silk-dim);margin-top:6px;margin-bottom:2px">
+        <span>RAM</span><span id="a_ram_txt">–</span>
+      </div>
+      <div class="bar-wrap"><div class="bar-fill ok" id="a_ram_bar" style="width:0%"></div></div>
+    </div>
+  </div>
+
+  <!-- Card 2: Connection -->
+  <div class="card">
+    <h2>Connection</h2>
+    <div style="font-size:12px;color:var(--silk-dim);margin-bottom:6px">LAN endpoint</div>
+    <div class="url-box" id="a_lan_url">–</div>
+    <div class="row">
+      <button id="btn_copy_url">Copy URL</button>
+      <button id="btn_copy_setup" class="primary" style="display:none">Copy setup link</button>
+    </div>
+    <div id="a_key_section" style="display:none;margin-top:12px">
+      <div style="font-size:12px;color:var(--silk-dim);margin-bottom:4px">API key</div>
+      <div class="key-box">
+        <div class="key-val" id="a_key_display">••••••••••••••••••••••••••••••••</div>
+        <button id="btn_reveal">Reveal</button>
+      </div>
+      <div id="qr-wrap"><canvas id="qr_canvas" width="200" height="200" style="display:none"></canvas><div id="qr_svg"></div></div>
+    </div>
+    <div id="a_auth_form" style="display:none;margin-top:12px">
+      <div style="font-size:12px;color:var(--silk-dim);margin-bottom:4px">Enter API key (printed on server console)</div>
+      <div class="key-box">
+        <input id="a_key_input" type="password" placeholder="API key" style="flex:1;background:var(--die);color:var(--silk);border:1px solid var(--line);border-radius:5px;padding:7px 10px;font:inherit;min-height:36px">
+        <button id="btn_connect" class="primary">Connect</button>
+      </div>
+    </div>
+    <div id="a_nokey_notice" class="notice warn" style="display:none">No API key set — server accepts all connections.</div>
+  </div>
+
+  <!-- Card 3: Live stats -->
+  <div class="card">
+    <h2>Live stats</h2>
+    <div style="display:flex;align-items:baseline;gap:4px">
+      <span class="stat-big" id="a_toks">–</span><span class="stat-unit">tok/s</span>
+    </div>
+    <canvas class="spark" id="a_spark" width="300" height="48"></canvas>
+    <div style="margin-top:10px">
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--silk-dim);margin-bottom:2px">
+        <span>VRAM live</span><span id="a_vram2">–</span>
+      </div>
+      <div class="bar-wrap"><div class="bar-fill" id="a_vram2_bar" style="width:0%"></div></div>
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--silk-dim);margin-top:6px;margin-bottom:2px">
+        <span>RAM live</span><span id="a_ram2">–</span>
+      </div>
+      <div class="bar-wrap"><div class="bar-fill" id="a_ram2_bar" style="width:0%"></div></div>
+    </div>
+    <div class="kv" style="margin-top:8px"><span class="k">requests</span><span class="v live" id="a_reqs">–</span></div>
+    <div class="kv"><span class="k">cached tokens</span><span class="v" id="a_cached">–</span></div>
+    <div class="kv"><span class="k">uptime</span><span class="v" id="a_uptime2">–</span></div>
+  </div>
+
+  <!-- Card 4: Controls -->
+  <div class="card">
+    <h2>Controls</h2>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div>
+        <button id="btn_clear_cache" style="width:100%">Clear KV cache</button>
+        <div class="msg" id="msg_clear"></div>
+      </div>
+      <div>
+        <button id="btn_save_state" style="width:100%">Save state</button>
+        <div class="msg" id="msg_save"></div>
+      </div>
+      <div>
+        <button id="btn_load_state" style="width:100%">Load state</button>
+        <div class="msg" id="msg_load"></div>
+      </div>
+    </div>
+    <div id="a_noauth_notice" class="notice" style="display:none;margin-top:12px">Controls need an API key. Open this page via the setup link.</div>
+  </div>
+
+</div>
+
+<script>
+(function () {
+  // Key injected by the server, or from ?k= / localStorage.
+  var KEY = "__API_KEY_PLACEHOLDER__";
+  var LS_KEY = "qwen38.api_key";
+  if (!KEY) {
+    try {
+      var qp = new URLSearchParams(location.search);
+      var qk = qp.get("k");
+      if (qk) {
+        KEY = qk;
+        localStorage.setItem(LS_KEY, KEY);
+        qp.delete("k");
+        var rest = qp.toString();
+        history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
+      } else {
+        KEY = localStorage.getItem(LS_KEY) || "";
+      }
+    } catch (e) {}
+  } else {
+    try { localStorage.setItem(LS_KEY, KEY); } catch (e) {}
+  }
+  var $ = function (id) { return document.getElementById(id); };
+  var PORT = location.port || "8080";
+  var HOST = location.hostname;
+  var BASE = location.protocol + "//" + HOST + ":" + PORT;
+  var setupUrl = BASE + (KEY ? "/?k=" + encodeURIComponent(KEY) : "/");
+  var lanApplied = false;
+
+  function authHeaders() {
+    var h = { "Content-Type": "application/json" };
+    if (KEY) h["Authorization"] = "Bearer " + KEY;
+    return h;
+  }
+
+  function fmt1(n) { return typeof n === "number" && isFinite(n) ? n.toFixed(1) : "–"; }
+  function fmtUp(s) {
+    if (!s || !isFinite(s)) return "–";
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
+    return (h ? h + "h " : "") + (m ? m + "m " : "") + sec + "s";
+  }
+  function setBar(barId, pct) {
+    var el = $(barId); if (!el) return;
+    var p = Math.max(0, Math.min(100, pct));
+    el.style.width = p + "%";
+    el.className = "bar-fill" + (p > 90 ? "" : " ok");
+  }
+
+  // Sparkline state
+  var sparkData = [];
+  var VRAM_MAX = 8192;
+  var RAM_MAX = 15360;
+
+  function drawSpark() {
+    var c = $("a_spark"); if (!c) return;
+    var ctx = c.getContext("2d"), W = c.width, H = c.height;
+    ctx.clearRect(0, 0, W, H);
+    if (sparkData.length < 2) return;
+    var mx = Math.max.apply(null, sparkData) || 1;
+    ctx.strokeStyle = "#E8863A"; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (var i = 0; i < sparkData.length; i++) {
+      var x = i / (sparkData.length - 1) * W;
+      var y = H - (sparkData[i] / mx) * (H - 4) - 2;
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  function updateStats(j) {
+    // Status card
+    $("a_model").textContent = j.model_name || "–";
+    $("a_file").textContent = j.model_file || "–";
+    $("a_ctx").textContent = j.ctx || "–";
+    $("a_gpu").textContent = j.gpu_layers != null ? j.gpu_layers : "–";
+    $("a_kv").textContent = j.kv || "–";
+    var st = $("a_status");
+    if (j.busy) { st.textContent = "busy"; st.className = "badge on"; }
+    else { st.textContent = "ready"; st.className = "badge ok"; }
+    var mtp = $("a_mtp");
+    if (j.mtp_available) { mtp.textContent = "on"; mtp.className = "badge on"; }
+    else { mtp.textContent = "off"; mtp.className = "badge off"; }
+    $("a_uptime").textContent = fmtUp(j.uptime_s);
+    var vp = j.vram_mib != null ? j.vram_mib / VRAM_MAX * 100 : 0;
+    var rp = j.rss_mib != null ? j.rss_mib / RAM_MAX * 100 : 0;
+    $("a_vram_txt").textContent = j.vram_mib != null ? fmt1(j.vram_mib) + " / " + VRAM_MAX + " MiB" : "–";
+    $("a_ram_txt").textContent = j.rss_mib != null ? fmt1(j.rss_mib) + " MiB" : "–";
+    setBar("a_vram_bar", vp);
+    setBar("a_ram_bar", rp);
+    // Live stats card
+    var tgs = j.tg_tok_s;
+    $("a_toks").textContent = typeof tgs === "number" ? fmt1(tgs) : "–";
+    if (typeof tgs === "number") { sparkData.push(tgs); if (sparkData.length > 60) sparkData.shift(); drawSpark(); }
+    $("a_vram2").textContent = j.vram_mib != null ? fmt1(j.vram_mib) + " MiB" : "–";
+    $("a_ram2").textContent = j.rss_mib != null ? fmt1(j.rss_mib) + " MiB" : "–";
+    setBar("a_vram2_bar", vp);
+    setBar("a_ram2_bar", rp);
+    $("a_reqs").textContent = j.requests != null ? String(j.requests) : "–";
+    $("a_cached").textContent = j.cached_tokens != null ? String(j.cached_tokens) : "–";
+    $("a_uptime2").textContent = fmtUp(j.uptime_s);
+    if (!lanApplied && j.lan_ips && j.lan_ips.length > 0 && (HOST === "127.0.0.1" || HOST === "localhost" || HOST === "::1")) {
+      lanApplied = true;
+      BASE = location.protocol + "//" + j.lan_ips[0] + ":" + PORT;
+      setupUrl = BASE + (KEY ? "/?k=" + encodeURIComponent(KEY) : "/");
+      $("a_lan_url").textContent = BASE;
+      if (KEY) renderQR(setupUrl, $("qr_svg"));
+    }
+    if (!j.api_key_set && !KEY) {
+      $("a_nokey_notice").style.display = "";
+      $("a_noauth_notice").style.display = "none";
+      $("a_auth_form").style.display = "none";
+    }
+  }
+
+  function poll() {
+    fetch("/v1/stats", { headers: authHeaders() })
+      .then(function (r) {
+        if (r.status === 401) {
+          $("a_auth_form").style.display = "";
+          $("a_noauth_notice").style.display = "";
+          $("a_nokey_notice").style.display = "none";
+          return null;
+        }
+        return r.json();
+      })
+      .then(function (j) { if (j) updateStats(j); })
+      .catch(function () {});
+  }
+  poll();
+  setInterval(poll, 2000);
+
+  // Connection card setup
+  function applyKeyUI() {
+    setupUrl = BASE + (KEY ? "/?k=" + encodeURIComponent(KEY) : "/");
+    if (KEY) {
+      $("a_key_section").style.display = "";
+      $("btn_copy_setup").style.display = "";
+      $("a_auth_form").style.display = "none";
+      $("a_noauth_notice").style.display = "none";
+      $("a_nokey_notice").style.display = "none";
+      renderQR(setupUrl, $("qr_svg"));
+    } else {
+      $("a_key_section").style.display = "none";
+      $("btn_copy_setup").style.display = "none";
+    }
+  }
+  $("a_lan_url").textContent = BASE;
+  $("btn_copy_url").addEventListener("click", function () {
+    navigator.clipboard.writeText(BASE).catch(function () {});
+    $("btn_copy_url").textContent = "Copied!";
+    setTimeout(function () { $("btn_copy_url").textContent = "Copy URL"; }, 1500);
+  });
+  $("btn_copy_setup").addEventListener("click", function () {
+    navigator.clipboard.writeText(setupUrl).catch(function () {});
+    $("btn_copy_setup").textContent = "Copied!";
+    setTimeout(function () { $("btn_copy_setup").textContent = "Copy setup link"; }, 1500);
+  });
+  var revealed = false;
+  $("btn_reveal").addEventListener("click", function () {
+    revealed = !revealed;
+    $("a_key_display").textContent = revealed ? KEY : "••••••••••••••••••••••••••••••••";
+    $("btn_reveal").textContent = revealed ? "Hide" : "Reveal";
+  });
+  $("btn_connect").addEventListener("click", function () {
+    var k = $("a_key_input").value.trim();
+    if (!k) return;
+    KEY = k;
+    try { localStorage.setItem(LS_KEY, KEY); } catch (e) {}
+    applyKeyUI();
+    poll();
+  });
+  applyKeyUI();
+
+  // Controls
+  $("btn_clear_cache").addEventListener("click", function () {
+    $("msg_clear").textContent = "Clearing…";
+    fetch("/v1/cache/clear", { method: "POST", headers: authHeaders() })
+      .then(function (r) {
+        if (r.status === 401) { $("msg_clear").textContent = "API key required."; return null; }
+        return r.json();
+      })
+      .then(function (j) { if (j) $("msg_clear").textContent = j.status === "ok" ? "Done." : JSON.stringify(j); })
+      .catch(function (e) { $("msg_clear").textContent = "Error: " + e; });
+  });
+  $("btn_save_state").addEventListener("click", function () {
+    $("msg_save").textContent = "Saving…";
+    fetch("/v1/state/save", { method: "POST", headers: authHeaders() })
+      .then(function (r) {
+        if (r.status === 401) { $("msg_save").textContent = "API key required."; return null; }
+        return r.json();
+      })
+      .then(function (j) {
+        if (!j) return;
+        if (j.error) $("msg_save").textContent = "Error: " + j.error.message;
+        else $("msg_save").textContent = "Saved " + j.tokens + " tokens (" + (j.bytes / 1048576).toFixed(1) + " MiB) in " + j.seconds.toFixed(2) + "s.";
+      })
+      .catch(function (e) { $("msg_save").textContent = "Error: " + e; });
+  });
+  $("btn_load_state").addEventListener("click", function () {
+    $("msg_load").textContent = "Loading…";
+    fetch("/v1/state/load", { method: "POST", headers: authHeaders() })
+      .then(function (r) {
+        if (r.status === 401) { $("msg_load").textContent = "API key required."; return null; }
+        return r.json();
+      })
+      .then(function (j) {
+        if (!j) return;
+        if (j.error) $("msg_load").textContent = "Error: " + j.error.message;
+        else { $("msg_load").textContent = "Loaded " + j.tokens + " tokens (" + (j.bytes / 1048576).toFixed(1) + " MiB) in " + j.seconds.toFixed(2) + "s."; poll(); }
+      })
+      .catch(function (e) { $("msg_load").textContent = "Error: " + e; });
+  });
+
+  // ---- Minimal QR generator (Mode Byte, Error Correction Level M, versions 1–10) ----
+  // Returns an SVG string for the given text, rendered as a grid of black squares.
+  function renderQR(text, container) {
+    try {
+      var svg = qrSVG(text);
+      container.innerHTML = svg;
+    } catch (e) {
+      container.innerHTML = '<div style="color:var(--silk-dim);font-size:11px;text-align:center;padding:8px">QR unavailable<br><a href="' + setupUrl + '" style="color:var(--gold)">open link</a></div>';
+    }
+  }
+
+  function qrSVG(text) {
+    var data = encodeURIComponent(text) === text ? strToBytes(text) : strToUtf8(text);
+    var ver = chooseVersion(data.length);
+    var bits = buildBits(data, ver);
+    var matrix = buildMatrix(ver, bits);
+    matrix = applyBestMask(matrix, ver);
+    var n = matrix.length, cell = 4, quiet = 4;
+    var size = (n + 2 * quiet) * cell;
+    var rects = '';
+    for (var r = 0; r < n; r++) {
+      for (var c = 0; c < n; c++) {
+        if (matrix[r][c] & 1) {
+          rects += '<rect x="' + ((c + quiet) * cell) + '" y="' + ((r + quiet) * cell) + '" width="' + cell + '" height="' + cell + '"/>';
+        }
+      }
+    }
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + size + ' ' + size + '" style="background:#E6E8DE"><g fill="#0E110F">' + rects + '</g></svg>';
+  }
+
+  function strToBytes(s) { var b = []; for (var i = 0; i < s.length; i++) b.push(s.charCodeAt(i) & 0xff); return b; }
+  function strToUtf8(s) {
+    var b = [], enc = new TextEncoder();
+    var arr = enc.encode(s);
+    for (var i = 0; i < arr.length; i++) b.push(arr[i]);
+    return b;
+  }
+
+  // Capacity (data codewords) for versions 1-10, ECL M
+  var CAP_M = [0,16,28,44,64,86,108,124,154,182,216];
+  // Number of error correction codewords for versions 1-10, ECL M
+  var ECC_M = [0,10,16,26,36,48,64,72,88,110,130];
+  // Block info: [ec_codewords_per_block, blocks_in_group1, data_in_group1, blocks_in_group2, data_in_group2]
+  var BLOCKS_M = [
+    null,
+    [10,1,16,0,0],[16,1,28,0,0],[26,1,44,0,0],[36,2,32,0,0],[48,2,43,0,0],
+    [64,4,27,0,0],[72,4,31,0,0],[88,2,38,2,39],[110,3,36,2,37],[130,4,43,1,43]
+  ];
+
+  function chooseVersion(len) {
+    for (var v = 1; v <= 10; v++) if (CAP_M[v] >= len + 2) return v; // +2 for mode+length nibbles overhead (approx)
+    throw new Error("text too long for QR v10 M");
+  }
+
+  // GF(256) arithmetic for Reed-Solomon
+  var GF_EXP = new Uint8Array(512), GF_LOG = new Uint8Array(256);
+  (function(){var x=1;for(var i=0;i<255;i++){GF_EXP[i]=x;GF_LOG[x]=i;x<<=1;if(x&256)x^=0x11d;}for(var j=255;j<512;j++)GF_EXP[j]=GF_EXP[j-255];})();
+  function gfMul(a,b){if(a===0||b===0)return 0;return GF_EXP[GF_LOG[a]+GF_LOG[b]];}
+  function gfPoly(ec){
+    var g=[1];
+    for(var i=0;i<ec;i++){var r=[0,GF_EXP[i]];var ng=new Uint8Array(g.length+1);for(var j=0;j<g.length;j++)for(var k=0;k<r.length;k++)ng[j+k]^=gfMul(g[j],r[k]);g=Array.from(ng);}
+    return g;
+  }
+  function rsEncode(data, ecLen) {
+    var gen = gfPoly(ecLen), msg = data.slice();
+    for (var i = 0; i < ecLen; i++) msg.push(0);
+    for (var i2 = 0; i2 < data.length; i2++) {
+      var c = msg[i2]; if (!c) continue;
+      for (var j = 0; j < gen.length; j++) msg[i2+j] ^= gfMul(gen[j], c);
+    }
+    return msg.slice(data.length);
+  }
+
+  function buildBits(data, ver) {
+    // Mode byte (0100), char count, data bytes, terminator, padding
+    var bi = []; // array of bits
+    function pushBits(val, len) { for (var i = len-1; i >= 0; i--) bi.push((val>>i)&1); }
+    pushBits(4, 4); // mode byte indicator
+    var ccLen = ver < 10 ? 8 : 16;
+    pushBits(data.length, ccLen);
+    for (var i = 0; i < data.length; i++) pushBits(data[i], 8);
+    // terminator
+    for (var t = 0; t < 4 && bi.length < CAP_M[ver]*8; t++) bi.push(0);
+    while (bi.length % 8) bi.push(0);
+    var pads = [0xEC, 0x11];
+    for (var p = 0; bi.length < CAP_M[ver]*8; p++) { for(var b2=7;b2>=0;b2--) bi.push((pads[p%2]>>b2)&1); }
+    // convert to codewords
+    var cws = [];
+    for (var ci = 0; ci < bi.length; ci+=8) { var byte=0; for(var bb=0;bb<8;bb++) byte=(byte<<1)|bi[ci+bb]; cws.push(byte); }
+    // block structure + RS
+    var blk = BLOCKS_M[ver];
+    var ecPerBlock = blk[0], b1n = blk[1], b1d = blk[2], b2n = blk[3], b2d = blk[4];
+    var blocks = [], ecBlocks = [];
+    var pos = 0;
+    for (var ii = 0; ii < b1n; ii++) { var sl=cws.slice(pos,pos+b1d); blocks.push(sl); ecBlocks.push(rsEncode(sl,ecPerBlock)); pos+=b1d; }
+    for (var jj = 0; jj < b2n; jj++) { var sl2=cws.slice(pos,pos+b2d); blocks.push(sl2); ecBlocks.push(rsEncode(sl2,ecPerBlock)); pos+=b2d; }
+    // interleave data
+    var final_cws = [];
+    var maxd = Math.max(b1d, b2d);
+    for (var dd = 0; dd < maxd; dd++) for (var bb2 = 0; bb2 < blocks.length; bb2++) if (dd < blocks[bb2].length) final_cws.push(blocks[bb2][dd]);
+    for (var ee = 0; ee < ecPerBlock; ee++) for (var bb3 = 0; bb3 < ecBlocks.length; bb3++) final_cws.push(ecBlocks[bb3][ee]);
+    // to bit stream
+    var out = [];
+    for (var ci2 = 0; ci2 < final_cws.length; ci2++) for (var bi2=7;bi2>=0;bi2--) out.push((final_cws[ci2]>>bi2)&1);
+    return out;
+  }
+
+  function buildMatrix(ver, bits) {
+    var n = ver * 4 + 17;
+    var m = [];
+    for (var i = 0; i < n; i++) { m.push(new Uint8Array(n)); }
+
+    function setFunc(r, c, v) { m[r][c] = (v & 1) | 2; } // bit 1=dark, bit 2=function
+
+    // Finder + separators
+    function finder(tr, tc) {
+      for (var r = 0; r < 7; r++) for (var c = 0; c < 7; c++) {
+        setFunc(tr+r, tc+c, (r===0||r===6||c===0||c===6||( r>=2&&r<=4&&c>=2&&c<=4))?1:0);
+      }
+      // separator
+      for (var i = 0; i < 8; i++) {
+        if (tr+7<n && tc+i<n) setFunc(tr+7,tc+i,0);
+        if (tr+i<n && tc+7<n) setFunc(tr+i,tc+7,0);
+      }
+    }
+    finder(0,0); finder(0,n-7); finder(n-7,0);
+
+    // Timing
+    for (var i = 8; i < n-8; i++) { setFunc(6,i,(i%2===0)?1:0); setFunc(i,6,(i%2===0)?1:0); }
+
+    // Dark module
+    setFunc(n-8,8,1);
+
+    // Alignment patterns (versions 2+)
+    var alignPos = [null,[],[6,18],[6,22],[6,26],[6,30],[6,34],[6,22,38],[6,24,42],[6,28,46],[6,32,50]];
+    var ap = alignPos[ver] || [];
+    for (var ai = 0; ai < ap.length; ai++) for (var aj = 0; aj < ap.length; aj++) {
+      var ar = ap[ai], ac = ap[aj];
+      if ((ar===6&&ac===6)||(ar===6&&ac===ap[ap.length-1])||(ar===ap[ap.length-1]&&ac===6)) continue;
+      for (var r2=-2;r2<=2;r2++) for (var c2=-2;c2<=2;c2++) {
+        setFunc(ar+r2,ac+c2,(Math.abs(r2)===2||Math.abs(c2)===2||r2===0&&c2===0)?1:0);
+      }
+    }
+
+    // Format info placeholders (we'll fill after masking)
+    var fmtPos = [[8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[8,7],[8,8],[7,8],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8]];
+    for (var fi = 0; fi < fmtPos.length; fi++) setFunc(fmtPos[fi][0],fmtPos[fi][1],0);
+    for (var fi2 = 0; fi2 < 8; fi2++) { setFunc(n-1-fi2,8,0); setFunc(8,n-1-fi2,0); }
+
+    // Place data bits
+    var bit = 0;
+    var col = n - 1;
+    while (col > 0) {
+      if (col === 6) col--;
+      for (var upward = 0; upward < 2; upward++) {
+        for (var row2 = 0; row2 < n; row2++) {
+          var r3 = upward ? n - 1 - row2 : row2;
+          for (var dc = 0; dc < 2; dc++) {
+            var c3 = col - dc;
+            if (!(m[r3][c3] & 2) && bit < bits.length) {
+              m[r3][c3] = bits[bit++] & 1;
+            }
+          }
+        }
+      }
+      col -= 2;
+    }
+    return m;
+  }
+
+  function applyMask(m, mask) {
+    var n = m.length, out = [];
+    for (var r = 0; r < n; r++) {
+      out.push(new Uint8Array(n));
+      for (var c = 0; c < n; c++) {
+        out[r][c] = m[r][c];
+        if (!(m[r][c] & 2)) {
+          var flip = false;
+          if (mask===0) flip=((r+c)%2===0);
+          else if(mask===1) flip=(r%2===0);
+          else if(mask===2) flip=(c%3===0);
+          else if(mask===3) flip=((r+c)%3===0);
+          else if(mask===4) flip=(Math.floor(r/2)+Math.floor(c/3))%2===0;
+          else if(mask===5) flip=((r*c)%2+(r*c)%3===0);
+          else if(mask===6) flip=((r*c)%2+(r*c)%3)%2===0;
+          else if(mask===7) flip=((r+c)%2+(r*c)%3)%2===0;
+          if (flip) out[r][c] ^= 1;
+        }
+      }
+    }
+    return out;
+  }
+
+  function writeFormat(m, ver, mask) {
+    // ECL M = 00, combined with mask pattern, XOR 101010000010010
+    var fmt = (0 << 3) | mask; // ECL M bits = 01 -> data = 01 << 3 | mask = 8+mask… actually QR format: ECL M = 00 (data bits 00)
+    // QR spec: format info = (ecl 2 bits)(mask 3 bits), then BCH, XOR 101010000010010
+    var data_m = (1 << 3) | mask; // ECL M indicator = 01
+    var d = data_m << 10;
+    for (var i = 14; i >= 10; i--) { if (d & (1<<i)) d ^= (0x537 << (i-10)); }
+    var fmt_full = ((data_m << 10) | d) ^ 0x5412;
+    var n = m.length;
+    var fmtbits = [];
+    for (var bi3 = 14; bi3 >= 0; bi3--) fmtbits.push((fmt_full>>bi3)&1);
+    var pos1 = [[8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[8,7],[8,8],[7,8],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8]];
+    for (var pi = 0; pi < 15; pi++) { m[pos1[pi][0]][pos1[pi][1]] = fmtbits[pi] | 2; }
+    // second copy
+    for (var pi2 = 0; pi2 < 7; pi2++) m[n-1-pi2][8] = fmtbits[14-pi2] | 2;
+    for (var pi3 = 0; pi3 < 8; pi3++) m[8][n-8+pi3] = fmtbits[pi3] | 2;
+    return m;
+  }
+
+  function penalty(m) {
+    var n = m.length, pen = 0;
+    // Rule 1: 5+ in a row
+    for (var r = 0; r < n; r++) {
+      var run = 1;
+      for (var c = 1; c < n; c++) { if((m[r][c]&1)===(m[r][c-1]&1)){run++;}else{if(run>=5)pen+=run-2;run=1;} }
+      if(run>=5)pen+=run-2;
+    }
+    for (var c2 = 0; c2 < n; c2++) {
+      var run2 = 1;
+      for (var r2 = 1; r2 < n; r2++) { if((m[r2][c2]&1)===(m[r2-1][c2]&1)){run2++;}else{if(run2>=5)pen+=run2-2;run2=1;} }
+      if(run2>=5)pen+=run2-2;
+    }
+    // Rule 2: 2x2 blocks
+    for (var r3 = 0; r3 < n-1; r3++) for (var c3 = 0; c3 < n-1; c3++) {
+      var v=(m[r3][c3]&1); if(v===(m[r3][c3+1]&1)&&v===(m[r3+1][c3]&1)&&v===(m[r3+1][c3+1]&1)) pen+=3;
+    }
+    return pen;
+  }
+
+  function applyBestMask(matrix, ver) {
+    var best = null, bestPen = Infinity;
+    for (var mask = 0; mask < 8; mask++) {
+      var m2 = applyMask(matrix, mask);
+      writeFormat(m2, ver, mask);
+      var p = penalty(m2);
+      if (p < bestPen) { bestPen = p; best = m2; }
+    }
+    return best;
+  }
+
+})();
+</script>
+</body>
+</html>

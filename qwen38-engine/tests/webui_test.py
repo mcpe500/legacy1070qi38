@@ -129,5 +129,35 @@ no_ext = not re.search(r'(src|href)\s*=\s*["\']https?://', html) and "cdn" not i
 check("no external dependency (no CDN, no remote src/href)", no_ext)
 check("page size under 100 KB", len(html.encode()) < 100 * 1024, str(len(html.encode())))
 
+# ---- admin dashboard (webui/admin.html)
+admin_path = os.path.join(ROOT, "webui", "admin.html")
+admin_html = open(admin_path, encoding="utf-8").read()
+admin_js = re.search(r'<script>(.*?)</script>', admin_html, re.S).group(1)
+try:
+    quickjs.Context().eval("(function(){" + admin_js + "\n})")
+    check("admin.html script compiles", True)
+except Exception as e:
+    check("admin.html script compiles", False, str(e))
+
+admin_ids = set(re.findall(r'\$\("([A-Za-z0-9_]+)"\)', admin_js))
+admin_html_ids = set(re.findall(r'id="([A-Za-z0-9_]+)"', admin_html))
+admin_missing = sorted(i for i in admin_ids if i not in admin_html_ids)
+check("admin.html: every $('id') exists in the page", not admin_missing, str(admin_missing))
+check("admin.html: __API_KEY_PLACEHOLDER__ appears once", admin_html.count("__API_KEY_PLACEHOLDER__") == 1)
+admin_no_ext = not re.search(r'(src|href)\s*=\s*["\']https?://', admin_html) and "cdn" not in admin_html.lower() and "@import" not in admin_html
+check("admin.html: no external dependency", admin_no_ext)
+check("admin.html: page size under 100 KB", len(admin_html.encode()) < 100 * 1024, str(len(admin_html.encode())))
+
+qr_code = admin_js[admin_js.index("function qrSVG("):]
+qr_code = qr_code[:qr_code.rindex("})();")]
+try:
+    qr_ctx = quickjs.Context()
+    qr_ctx.eval("function TextEncoder(){} TextEncoder.prototype.encode=function(s){var a=[];for(var i=0;i<s.length;i++)a.push(s.charCodeAt(i)&255);return new Uint8Array(a);};")
+    qr_ctx.eval(qr_code)
+    svg_out = qr_ctx.eval('qrSVG("http://192.168.1.42:8080/?k=0123456789abcdef0123456789abcdef")')
+    check("admin.html: qrSVG generates valid SVG", svg_out.startswith("<svg") and "<rect" in svg_out and svg_out.endswith("</svg>"))
+except Exception as e:
+    check("admin.html: qrSVG generates valid SVG", False, str(e))
+
 print("\nresult: %s (%d failed)" % ("PASS" if fails == 0 else "FAIL", fails))
 sys.exit(1 if fails else 0)
