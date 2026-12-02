@@ -227,6 +227,11 @@ spec/
 - Tandai ⚠️ ASSUMPTION pada klaim yang belum diverifikasi. **Sertakan sumber untuk klaim faktual.**
 - Konflik dengan spec: catat `[CONFLICT]` di `HANDOFF-LOG.md`, jangan berasumsi.
 - Selesai satu task: tambahkan entri di `HANDOFF-LOG.md` (append-only).
+- **Pekerjaan desain wajib memakai skill `antialgorithm`** (keputusan user, 2026-12-02). Ini berlaku untuk logo, ikon,
+  kartu sosial, slide, gambar untuk video Kiroween, landing page, server UI, WebUI, dan client Windows. Baca dulu
+  `qwen38-engine/.agents/skills/brand-design/SKILL.md`. Skill itu memuat `antialgorithm` (salinan vendored, MIT) dan brand
+  proyek di `branding/` (`BRAND.md`, `theme.css`, generator `src/make_brand.py`). Jalankan `check.py` skill itu pada setiap
+  SVG sebelum ditampilkan.
 
 ---
 
