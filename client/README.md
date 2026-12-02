@@ -1,0 +1,61 @@
+# kiro-client
+
+Terminal client for `qwen38-engine` (Bonsai 2.5 27B on a GTX 1070 Ti). One binary, no
+runtime, no config file to edit.
+
+## EASY TO SETUP
+
+1. Start the engine (tarball rilis: `./start.sh`; dari source: `scripts/serve.sh`).
+2. Unduh satu file dari
+   [`releases/latest/download`](https://github.com/mcpe500/legacy1070qi38/releases/latest):
+
+   | OS | Asset |
+   |---|---|
+   | Windows x86_64 | `kiro-client-x86_64-pc-windows-msvc.exe` |
+   | Linux x86_64 (static) | `kiro-client-x86_64-unknown-linux-musl` |
+   | macOS Apple Silicon | `kiro-client-aarch64-apple-darwin` |
+   | macOS Intel | `kiro-client-x86_64-apple-darwin` |
+
+   Cek dengan `SHA256SUMS` di rilis.
+
+3. `kiro-client` — tempel URL server saat diminta, lalu chat.
+
+Binary belum ditandatangan: Windows SmartScreen dan macOS Gatekeeper akan memperingatkan
+pada kali pertama. Pilih "Run anyway" / Open With yang sesuai. Tidak ada installer.
+
+## Perintah
+
+| Perintah | Fungsi |
+|---|---|
+| `kiro-client` | sesi chat interaktif (fase berikutnya); hari ini menjalankan `doctor` |
+| `kiro-client doctor [URL]` | cek URL, server, API key, model, konteks; exit 0 SIAP, 1 koneksi/config, 2 auth |
+| `kiro-client chat` | REPL streaming (fase berikutnya) |
+| `kiro-client set-server URL [--api-key K]` | tes lalu simpan profil (fase berikutnya) |
+| `kiro-client stats [--watch]` | tabel `/v1/stats` (fase berikutnya) |
+
+Profil disimpan di lokasi standar OS: `~/.config/kiro-client/` (Linux),
+`%APPDATA%\kiro-client\` (Windows), `~/Library/Application Support/kiro-client/` (macOS).
+Mode 0600, tanpa daemon.
+
+Warna mengikuti `branding/BRAND.md`: teks silkscreen, gold untuk aksi utama, amber hanya
+angka live, merah hanya untuk error. `--plain` atau `NO_COLOR` mematikan warna.
+
+## Build
+
+```bash
+cargo build --release --manifest-path client/Cargo.toml          # host
+cargo build --release --target x86_64-unknown-linux-musl --manifest-path client/Cargo.toml
+cargo test --manifest-path client/Cargo.toml --workspace
+cargo clippy --manifest-path client/Cargo.toml --workspace --all-targets -- -D warnings
+```
+
+Toolchain di-pin di `client/rust-toolchain.toml`. Profil release: `lto=fat`,
+`codegen-units=1`, `panic=abort`, `strip`. Tanpa UPX.
+
+## Status fase
+
+- F0: scaffold, CI 4 target, `doctor` (PR ini).
+- F1: core chat/SSE, profil, REPL, `stats`.
+- F2–F6: alat coding agen, manajemen konteks, skills + MCP, rasa pakai, mode non-interaktif.
+
+Lihat issue #81 untuk daftar kriteria lengkap.

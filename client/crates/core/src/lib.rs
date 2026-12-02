@@ -1,0 +1,22 @@
+//! kiro-core: HTTP+SSE client, profile storage, and connection diagnostics for
+//! the qwen38-engine server. Shared with the desktop app (issue #82).
+
+pub mod doctor;
+pub mod engine;
+pub mod error;
+pub mod profile;
+
+pub use doctor::{run_with_profile, Report as DoctorReport};
+pub use engine::{EngineClient, EngineInfo};
+pub use error::Error;
+pub use profile::Profile;
+
+/// Run doctor against an explicit base URL or key, loading the saved profile itself.
+pub async fn run_doctor(base_url: Option<String>, api_key: Option<String>) -> doctor::Report {
+    let saved = if base_url.is_none() {
+        profile::load().ok().flatten()
+    } else {
+        None
+    };
+    doctor::run_with_profile(base_url, api_key, saved).await
+}
