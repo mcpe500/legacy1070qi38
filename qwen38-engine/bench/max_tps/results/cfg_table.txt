@@ -1,0 +1,16 @@
+cpu0246        30.356 30.319  mean 30.337  vs def(no-MTP) 1.004  ids==def True
+cpu07          30.355 30.325  mean 30.340  vs def(no-MTP) 1.004  ids==def True
+cpu0           30.343 30.351  mean 30.347  vs def(no-MTP) 1.004  ids==def True
+def            30.124 30.308  mean 30.216  vs def(no-MTP) 1.000  ids==def True
+graph0         30.218 30.486  mean 30.352  vs def(no-MTP) 1.005  ids==def True
+head0          4.450 4.466  mean 4.458  vs def(no-MTP) 0.148  ids==def True
+kvf32          30.670 30.684  mean 30.677  vs def(no-MTP) 1.015  ids==def False
+mtp_cpu0246    50.162 50.067  mean 50.115  vs def(no-MTP) 1.659  ids==def True
+mtp_def        49.881 50.087  mean 49.984  vs def(no-MTP) 1.654  ids==def True
+mtp_graph0     50.694 50.743  mean 50.718  vs def(no-MTP) 1.679  ids==def True
+mtp_thr1       50.130 50.050  mean 50.090  vs def(no-MTP) 1.658  ids==def True
+pin0           30.362 30.348  mean 30.355  vs def(no-MTP) 1.005  ids==def True
+smt0           30.319 30.324  mean 30.321  vs def(no-MTP) 1.003  ids==def True
+thr1           30.330 30.342  mean 30.336  vs def(no-MTP) 1.004  ids==def True
+thr2           30.339 30.344  mean 30.342  vs def(no-MTP) 1.004  ids==def True
+thr8           30.350 30.358  mean 30.354  vs def(no-MTP) 1.005  ids==def True

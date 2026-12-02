@@ -1,0 +1,1 @@
+env QWEN_LOOP_PROXY=24:40:4 taskset -c 0-3 /home/user/kiroween-2026/legacy1070qi38/qwen38-engine/bench/looped_bonsai25/../../build_loop/qwen38-engine -m /home/user/models/27b-bonsai-2.5/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf --gpu-layers auto --ctx 102400 --temp 0 --seed 42 --depth-bench 102400 -n 32 

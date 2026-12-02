@@ -6,6 +6,7 @@
 #include "dfly2_select.cuh"
 #include "f16bits.hpp"
 #include "ops.cuh"
+#include "rust_kernels.cuh"
 
 #define QT_BEGIN(type, name, size) static __device__ const type name[size] = {
 #define QT_END() };
@@ -50,6 +51,21 @@ __device__ __forceinline__ float block_max(float v, float * red) {
     __syncthreads();
     float r = red[0];
     for (int i = 1; i < nw; ++i) r = fmaxf(r, red[i]);
+    return r;
+}
+// block_sum for a block of exactly NW warps known at compile time (dn_rec_kernel: DH = 128 threads): the same warp reduction and the same
+// left-to-right sum of the NW partials, but without the runtime-bound loops that block_sum needs (FEAT-RK: the three reductions per token sit on the
+// critical path of the recurrence; the Rust port had the constant and was 4.3 % faster in the engine).
+template <int NW>
+__device__ __forceinline__ float block_sum_c(float v, float * red) {
+    const int lane = threadIdx.x & 31, w = threadIdx.x >> 5;
+    v = warp_sum(v);
+    __syncthreads();
+    if (lane == 0) red[w] = v;
+    __syncthreads();
+    float r = 0.0f;
+#pragma unroll
+    for (int i = 0; i < NW; ++i) r += red[i];
     return r;
 }
 __device__ __forceinline__ float silu_f(float x) { return x / (1.0f + expf(-x)); }
@@ -116,9 +132,11 @@ __global__ void dn_conv_kernel(const float * qkv, const float * w, float * state
 // Same recurrence as dn_rec_kernel_ref below, with the 128-value state column of the thread kept in registers for the whole
 // call: the state is read once and written once (the reference reads and writes it twice per token, 4 x 64 KiB per head).
 // Every multiply and add happens in the same order as in the reference, so the result is bit-identical.
+template <bool VOL, bool CB = false>
 __global__ void __launch_bounds__(DH) dn_rec_kernel(const float * conv_out, const float * gate, const float * beta, const float * z,
                                                     const float * ssm_norm, float * state_t, float * attn_o, int T, float eps) {
     __shared__ float qn[DH], kn[DH], red[8];
+    auto bsum = [&](const float v) { return CB ? block_sum_c<DH / 32>(v, red) : block_sum(v, red); };
     const int h = blockIdx.x, j = threadIdx.x, hk = h % QKH;
     float * Mt = state_t + static_cast<int64_t>(h) * DH * DH;
     const float scale = 1.0f / sqrtf(static_cast<float>(DH));
@@ -128,8 +146,8 @@ __global__ void __launch_bounds__(DH) dn_rec_kernel(const float * conv_out, cons
     for (int t = 0; t < T; ++t) {
         const float * row = conv_out + static_cast<int64_t>(t) * CONV_CH;
         const float qv = row[hk * DH + j], kv = row[QKH * DH + hk * DH + j], vj = row[2 * QKH * DH + h * DH + j];
-        const float sq = block_sum(qv * qv, red);
-        const float sk = block_sum(kv * kv, red);
+        const float sq = bsum(qv * qv);
+        const float sk = bsum(kv * kv);
         const float iq = 1.0f / fmaxf(sqrtf(sq), eps);
         const float ik = 1.0f / fmaxf(sqrtf(sk), eps);
         qn[j] = qv * iq;
@@ -149,12 +167,14 @@ __global__ void __launch_bounds__(DH) dn_rec_kernel(const float * conv_out, cons
         float o = 0.0f;
 #pragma unroll
         for (int i = 0; i < DH; ++i) {
-            const float m = col[i] + kn[i] * delta;
+            // kn is re-read from shared memory (volatile): without it ptxas keeps all 128 values of the first loop live across the
+            // delta computation (255 registers, 2 blocks per SM, 48 heads in two waves). Same values, same arithmetic.
+            const float m = VOL ? col[i] + static_cast<const volatile float *>(kn)[i] * delta : col[i] + kn[i] * delta;
             col[i] = m;
             o += m * qn[i];
         }
         o *= scale;
-        const float ms = block_sum(o * o, red);
+        const float ms = bsum(o * o);
         const float rs = 1.0f / sqrtf(ms / static_cast<float>(DH) + eps);
         const float zz = z[static_cast<int64_t>(t) * (VH * DH) + h * DH + j];
         attn_o[static_cast<int64_t>(t) * (VH * DH) + h * DH + j] = o * rs * ssm_norm[j] * silu_f(zz);
@@ -830,7 +850,16 @@ __device__ __forceinline__ void iso3_codes8(const uint8_t * blk, int gi0, const 
 // SPARSE (compile time, issue #70 E-D2b): the per-warp ranges tile the group's position LIST (plist) instead of
 // 0..n-1. Compile-time on purpose: a runtime plist branch would put a dependent load on the kb/vb address chain of
 // every tile, and that is the critical path of this latency-bound kernel (measured +85 % on the dense path).
-template <bool SPARSE>
+// HW (FEAT-RK): the fp16 block scale is converted with the hardware cvt.f32.f16 instead of the branchy integer conversion of f16_to_f32.
+// Same value for every finite fp16 (tests/cuda/f16_cvt_exhaustive.cu: all 65536 patterns), and no data-dependent branch in the K/V loops,
+// so ptxas can schedule the loads of a whole 16-position tile together (measured: bench/max_tps/results/rk_attn_*.txt).
+__device__ __forceinline__ float f16_hw(uint32_t h) {
+    float r;
+    const unsigned short hs = static_cast<unsigned short>(h & 0xFFFFu);
+    asm("cvt.f32.f16 %0, %1;" : "=f"(r) : "h"(hs));
+    return r;
+}
+template <bool SPARSE, bool HW = false>
 __global__ void __launch_bounds__(kDecWarps * 32, 3) attention_kernel_decode_iso3(const float * __restrict__ qbuf, const uint8_t * __restrict__ kc,
                                                                                   const uint8_t * __restrict__ vc, float * __restrict__ part,
                                                                                   int pos0, const int * pos_dev, int nsl,
@@ -902,7 +931,7 @@ __global__ void __launch_bounds__(kDecWarps * 32, 3) attention_kernel_decode_iso
                 if (live) {
                     const uint8_t * kb = kc + (static_cast<int64_t>(ja) * 8 + g * 2 + hf) * 50;
                     iso3_codes8(kb, gi0, s_cb, cv);
-                    nm = f16_to_f32(__ldg(reinterpret_cast<const unsigned short *>(kb)));
+                    nm = HW ? f16_hw(__ldg(reinterpret_cast<const unsigned short *>(kb))) : f16_to_f32(__ldg(reinterpret_cast<const unsigned short *>(kb)));
                 } else {
 #pragma unroll
                     for (int k = 0; k < 8; ++k) cv[k] = 0.0f;
@@ -966,7 +995,7 @@ __global__ void __launch_bounds__(kDecWarps * 32, 3) attention_kernel_decode_iso
             const uint8_t * vb = vc + (static_cast<int64_t>(ja) * 8 + g * 2 + hf) * 50;
             float cv[8];
             iso3_codes8(vb, gi0, s_cb, cv);
-            const float nm = f16_to_f32(__ldg(reinterpret_cast<const unsigned short *>(vb)));
+            const float nm = HW ? f16_hw(__ldg(reinterpret_cast<const unsigned short *>(vb))) : f16_to_f32(__ldg(reinterpret_cast<const unsigned short *>(vb)));
             const int src = (p & 7) * 4;
 #pragma unroll
             for (int r = 0; r < QG; ++r) {
@@ -1060,7 +1089,7 @@ namespace {
 // loaded before any is used. Same per-thread element order (t, t + 256, ...), the same FP32 add, the same block_sum and the same
 // scale expression as add_kernel followed by rmsnorm_rows_kernel, so x and y are bit-identical (bench/e45/fuse_bench.cu: 0 of 1500
 // rows differ; 102K decode: 256/256 identical tokens). About 11 us -> 2.5 us per layer boundary at T = 1.
-template <int PER>
+template <int PER, bool CB = false>
 __global__ void __launch_bounds__(256) add_rmsnorm_v2_kernel(float * __restrict__ x, const float * __restrict__ yadd, const float * __restrict__ w,
                                                              float * __restrict__ out, int n, float eps) {
     __shared__ float red[8];
@@ -1073,7 +1102,7 @@ __global__ void __launch_bounds__(256) add_rmsnorm_v2_kernel(float * __restrict_
     float ss = 0.0f;
 #pragma unroll
     for (int k = 0; k < PER; ++k) { if (yr) xr[threadIdx.x + k * 256] = v[k]; ss += v[k] * v[k]; }
-    ss = block_sum(ss, red);
+    ss = CB ? block_sum_c<8>(ss, red) : block_sum(ss, red);   // CB: warp count 8 at compile time (E-RK, same sum order)
     const float scale = 1.0f / sqrtf(ss / static_cast<float>(n) + eps);
 #pragma unroll
     for (int k = 0; k < PER; ++k) orow[threadIdx.x + k * 256] = v[k] * scale * (w ? w[threadIdx.x + k * 256] : 1.0f);
@@ -1081,7 +1110,9 @@ __global__ void __launch_bounds__(256) add_rmsnorm_v2_kernel(float * __restrict_
 }  // namespace
 cudaError_t op_add_rmsnorm_rows(float * x, const float * yadd, const float * w, float * y, int n, int rows, float eps, cudaStream_t s) {
     if (n != 5120) return cudaErrorInvalidValue;
-    add_rmsnorm_v2_kernel<20><<<rows, 256, 0, s>>>(x, yadd, w, y, n, eps);
+    static const bool cb = [] { const char * e = std::getenv("QWEN_DN_CB"); return !e || std::atoi(e) != 0; }();   // shared switch with dn_rec (E-RK)
+    if (cb) add_rmsnorm_v2_kernel<20, true><<<rows, 256, 0, s>>>(x, yadd, w, y, n, eps);
+    else add_rmsnorm_v2_kernel<20><<<rows, 256, 0, s>>>(x, yadd, w, y, n, eps);
     return cudaGetLastError();
 }
 cudaError_t op_rmsnorm_rows(const float * x, const float * w, float * y, int n, int rows, float eps, cudaStream_t s) {
@@ -1125,7 +1156,20 @@ cudaError_t op_dn_conv(const float * qkv, const float * conv_w, float * conv_sta
 }
 cudaError_t op_dn_rec(const float * conv_out, const float * gate, const float * beta, const float * z, const float * ssm_norm,
                       float * state_t, float * attn_o, int T, float eps, cudaStream_t s) {
-    dn_rec_kernel<<<VH, DH, 0, s>>>(conv_out, gate, beta, z, ssm_norm, state_t, attn_o, T, eps);
+    static const bool vol = [] { const char * e = std::getenv("QWEN_DN_VOL"); return !e || std::atoi(e) != 0; }();   // default on, 0 = original codegen
+    const bool rk = (rk_mask() & 4) && T <= 8;   // opt-in Rust port (QWEN_RUST=4, tools/rust_kernels)
+    if (rk && rk_check_mode()) rk_dn_check_begin(state_t, s);
+    static const bool cb = [] { const char * e = std::getenv("QWEN_DN_CB"); return !e || std::atoi(e) != 0; }();   // default on: compile-time warp count in the block sums
+    if (!rk || rk_check_mode()) {
+        if (vol && cb) dn_rec_kernel<true, true><<<VH, DH, 0, s>>>(conv_out, gate, beta, z, ssm_norm, state_t, attn_o, T, eps);
+        else if (vol) dn_rec_kernel<true><<<VH, DH, 0, s>>>(conv_out, gate, beta, z, ssm_norm, state_t, attn_o, T, eps);
+        else if (cb) dn_rec_kernel<false, true><<<VH, DH, 0, s>>>(conv_out, gate, beta, z, ssm_norm, state_t, attn_o, T, eps);
+        else dn_rec_kernel<false><<<VH, DH, 0, s>>>(conv_out, gate, beta, z, ssm_norm, state_t, attn_o, T, eps);
+    }
+    if (rk) {
+        rk_launch_dn(conv_out, gate, beta, z, ssm_norm, state_t, attn_o, T, eps, vol, s);
+        if (rk_check_mode()) rk_dn_check_end(state_t, attn_o, T, s);
+    }
     return cudaGetLastError();
 }
 cudaError_t op_dn_rec_ref(const float * conv_out, const float * gate, const float * beta, const float * z, const float * ssm_norm,
@@ -1164,8 +1208,20 @@ cudaError_t op_attention(const float * qbuf, const float * qfull, const void * k
             const cudaError_t e = launch_attn_i8_qres(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache), part, T, pos0, pos_dev, nsl, s);
             if (e != cudaSuccess) return e;
         } else {
-            attention_kernel_decode_iso3<false><<<g2, kDecWarps * 32, 0, s>>>(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache),
-                                                                            part, pos0, pos_dev, nsl, nullptr, nullptr, 0);
+            const bool rk = (rk_mask() & 2) && !g_blockmax_armed;   // opt-in Rust port (QWEN_RUST=2, tools/rust_kernels); the sideband stays on C++
+            static const int hw = [] { const char * e = std::getenv("QWEN_ATTN_HWCVT"); return e ? std::atoi(e) : 1; }();   // E-RK: hardware fp16 conversion (default on, 0 = integer conversion)
+            if (!rk || rk_check_mode()) {
+                if (hw)
+                    attention_kernel_decode_iso3<false, true><<<g2, kDecWarps * 32, 0, s>>>(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache),
+                                                                                          part, pos0, pos_dev, nsl, nullptr, nullptr, 0);
+                else
+                    attention_kernel_decode_iso3<false><<<g2, kDecWarps * 32, 0, s>>>(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache),
+                                                                                    part, pos0, pos_dev, nsl, nullptr, nullptr, 0);
+            }
+            if (rk) {
+                rk_launch_attn(qbuf, static_cast<const uint8_t *>(kcache), static_cast<const uint8_t *>(vcache), part, pos0, pos_dev, nsl, g2, s);
+                if (rk_check_mode()) rk_check_attn(part, static_cast<size_t>(T) * NH * nsl * (HD + 2), s);
+            }
         }
         attention_combine_n<<<grid, 256, 0, s>>>(part, qfull, attn_o, nsl);
         return cudaGetLastError();

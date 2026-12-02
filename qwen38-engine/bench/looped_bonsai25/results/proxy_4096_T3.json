@@ -1,0 +1,30 @@
+
+prompt: <|im_start|>user
+Write a Python class LRUCache with get and put in O(1), with docstrings and a short usage example.<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+
+generated: ```python
+class Node:
+    """A doubly linked list node for the LRU cache."""
+    def __init__(self, key, value):
+        self.key = key
+        self.value = value
+        self.prev = None
+        self.prev = None
+        self.next = None
+        self.prev = None
+        self.next = None
+        self.prev = None
+        self.next = None
+        self.prev = None
+        self.next = None
+        self.prev = None
+        self.next = None
+        self.prev = None
+        self.next = None
+        self.prev = None
+{"prompt_tokens":37,"generated_tokens":128,"ids":[71093,12305,198,1005,5829,25,198,262,4071,32,90651,10278,1103,2357,364,279,436,34810,6297,71483,198,262,687,1259,2251,3676,701,11,1328,11,869,1590,198,285,638,4582,283,1328,198,285,638,2733,283,869,198,285,638,28044,283,2168,198,285,638,28044,283,2168,198,285,638,4381,283,2168,198,285,638,28044,283,2168,198,285,638,4381,283,2168,198,285,638,28044,283,2168,198,285,638,4381,283,2168,198,285,638,28044,283,2168,198,285,638,4381,283,2168,198,285,638,28044,283,2168,198,285,638,4381,283,2168,198,285,638,28044,283,2168,198,285,638,4381,283,2168,198,285,638,28044,283,2168],"text":"```python\nclass Node:\n    \"\"\"A doubly linked list node for the LRU cache.\"\"\"\n    def __init__(self, key, value):\n        self.key = key\n        self.value = value\n        self.prev = None\n        self.prev = None\n        self.next = None\n        self.prev = None\n        self.next = None\n        self.prev = None\n        self.next = None\n        self.prev = None\n        self.next = None\n        self.prev = None\n        self.next = None\n        self.prev = None\n        self.next = None\n        self.prev = None","load_s":38.92,"prefill_s":0.60,"prefill_tok_s":61.681,"decode_s":6.77,"decode_tok_s":18.9150,"heap_allocs_in_decode_forward":0,"peak_rss_kb":682172,"rss_anon_kb":207128,"rss_file_kb":446464,"swap_used_kb_before":1208372,"swap_used_kb_after":1208372,"parity_failures":0,"logits_cos":-1.000000,"top1_match":false,"gpu_layers":64,"gpu_arena_mib":5914.6,"gpu_weights_mib":5440.4,"gpu_kv_mib":50.0,"vram_used_mib":6040.2,"kv":"iso3","dp4a_mask":11565060,"decode_gpu_s":6.309,"decode_cpu_layers_s":0.000,"decode_head_s":0.339,"mtp_steps":0,"cycles":0,"draft_n":0,"draft_n_accepted":0,"accept_hist":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"mtp_adaptive":1,"mtp_prefill_s":0.000,"prefill_main_s":0.600,"mtp_draft_s":0.000,"mtp_verify_s":0.000,"mtp_rollback_s":0.000,"stream_min_t":40,"verify_t":5,"verify_t_requested":17,"roll_t":0,"pld_enabled":0,"pld_hits":0,"pld_candidates":0,"mtp_fills":0,"pld_step_us":0.00,"ttft_s":0.600,"finish":"length","temperature":0.000,"ctx":4096,"reused_tokens":0,"state_load_s":0.000}
