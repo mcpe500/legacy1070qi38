@@ -1,33 +1,26 @@
-/* legacy1070qi38 theme: "Resurrection" (Kiroween 2026).
-   A dead 2017 GPU wakes up: night graveyard, ghost purple, pumpkin orange, ectoplasm green.
-   Plain CSS, no build step, no external fonts. Used by the landing page, server UI, and client. */
+/* legacy1070qi38 theme: the board itself.
+   A GTX 1070 Ti (GP104-300, 2017) that runs a 27B model over one PCIe lane. The page is its solder mask,
+   text is silkscreen ink, the primary action is a gold edge finger, and only live data gets the colour of
+   the one lane that carries signal (bare copper). Plain CSS, no build step, no external fonts.
+   Used by the landing page, the server UI and the Windows client. Generator for the images: src/make_brand.py */
 
 :root {
-  /* palette */
-  --night:      #0B0A14;  /* page background */
-  --crypt:      #15121F;  /* surface */
-  --stone:      #2A2540;  /* raised surface, borders */
-  --stone-hi:   #3A3358;  /* hover surface */
-  --ghost:      #8B5CF6;  /* brand purple: outlines, links, focus */
-  --ghost-soft: #C4B5FD;  /* purple text on dark */
-  --pumpkin:    #FF7A1A;  /* primary action, "1070" */
-  --pumpkin-hi: #FF9A4D;
-  --ecto:       #7CFF6B;  /* alive: live numbers, success, streaming */
-  --bone:       #EDE6D6;  /* body text */
-  --mist:       #A99BD6;  /* secondary text */
-  --blood:      #FF4D6D;  /* errors */
+  --mask:      #0E110F;  /* black solder mask: page ground */
+  --mask-cu:   #18201B;  /* copper pour under the mask: raised surfaces, cards, panels */
+  --mask-edge: #2A332D;  /* board edge / panel border */
+  --silk:      #E6E8DE;  /* silkscreen ink: body text */
+  --silk-dim:  #9DA399;  /* secondary text, labels, reference designators */
+  --gold:      #CFA44C;  /* ENIG gold finger: the primary action (plug in) */
+  --gold-idle: #6E5C33;  /* fingers the x1 slot never touches: disabled, inactive */
+  --amber:     #E8863A;  /* bare copper of the live lane: live numbers, online, streaming. Nothing else */
+  --die:       #262C31;  /* bare silicon: code blocks, the prompt box */
+  --laser:     #929DA5;  /* laser marking on the die: code comments, placeholders */
+  --fault:     #E4544B;  /* the red SMD LED: errors only */
 
-  /* type */
-  --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, "DejaVu Sans", sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, "DejaVu Sans Mono", monospace;
+  --font-ui:   "Segoe UI", system-ui, Roboto, "DejaVu Sans", sans-serif;
+  --font-silk: "Cascadia Mono", Consolas, "DejaVu Sans Mono", ui-monospace, monospace;  /* numbers, labels, code */
 
-  /* shape and depth */
-  --radius:      12px;
-  --radius-tomb: 999px 999px 12px 12px;  /* tombstone top, e.g. hero card */
-  --glow-ecto:    0 0 12px rgb(124 255 107 / .45);
-  --glow-ghost:   0 0 18px rgb(139 92 246 / .35);
-  --glow-pumpkin: 0 0 18px rgb(255 122 26 / .40);
-
+  --pad: 4px;            /* boards have small radii; nothing is a pill except status pads */
   color-scheme: dark;
 }
 
@@ -35,79 +28,81 @@
 
 body {
   margin: 0;
-  background:
-    radial-gradient(1200px 500px at 50% 110%, rgb(255 122 26 / .10), transparent 70%),  /* pumpkin glow from the ground */
-    radial-gradient(900px 400px at 85% -10%, rgb(139 92 246 / .18), transparent 70%),   /* moonlit fog */
-    var(--night);
-  background-attachment: fixed;
-  color: var(--bone);
-  font: 16px/1.6 var(--font-sans);
+  background: var(--mask);
+  color: var(--silk);
+  font: 16px/1.6 var(--font-ui);
 }
 
-h1, h2, h3 { line-height: 1.2; margin: 0 0 .5em; }
-h1 { font-size: clamp(2rem, 5vw, 3.5rem); letter-spacing: -.02em; }
-h2 { font-size: 1.6rem; color: var(--ghost-soft); }
+h1, h2, h3 { margin: 0 0 .5em; line-height: 1.15; font-weight: 700; }
+h1 { font-size: clamp(2rem, 5vw, 3.4rem); letter-spacing: .01em; }
+h2 { font-size: 1.35rem; color: var(--silk); }
 p  { margin: 0 0 1em; }
-small, .muted { color: var(--mist); }
+small, .dim { color: var(--silk-dim); }
 
-a { color: var(--ghost-soft); text-decoration-color: rgb(139 92 246 / .5); text-underline-offset: 3px; }
-a:hover { color: var(--ecto); }
-:focus-visible { outline: 2px solid var(--ghost); outline-offset: 3px; border-radius: 4px; }
+/* silkscreen labels: what is printed on a board next to a part */
+.silk {
+  font-family: var(--font-silk);
+  text-transform: uppercase;
+  letter-spacing: .14em;
+  font-size: .78rem;
+  color: var(--silk-dim);
+}
 
-code, pre, kbd, .mono { font-family: var(--font-mono); }
-code { background: var(--crypt); border: 1px solid var(--stone); border-radius: 6px; padding: .1em .35em; font-size: .92em; }
-pre  { background: var(--crypt); border: 1px solid var(--stone); border-radius: var(--radius); padding: 1rem 1.2rem; overflow-x: auto; }
-pre code { background: none; border: 0; padding: 0; }
+a { color: var(--silk); text-decoration: underline; text-decoration-color: var(--gold); text-underline-offset: 3px; }
+a:hover { color: var(--gold); }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 
-/* brand wordmark colours: <span class="wm"><b>legacy</b><i>1070</i><u>qi38</u></span> */
-.wm   { font-family: var(--font-mono); font-weight: 700; }
-.wm b { color: var(--bone); font-weight: inherit; }
-.wm i { color: var(--pumpkin); font-style: normal; }
-.wm u { color: var(--ecto); text-decoration: none; }
+code, pre, kbd { font-family: var(--font-silk); }
+code { background: var(--die); border-radius: 3px; padding: .1em .35em; font-size: .92em; }
+pre  { background: var(--die); border: 1px solid var(--mask-edge); border-radius: var(--pad); padding: 1rem 1.2rem; overflow-x: auto; }
+pre code { background: none; padding: 0; }
+.comment { color: var(--laser); }
 
-/* buttons */
+/* buttons: the primary one is a gold finger, the secondary one a silkscreen outline */
 .btn {
   display: inline-flex; align-items: center; gap: .5em;
-  padding: .7em 1.2em; border-radius: var(--radius); border: 2px solid transparent;
-  font: 600 1rem var(--font-sans); text-decoration: none; cursor: pointer;
-  transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
+  padding: .7em 1.15em; border-radius: var(--pad); border: 2px solid transparent;
+  font: 700 1rem var(--font-ui); text-decoration: none; cursor: pointer;
 }
-.btn-primary { background: var(--pumpkin); color: var(--night); }
-.btn-primary:hover { background: var(--pumpkin-hi); color: var(--night); box-shadow: var(--glow-pumpkin); transform: translateY(-1px); }
-.btn-ghost { background: transparent; color: var(--ghost-soft); border-color: var(--ghost); }
-.btn-ghost:hover { background: rgb(139 92 246 / .12); color: var(--bone); box-shadow: var(--glow-ghost); }
+.btn-primary { background: var(--gold); color: var(--mask); }
+.btn-primary:hover { background: #DDB560; color: var(--mask); }
+.btn-outline { background: transparent; color: var(--silk); border-color: var(--silk); }
+.btn-outline:hover { border-color: var(--gold); color: var(--gold); }
+.btn:disabled, .btn[aria-disabled="true"] { background: var(--gold-idle); color: var(--mask); border-color: transparent; cursor: not-allowed; }
 
-/* surfaces */
-.card { background: var(--crypt); border: 1px solid var(--stone); border-radius: var(--radius); padding: 1.25rem; }
-.card:hover { border-color: var(--stone-hi); }
-.tomb { background: linear-gradient(var(--stone-hi), var(--crypt)); border: 2px solid var(--ghost); border-radius: var(--radius-tomb); padding: 3rem 1.5rem 1.5rem; text-align: center; }
+/* surfaces: copper pour under the mask */
+.panel { background: var(--mask-cu); border: 1px solid var(--mask-edge); border-radius: var(--pad); padding: 1.25rem; }
 
-/* live numbers (tok/s, VRAM): green and glowing = the hardware is alive */
-.stat { font-family: var(--font-mono); font-weight: 700; font-size: 2rem; color: var(--ecto); text-shadow: var(--glow-ecto); }
-.stat-label { color: var(--mist); font-size: .85rem; text-transform: uppercase; letter-spacing: .12em; }
+/* live numbers (tok/s, VRAM in use, tokens streamed): the lane colour, nothing else uses it */
+.live { font-family: var(--font-silk); font-weight: 700; font-size: 2.2rem; color: var(--amber); line-height: 1; }
+.live-label { margin-top: .4rem; color: var(--silk-dim); font-size: .9rem; }
 
-/* status */
-.ok   { color: var(--ecto); }
-.warn { color: var(--pumpkin); }
-.err  { color: var(--blood); }
-.badge { display: inline-block; padding: .15em .6em; border-radius: 999px; font: 600 .78rem var(--font-mono); border: 1px solid currentColor; }
+/* status pads: online = the lane, loading = gold, offline = the red LED */
+.pad { display: inline-flex; align-items: center; gap: .45em; font: .9rem var(--font-silk); color: var(--silk); }
+.pad::before { content: ""; width: .7em; height: .7em; border-radius: 50%; background: var(--silk-dim); }
+.pad.online::before  { background: var(--amber); }
+.pad.loading::before { background: var(--gold); }
+.pad.offline::before { background: var(--fault); }
 
-/* forms (client and server UI: base URL, prompt box) */
+/* forms: base URL, prompt box */
 input, textarea, select {
-  width: 100%; background: var(--night); color: var(--bone);
-  border: 1px solid var(--stone); border-radius: 8px; padding: .6em .8em; font: inherit;
+  width: 100%; background: var(--die); color: var(--silk);
+  border: 1px solid var(--silk-dim); border-radius: 3px; padding: .6em .8em; font: 1rem var(--font-silk);
 }
-input:focus, textarea:focus, select:focus { border-color: var(--ghost); box-shadow: var(--glow-ghost); outline: none; }
+input::placeholder, textarea::placeholder { color: var(--laser); }
+input:focus, textarea:focus, select:focus { border-color: var(--gold); outline: none; }
 
-/* streaming cursor: a small ghost-green block that breathes */
-.cursor::after { content: ""; display: inline-block; width: .55em; height: 1.1em; margin-left: 2px; vertical-align: text-bottom; background: var(--ecto); box-shadow: var(--glow-ecto); animation: breathe 1.2s ease-in-out infinite; }
-@keyframes breathe { 50% { opacity: .25; } }
+/* streaming cursor: a block of the live lane colour */
+.cursor::after { content: ""; display: inline-block; width: .55em; height: 1.1em; margin-left: 2px; vertical-align: text-bottom; background: var(--amber); animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
 
-/* the "rising soul" float, for the logo on the hero */
-.rise { animation: rise 4s ease-in-out infinite; }
-@keyframes rise { 50% { transform: translateY(-6px); } }
-
-@media (prefers-reduced-motion: reduce) {
-  .cursor::after, .rise { animation: none; }
-  .btn { transition: none; }
+/* the card edge as a page divider: gold fingers, key notch after pin 11, pins after 18 idle */
+.edge {
+  height: 28px;
+  background:
+    repeating-linear-gradient(90deg, var(--gold) 0 7px, transparent 7px 11px) 0 0 / 121px 100% no-repeat,
+    repeating-linear-gradient(90deg, var(--gold) 0 7px, transparent 7px 11px) 137px 0 / 77px 100% no-repeat,
+    repeating-linear-gradient(90deg, var(--gold-idle) 0 7px, transparent 7px 11px) 214px 0 / 100% 100% no-repeat;
 }
+
+@media (prefers-reduced-motion: reduce) { .cursor::after { animation: none; } }
