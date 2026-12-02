@@ -1,0 +1,25 @@
+sass_gate rc=0 SASS gate: PASS
+foundation_test rc=0 result: PASS
+mt_dot_test rc=0 MT-DOT TEST PASS
+dfly2_select_test rc=0 [PASS] dfly2_select: top-32 ties, window/sink, clamp, stride bound, group isolation, flag expansion (200 trials x2)
+loop_adapter_test rc=0 loop_adapter_test: 1360 checks, 0 failed -> PASS
+stop_filter_test rc=0 stop_filter_test: 36 checks, 0 failed -> PASS
+argmax_test rc=0 argmax_test: 32580 cases, 0 fail -> PASS
+ternary_ab_test rc=0 ternary_ab_test: 180 cases, 180 bit-identical, 0 differ -> PASS
+ptq1_lpg_test rc=0 ptq1_lpg_test: 57 cases, 0 fail, worst rel_rms 9.884e-08 -> PASS
+ptq1_multi_test rc=0 ptq1_multi_test: 35 cases, 0 fail -> PASS
+head_argmax_test rc=0 head_argmax_test: 1100 rows, 0 fail, worst top-1 probability rel diff 1.75e-07 -> PASS
+head_topk_test rc=0 head_topk_test: PASS
+dn_rollback_test rc=0 dn_rollback_test: 9 cases, 0 fail -> PASS (verify batch 17, rollback bound enforced by the caller)
+dn_rec_ab_test rc=0 dn_rec_ab_test: PASS
+attn_long_test rc=0 attn_long_test: PASS (0 failing cases)
+verify_t17_test rc=0 verify_t17_test: 32 cases, 0 fail | worst identity drift 4.1e-08 | worst rel vs FP64 2.023e-05 -> PASS
+f16_cvt_exhaustive rc=0 PASS
+ids nomtp == base
+ids mtp2 == base
+ids mtp2 adaptive == base
+server_test rc=1 result: FAIL (3 failed of 69)
+server_test MT_DOT=0 rc=0 result: PASS (0 failed of 69)
+looped_invariants quick rc=0 PASS --loop-cd-omega nan is refused : error: --loop-cd-omega must be a finite number ---- 0 failed 
+repro102k rc=0
+DONE

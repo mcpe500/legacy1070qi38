@@ -1,0 +1,58 @@
+PASS in= 5120 out= 1027 T=1 | rel_rms 7.957e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 5120 out= 1027 T=2 | rel_rms 7.871e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 5120 out= 1027 T=3 | rel_rms 7.782e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 5120 out= 1027 T=4 | rel_rms 7.645e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 5120 out= 1027 T=5 | rel_rms 7.604e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 5120 out= 4093 T=1 | rel_rms 7.584e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 5120 out= 4093 T=2 | rel_rms 7.569e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 5120 out= 4093 T=3 | rel_rms 7.517e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 5120 out= 4093 T=4 | rel_rms 7.530e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 5120 out= 4093 T=5 | rel_rms 7.572e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 5120 out=17408 T=1 | rel_rms 7.537e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 5120 out=17408 T=2 | rel_rms 7.526e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 5120 out=17408 T=3 | rel_rms 7.570e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 5120 out=17408 T=4 | rel_rms 7.558e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 5120 out=17408 T=5 | rel_rms 7.565e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 6144 out= 1027 T=1 | rel_rms 8.264e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 6144 out= 1027 T=2 | rel_rms 8.277e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 6144 out= 1027 T=3 | rel_rms 8.041e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 6144 out= 1027 T=4 | rel_rms 7.863e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 6144 out= 1027 T=5 | rel_rms 7.790e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 6144 out= 4093 T=1 | rel_rms 7.865e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 6144 out= 4093 T=2 | rel_rms 7.743e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 6144 out= 4093 T=3 | rel_rms 7.754e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 6144 out= 4093 T=4 | rel_rms 7.747e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 6144 out= 4093 T=5 | rel_rms 7.768e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 6144 out=17408 T=1 | rel_rms 7.789e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 6144 out=17408 T=2 | rel_rms 7.784e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 6144 out=17408 T=3 | rel_rms 7.784e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 6144 out=17408 T=4 | rel_rms 7.789e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 6144 out=17408 T=5 | rel_rms 7.788e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in=17408 out= 1027 T=1 | rel_rms 9.583e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in=17408 out= 1027 T=2 | rel_rms 9.566e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in=17408 out= 1027 T=3 | rel_rms 9.772e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in=17408 out= 1027 T=4 | rel_rms 9.697e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in=17408 out= 1027 T=5 | rel_rms 9.831e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in=17408 out= 4093 T=1 | rel_rms 9.564e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in=17408 out= 4093 T=2 | rel_rms 9.560e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in=17408 out= 4093 T=3 | rel_rms 9.707e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in=17408 out= 4093 T=4 | rel_rms 9.660e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in=17408 out= 4093 T=5 | rel_rms 9.700e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in=17408 out=17408 T=1 | rel_rms 9.711e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in=17408 out=17408 T=2 | rel_rms 9.737e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in=17408 out=17408 T=3 | rel_rms 9.732e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in=17408 out=17408 T=4 | rel_rms 9.775e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in=17408 out=17408 T=5 | rel_rms 9.784e-08 | argmax same | rows == T=1 rows: bit-identical
+PASS in= 5120 out= 1027 T=6 (prefill) | rel_rms 7.726e-08 | argmax same
+PASS in= 5120 out= 1027 T=16 (prefill) | rel_rms 7.752e-08 | argmax same
+PASS in= 5120 out= 1027 T=37 (prefill) | rel_rms 7.635e-08 | argmax same
+PASS in= 5120 out= 1027 T=64 (prefill) | rel_rms 7.618e-08 | argmax same
+PASS in= 6144 out= 1027 T=6 (prefill) | rel_rms 7.868e-08 | argmax same
+PASS in= 6144 out= 1027 T=16 (prefill) | rel_rms 7.781e-08 | argmax same
+PASS in= 6144 out= 1027 T=37 (prefill) | rel_rms 7.779e-08 | argmax same
+PASS in= 6144 out= 1027 T=64 (prefill) | rel_rms 7.732e-08 | argmax same
+PASS in=17408 out= 1027 T=6 (prefill) | rel_rms 9.805e-08 | argmax same
+PASS in=17408 out= 1027 T=16 (prefill) | rel_rms 9.829e-08 | argmax same
+PASS in=17408 out= 1027 T=37 (prefill) | rel_rms 9.884e-08 | argmax same
+PASS in=17408 out= 1027 T=64 (prefill) | rel_rms 9.845e-08 | argmax same
+ptq1_lpg_test: 57 cases, 0 fail, worst rel_rms 9.884e-08 -> PASS

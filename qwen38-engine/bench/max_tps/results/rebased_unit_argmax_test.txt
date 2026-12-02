@@ -1,0 +1,1 @@
+argmax_test: 32580 cases, 0 fail -> PASS
