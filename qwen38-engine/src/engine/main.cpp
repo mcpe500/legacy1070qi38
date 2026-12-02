@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "arena.hpp"
+#include "argmax.hpp"
 #include "dump_targets.hpp"
 #include "engine.hpp"
 #include "generator.hpp"
@@ -93,11 +94,7 @@ std::string json_escape(const std::string & s) {
     return r;
 }
 
-int argmax(const float * v, int64_t n) {
-    int64_t best = 0;
-    for (int64_t i = 1; i < n; ++i) if (v[i] > v[best]) best = i;
-    return static_cast<int>(best);
-}
+int argmax(const float * v, int64_t n) { return argmax_first(v, n); }
 
 }  // namespace
 
@@ -137,6 +134,11 @@ int main(int argc, char ** argv) {
         else if (a == "--depth-bench") { const std::string v = next(); depth_bench_max = v == "max"; depth_bench = depth_bench_max ? 0 : std::atoi(v.c_str()); }   // "max": the engine's final ctx
         else if (a == "--fit-ctx-for-gpu-head") cfg.fit_ctx_for_gpu_head = std::atoi(next().c_str()) != 0;
         else if (a == "--gpu-head") cfg.gpu_head = std::atoi(next().c_str());
+        else if (a == "--loop-passes") cfg.loop_passes = std::atoi(next().c_str());       // Looped Bonsai 2.5: 1..4 (1 = production path)
+        else if (a == "--loop-adapter") cfg.loop_adapter = next();                        // v3.1 | v3 | path of a .safetensors
+        else if (a == "--loop-cd-omega") cfg.loop_cd_omega = static_cast<float>(std::atof(next().c_str()));
+        else if (a == "--loop-active") cfg.loop_active = std::atoi(next().c_str());       // run fewer passes than allocated (--loop-passes)
+        else if (a == "--loop-cd-ref") cfg.loop_cd_ref = next();                          // prev | first
         else if (a == "--gpu-mtp") cfg.gpu_mtp = std::atoi(next().c_str());
         else if (a == "--vram-budget-mib") cfg.vram_budget_mib = std::atof(next().c_str());
         else if (a == "-n") n_predict = std::atoi(next().c_str());
@@ -195,6 +197,7 @@ int main(int argc, char ** argv) {
         else { std::fprintf(stderr, "unknown argument: %s\n", a.c_str()); return 2; }
     }
     if (cfg.gguf.empty()) { std::fprintf(stderr, "usage: %s -m MODEL.gguf [-p prompt] [-n N] [--server --port 8080]\n", argv[0]); return 2; }
+    if (cfg.loop_passes < 1 || cfg.loop_passes > 4) { std::fprintf(stderr, "--loop-passes must be 1..4\n"); return 2; }
     if (cfg.mtp_steps < 0 || cfg.mtp_steps > 3) { std::fprintf(stderr, "--mtp-steps must be 0..3\n"); return 2; }
     gp.mtp_steps = gen_mtp_steps >= 0 ? gen_mtp_steps : cfg.mtp_steps;
     if (gp.mtp_steps > 3) { std::fprintf(stderr, "--gen-mtp-steps must be 0..3\n"); return 2; }
@@ -352,12 +355,21 @@ int main(int argc, char ** argv) {
             int32_t tok = ids.empty() ? 0 : ids.back();
             const int p0 = depth_bench - n_predict;
             eng.forward(&tok, 1, p0, lg.data());   // warm-up (CUDA graph capture)
+            const bool depth_ids = std::getenv("QWEN_DEPTH_IDS") != nullptr;   // opt-in: list the stepped token ids (Rust host parity check)
+            std::vector<int32_t> dids;
+            dids.reserve(static_cast<size_t>(n_predict));
             const auto t0 = Clock::now();
             for (int i = 1; i < n_predict; ++i) {
                 tok = argmax(lg.data(), eng.n_vocab);
+                if (depth_ids) dids.push_back(tok);
                 eng.forward(&tok, 1, p0 + i, lg.data());
             }
             const double dt = secs(t0, Clock::now());
+            if (depth_ids) {
+                std::printf("{\"depth_ids\":[");
+                for (size_t k = 0; k < dids.size(); ++k) std::printf("%s%d", k ? "," : "", dids[k]);
+                std::printf("]}\n");
+            }
             std::printf("{\"depth_bench\":%d,\"steps\":%d,\"decode_tok_s\":%.4f,\"ctx\":%d,\"gpu_layers\":%d,\"load_s\":%.2f,"
                         "\"cpu_arena_mib\":%.1f,\"gpu_arena_mib\":%.1f,\"gpu_kv_mib\":%.1f,\"vram_used_mib\":%.1f,\"peak_rss_kb\":%lld}\n",
                         depth_bench, n_predict - 1, (n_predict - 1) / std::max(dt, 1e-9), cfg.ctx_max, cfg.gpu_layers, load_s,

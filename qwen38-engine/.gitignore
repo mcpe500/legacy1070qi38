@@ -19,3 +19,8 @@ bench/results/**/*.vmstat
 bench/results/**/*.server.log
 bench/results/**/*.err
 tests/ref_full.std*
+bench/looped_bonsai25/results/*.vram
+bench/looped_bonsai25/aime2024_first18.jsonl
+# raw per-run samplers of bench/max_tps (VRAM and clock polls); the summaries and result texts stay tracked
+bench/max_tps/results/*.vram
+bench/max_tps/results/*.clk

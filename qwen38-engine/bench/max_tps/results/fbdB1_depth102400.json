@@ -1,0 +1,1 @@
+{"depth_bench":102400,"steps":31,"decode_tok_s":16.6331,"ctx":102400,"gpu_layers":64,"load_s":38.55,"cpu_arena_mib":282.6,"gpu_arena_mib":7138.6,"gpu_kv_mib":1250.0,"vram_used_mib":7260.2,"peak_rss_kb":708396}

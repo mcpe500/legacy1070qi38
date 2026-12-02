@@ -1,0 +1,32 @@
+{
+  "project_type": "C++17/CUDA sm_61 inference engine (qwen38-engine), CMake+Ninja, GTX 1070 Ti; Python 3.10 test oracles",
+  "language": "C++17, CUDA, Python",
+  "build_system": "cd <worktree>/qwen38-engine && cmake -S . -B build -G Ninja && rtk err ninja -C build -j4 (never other job counts). Needs ~/llama.cpp/build-iso3 ggml libs (present). Baseline binary of the untouched base goes to build_base. build*/ is gitignored.",
+  "test_framework": "standalone executables registered with add_executable in CMakeLists.txt (no ctest): foundation_test, stop_filter_test, dn_rollback_test, verify_t17_test, ptq1_lpg_test, gemv_f32_parity, ternary_real_test, gpu_layers_parity, dfly2_select_test; python tests/server_test.py, tests/webui_test.py. New: loop_adapter_test, loop_ops_test, loop_glue_dump + tests/looped_oracle.py (MLX CPU), tests/looped_invariants.sh",
+  "build_command": "rtk err ninja -C build -j4  (run from qwen38-engine)",
+  "test_command": "rtk test build/<test>; scripts/sass_gate.sh for SASS; compare ids against build_base",
+  "verification_instructions": "1) every .cu passes scripts/sass_gate.sh (IDP.4A present, zero HFMA2/HMUL2/HADD2); 2) default path ids == build_base ids (128/128 on /tmp/lru_prompt.txt, --gpu-layers auto --temp 0 --seed 42, MTP on and off); 3) --loop-passes 1 with adapter ids == base; 4) tests/looped_oracle.py tier A and B pass at tolerances in plan.md; 5) invariants script; 6) existing executables still pass; 7) bench/repro/repro_102k.sh default row 256/256 vs expected_ids_102k.json at the end (31 min prefill, run in background and poll).",
+  "snapshot_or_generated_files": "None checked in except results under bench/looped_bonsai25/results/ (json/txt/cmd, not *.vram which is ignored, not logs/err). Never commit models/, build*/, *.gguf, *.safetensors, *.cubin.",
+  "environment_constraints": "All shell commands via rtk (rtk err/test/run -c; rtk bypass or result files for numbers). One GPU job at a time: check `nvidia-smi --query-compute-apps=pid --format=csv,noheader` and `pgrep -x llama-server` before each GPU run. taskset -c 0-3 for engine runs. 15 GB RAM: no full-model CPU reference. Long runs (>2 min): run_in_background and poll; max tool timeout 1800 s. Downloads ~1.5 MB/s (240 MB per adapter ~3 min). No push. Leave untracked qwen38-engine/bench/inkling2_mini/ alone (it is in the user's checkout, not this worktree). MLX CPU env: PYTHONPATH=$HOME/kiro-tmp/mlxsite:$HOME/kiro-tmp/looped_ref (reference files already downloaded to ~/kiro-tmp/looped_ref: looped_qwen38.py, docs).",
+  "contribution_requirements": "AGENTS.md hard rules: FP32 only (dp4a int8 with INT32 acc), no allocation in the token loop (arena planned at construction), SASS gate, ninja -j4, rtk, research chain logged while it happens in bench/looped_bonsai25/EXPERIMENT-LOG.md (hypothesis -> command -> numbers from result files -> decision, failures included). Default behaviour bit-identical. User is Indonesian; reports may be English.",
+  "key_patterns": "GpuLayers::Impl::plan runs twice (count then real) with Planner::take; WMat/LayerD; layer_step -> deltanet/attention/ffn with deferred residual (defer_/pend_/flush_resid) and CUDA graph capture for T<=5 (gexec[10], keyed by T and saving); ops in src/cuda/ops.cu/.cuh declared with cudaError_t op_*(\u2026, cudaStream_t); tests under tests/cuda/*.cu link gpu_cuda; engine flags parsed in src/engine/main.cpp, EngineConfig in engine.hpp, GpuConfig built by the gpu_config lambda in engine.cpp; VRAM refusal in GpuLayers ctor via projected_mib; state files via GpuLayers::save_state/load_state and an identity hash in engine.cpp (~l.600-616).",
+  "relevant_files": [
+    "qwen38-engine/src/cuda/gpu_layers.cu",
+    "qwen38-engine/src/cuda/gpu_layers.hpp",
+    "qwen38-engine/src/cuda/ops.cu",
+    "qwen38-engine/src/cuda/ops.cuh",
+    "qwen38-engine/src/engine/engine.cpp",
+    "qwen38-engine/src/engine/engine.hpp",
+    "qwen38-engine/src/engine/main.cpp",
+    "qwen38-engine/src/engine/generator.cpp",
+    "qwen38-engine/CMakeLists.txt",
+    "qwen38-engine/tests/cuda/dn_rollback_test.cu",
+    "qwen38-engine/tests/cuda/gemv_f32_parity.cu",
+    "qwen38-engine/scripts/sass_gate.sh",
+    "qwen38-engine/scripts/get_models.sh",
+    "qwen38-engine/bench/looped_bonsai25/run_proxy.sh",
+    "qwen38-engine/bench/looped_bonsai25/EXPERIMENT-LOG.md",
+    "~/kiro-tmp/looped_ref/looped_qwen38.py"
+  ],
+  "directory_structure": "qwen38-engine/{src/cuda (kernels, gpu_layers), src/engine (engine, generator, server, main), src/cpu, tests, tests/cuda, bench/looped_bonsai25 (log, scripts, results), scripts, docs}. Adapter files live in ~/models/looped-qwen38/{ckpt_final.safetensors(+json), v3.1/ckpt_200.safetensors(+json)}."
+}

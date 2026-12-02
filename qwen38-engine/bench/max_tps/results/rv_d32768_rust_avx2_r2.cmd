@@ -1,0 +1,1 @@
+taskset -c 0-3 /home/ivan/kiroween-2026/legacy1070qi38/.worktrees/max-tps/qwen38-engine/tools/rust_host/target/release/qwen38-rust-host depth /home/ivan/models/27b-bonsai-2.5/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf 32768 32 avx2 

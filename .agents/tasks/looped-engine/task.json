@@ -1,0 +1,11 @@
+{
+  "task_id": "task-looped-engine",
+  "task_description": "Implement a real Looped Bonsai 2.5 path (per-pass KV/DeltaNet caches, FP32 adapter math) in qwen38-engine, prove it against an MLX-CPU reference built from looped_qwen38.py, verify interactions, measure T=1/2/3.",
+  "status": "pending",
+  "feature_order": [
+    "FEAT-001",
+    "FEAT-002",
+    "FEAT-003"
+  ],
+  "blocked_reason": null
+}

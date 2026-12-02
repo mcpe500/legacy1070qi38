@@ -1,0 +1,57 @@
+--- kv=f32  verify_t=17 (split-K covers T<=17, part buffer 40.2 MiB) ---
+[PASS] kv=f32  n=   512 lossless: T=17 vs T=5 0.0e+00, rows 0..7 vs single rows 0 differing floats (max drift 0.000e+00)
+[PASS] kv=f32  n=   512 T=17 vs double ref: max_abs 7.954e-07 rms 5.297e-02 rel 1.502e-05
+[PASS] kv=f32  n=  4096 lossless: T=17 vs T=5 0.0e+00, rows 0..7 vs single rows 0 differing floats (max drift 0.000e+00)
+[PASS] kv=f32  n=  4096 T=17 vs double ref: max_abs 5.930e-07 rms 3.011e-02 rel 1.970e-05
+[PASS] kv=f32  n= 32768 lossless: T=17 vs T=5 3.4e-08, rows 0..7 vs single rows 47062 differing floats (max drift 4.098e-08), rows 8..16 (prefill kernel) drift see log 
+[PASS] kv=f32  n= 32768 T=17 vs double ref: max_abs 1.363e-07 rms 2.685e-02 rel 5.075e-06
+[PASS] kv=f32  n= 65536 lossless: T=17 vs T=5 2.2e-08, rows 0..7 vs single rows 47634 differing floats (max drift 2.375e-08), rows 8..16 (prefill kernel) drift see log 
+[PASS] kv=f32  n= 65536 T=17 vs double ref: max_abs 1.363e-07 rms 2.662e-02 rel 5.120e-06
+  ctx verify T=1 verify T=5 verify T=17
+  512      63.4us     152.5us     506.4us  per row 63.4 / 30.5 / 29.8 us
+ 4096     493.2us    1547.2us    3982.3us  per row 493.2 / 309.4 / 234.3 us
+32768    1324.6us    3615.9us    7376.6us  per row 1324.6 / 723.2 / 433.9 us
+65536    2618.4us    7450.8us   14753.3us  per row 2618.4 / 1490.2 / 867.8 us
+--- kv=f32  verify_t=8 (split-K covers T<=8, part buffer 18.9 MiB) ---
+[PASS] kv=f32  n=   512 lossless: T=17 vs T=5 0.0e+00, rows 0..7 vs single rows 0 differing floats (max drift 0.000e+00)
+[PASS] kv=f32  n=   512 T=17 vs double ref: max_abs 7.954e-07 rms 5.297e-02 rel 1.502e-05
+[PASS] kv=f32  n=  4096 lossless: T=17 vs T=5 0.0e+00, rows 0..7 vs single rows 0 differing floats (max drift 0.000e+00)
+[PASS] kv=f32  n=  4096 T=17 vs double ref: max_abs 5.930e-07 rms 3.011e-02 rel 1.970e-05
+[PASS] kv=f32  n= 32768 lossless: T=17 vs T=5 0.0e+00, rows 0..7 vs single rows 0 differing floats (max drift 0.000e+00)
+[PASS] kv=f32  n= 32768 T=17 vs double ref: max_abs 2.228e-07 rms 2.685e-02 rel 8.298e-06
+[PASS] kv=f32  n= 65536 lossless: T=17 vs T=5 0.0e+00, rows 0..7 vs single rows 0 differing floats (max drift 0.000e+00)
+[PASS] kv=f32  n= 65536 T=17 vs double ref: max_abs 1.925e-07 rms 2.662e-02 rel 7.233e-06
+  ctx verify T=1 verify T=5 verify T=17
+  512      58.1us     132.0us     440.9us  per row 58.1 / 26.4 / 25.9 us
+ 4096     452.4us    1272.7us    3858.3us  per row 452.4 / 254.5 / 227.0 us
+32768    1326.4us    3648.4us    7343.3us  per row 1326.4 / 729.7 / 432.0 us
+65536    2618.8us    7278.8us   14807.3us  per row 2618.8 / 1455.8 / 871.0 us
+--- kv=iso3 verify_t=17 (split-K covers T<=17, part buffer 40.2 MiB) ---
+[PASS] kv=iso3 n=   512 lossless: T=17 vs T=5 0.0e+00, rows 0..16 vs single rows 0 differing floats (max drift 0.000e+00)
+[PASS] kv=iso3 n=   512 T=17 vs double ref: max_abs 1.064e-06 rms 5.262e-02 rel 2.023e-05
+[PASS] kv=iso3 n=  4096 lossless: T=17 vs T=5 0.0e+00, rows 0..16 vs single rows 0 differing floats (max drift 0.000e+00)
+[PASS] kv=iso3 n=  4096 T=17 vs double ref: max_abs 3.442e-07 rms 3.022e-02 rel 1.139e-05
+[PASS] kv=iso3 n= 32768 lossless: T=17 vs T=5 0.0e+00, rows 0..16 vs single rows 0 differing floats (max drift 0.000e+00)
+[PASS] kv=iso3 n= 32768 T=17 vs double ref: max_abs 2.061e-07 rms 2.703e-02 rel 7.626e-06
+[PASS] kv=iso3 n= 65536 lossless: T=17 vs T=5 0.0e+00, rows 0..16 vs single rows 0 differing floats (max drift 0.000e+00)
+[PASS] kv=iso3 n= 65536 T=17 vs double ref: max_abs 2.061e-07 rms 2.679e-02 rel 7.692e-06
+  ctx verify T=1 verify T=5 verify T=17
+  512     283.2us     738.4us    1919.6us  per row 283.2 / 147.7 / 112.9 us
+ 4096    2680.9us    5941.8us   14700.8us  per row 2680.9 / 1188.4 / 864.8 us
+32768     435.6us    1920.9us    6436.8us  per row 435.6 / 384.2 / 378.6 us
+65536     818.0us    3776.2us   12841.7us  per row 818.0 / 755.2 / 755.4 us
+--- kv=iso3 verify_t=8 (split-K covers T<=8, part buffer 18.9 MiB) ---
+[PASS] kv=iso3 n=   512 lossless: T=17 vs T=5 0.0e+00, rows 0..16 vs single rows 0 differing floats (max drift 0.000e+00)
+[PASS] kv=iso3 n=   512 T=17 vs double ref: max_abs 1.064e-06 rms 5.262e-02 rel 2.023e-05
+[PASS] kv=iso3 n=  4096 lossless: T=17 vs T=5 0.0e+00, rows 0..16 vs single rows 0 differing floats (max drift 0.000e+00)
+[PASS] kv=iso3 n=  4096 T=17 vs double ref: max_abs 3.442e-07 rms 3.022e-02 rel 1.139e-05
+[PASS] kv=iso3 n= 32768 lossless: T=17 vs T=5 0.0e+00, rows 0..16 vs single rows 0 differing floats (max drift 0.000e+00)
+[PASS] kv=iso3 n= 32768 T=17 vs double ref: max_abs 2.997e-07 rms 2.703e-02 rel 1.109e-05
+[PASS] kv=iso3 n= 65536 lossless: T=17 vs T=5 0.0e+00, rows 0..16 vs single rows 0 differing floats (max drift 0.000e+00)
+[PASS] kv=iso3 n= 65536 T=17 vs double ref: max_abs 2.997e-07 rms 2.679e-02 rel 1.119e-05
+  ctx verify T=1 verify T=5 verify T=17
+  512     245.8us     640.2us    1633.5us  per row 245.8 / 128.0 / 96.1 us
+ 4096    2463.9us    5456.4us   14532.5us  per row 2463.9 / 1091.3 / 854.9 us
+32768     435.4us    1932.0us    8508.6us  per row 435.4 / 386.4 / 500.5 us
+65536     800.6us    3724.7us   16765.2us  per row 800.6 / 744.9 / 986.2 us
+verify_t17_test: 32 cases, 0 fail | worst identity drift 4.1e-08 | worst rel vs FP64 2.023e-05 -> PASS

@@ -1,0 +1,3 @@
+fin1r3_dec4k_r1 rc=0 peak_vram_mib=6037 "decode_tok_s":30.3613 "prefill_tok_s":91.981
+fin1r3_depth32768 rc=0 peak_vram_mib=6395 "decode_tok_s":24.6603 
+fin1r3_depth102400 rc=0 peak_vram_mib=7261 "decode_tok_s":18.8970 
