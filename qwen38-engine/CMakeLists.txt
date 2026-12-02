@@ -87,6 +87,13 @@ target_include_directories(qwen38-engine PRIVATE src/engine src/cpu src/packer s
 target_link_libraries(qwen38-engine PRIVATE gpu_cuda qmat gguf_index ${GGML_CPU_LIB} ${GGML_LIB} ${GGML_BASE_LIB} CUDA::cudart pthread)
 set_target_properties(qwen38-engine PROPERTIES BUILD_RPATH "${LLAMA_BUILD}/bin")
 
+# Optional Rust host prototype (tools/rust_host, max-tps FEAT-002): C ABI over Engine / Tokenizer / Sampler.
+# Not part of the default build: `ninja -C build qwen38_rust_ffi`, then `cargo build --release -j 4` in tools/rust_host.
+add_library(qwen38_rust_ffi STATIC EXCLUDE_FROM_ALL
+  tools/rust_host/shim/shim.cpp src/engine/engine.cpp src/engine/tokenizer.cpp src/engine/alloc_guard.cpp src/engine/sampler.cpp src/cpu/cpu_ops.cpp)
+target_include_directories(qwen38_rust_ffi PRIVATE src/engine src/cpu src/packer src/cuda third_party "${LLAMA_SRC}/ggml/include")
+target_link_libraries(qwen38_rust_ffi PUBLIC gpu_cuda qmat gguf_index ${GGML_CPU_LIB} ${GGML_LIB} ${GGML_BASE_LIB} CUDA::cudart pthread)
+
 # Stage 3 foundation: shared host code (iso3 reference, fp16 bit helpers) and its test.
 add_library(iso3_ref STATIC src/common/iso3_ref.cpp)
 target_include_directories(iso3_ref PUBLIC src/common)
@@ -98,6 +105,9 @@ set_target_properties(dfly2_select_test PROPERTIES CXX_STANDARD 17)
 target_compile_options(dfly2_select_test PRIVATE -DDFLY2_HOST_ONLY)
 target_include_directories(dfly2_select_test PRIVATE src/cuda)
 
+add_executable(argmax_test tests/argmax_test.cpp)
+target_include_directories(argmax_test PRIVATE src/engine)
+
 add_executable(foundation_test tests/foundation_test.cpp)
 target_compile_options(foundation_test PRIVATE -mf16c)
 target_include_directories(foundation_test PRIVATE src/common "${LLAMA_SRC}/ggml/include")
@@ -107,9 +117,10 @@ set_target_properties(foundation_test PROPERTIES BUILD_RPATH "${LLAMA_BUILD}/bin
 # Stage 3 CUDA kernels (sm_61): quantized GEMV, FP32 operators, iso3 KV store, and the GPU layer runner.
 add_library(gpu_cuda STATIC
   src/cuda/gemv.cu src/cuda/dp4a_gemv.cu src/cuda/ops.cu src/cuda/iso3_quant.cu src/cuda/q8_gemv.cu src/cuda/gpu_layers.cu src/cuda/ternary_gemv.cu src/cuda/head_topk.cu
-  src/cuda/ternary_f16.cu src/cuda/attn_i8_qres.cu)
+  src/cuda/rust_kernels.cu src/cuda/ternary_f16.cu src/cuda/attn_i8_qres.cu src/cuda/loop_ops.cu src/cuda/loop_adapter.cpp)
 target_include_directories(gpu_cuda PUBLIC src/cuda src/common src/packer)
-target_link_libraries(gpu_cuda PUBLIC CUDA::cudart CUDA::cublas)
+target_include_directories(gpu_cuda PRIVATE third_party)
+target_link_libraries(gpu_cuda PUBLIC CUDA::cudart CUDA::cublas CUDA::cuda_driver)
 # The iso3 quantizer must reproduce the CPU bytes exactly, so fused multiply-add contraction is off in that file only.
 set_source_files_properties(src/cuda/iso3_quant.cu PROPERTIES COMPILE_OPTIONS "--fmad=false")
 
@@ -141,6 +152,8 @@ target_link_libraries(ternary_f16_test PRIVATE gpu_cuda CUDA::cudart)
 # head_topk kernel vs a CPU reference (max/lse/top-K descending, ties to the lower id): runs on sm_61 too.
 add_executable(head_topk_test tests/cuda/head_topk_test.cu)
 target_link_libraries(head_topk_test PRIVATE gpu_cuda CUDA::cudart)
+add_executable(head_argmax_test tests/cuda/head_argmax_test.cu)
+target_link_libraries(head_argmax_test PRIVATE gpu_cuda CUDA::cudart)
 
 add_executable(iso3_gpu_test tests/cuda/iso3_gpu_test.cu)
 target_link_libraries(iso3_gpu_test PRIVATE gpu_cuda iso3_ref CUDA::cudart)
@@ -152,6 +165,14 @@ add_executable(ternary_bench tests/cuda/ternary_bench.cu)
 target_link_libraries(ternary_bench PRIVATE gpu_cuda CUDA::cudart)
 add_executable(quant_roofline_bench bench/quant_roofline_bench.cu)
 target_link_libraries(quant_roofline_bench PRIVATE gpu_cuda CUDA::cudart)
+add_executable(f16_cvt_exhaustive tests/cuda/f16_cvt_exhaustive.cu)
+target_include_directories(f16_cvt_exhaustive PRIVATE src/common)
+add_executable(attn_micro bench/max_tps/attn_micro.cu)
+target_link_libraries(attn_micro PRIVATE gpu_cuda CUDA::cudart)
+add_executable(gemv_micro bench/max_tps/gemv_micro.cu)
+target_link_libraries(gemv_micro PRIVATE gpu_cuda CUDA::cudart)
+add_executable(ptq1_multi_test tests/cuda/ptq1_multi_test.cu)
+target_link_libraries(ptq1_multi_test PRIVATE gpu_cuda CUDA::cudart)
 add_executable(ternary_ab_test tests/cuda/ternary_ab_test.cu)
 target_link_libraries(ternary_ab_test PRIVATE gpu_cuda CUDA::cudart)
 
@@ -195,6 +216,23 @@ add_executable(ternary_real_test tests/cuda/ternary_real_test.cu)
 target_include_directories(ternary_real_test PRIVATE "${LLAMA_SRC}/ggml/include")
 target_link_libraries(ternary_real_test PRIVATE gpu_cuda gguf_index ${GGML_LIB} ${GGML_BASE_LIB} CUDA::cudart)
 set_target_properties(ternary_real_test PROPERTIES BUILD_RPATH "${LLAMA_BUILD}/bin")
+
+# Looped-Qwen3.8 adapter: host loader (strict validation, head-order permutation) and the FP32 CUDA ops (Tier A tests).
+add_executable(loop_adapter_test tests/loop_adapter_test.cpp)
+target_compile_definitions(loop_adapter_test PRIVATE LOOP_FIXTURE="${CMAKE_SOURCE_DIR}/tests/fixtures/loop_adapter_fixture.txt")
+target_link_libraries(loop_adapter_test PRIVATE gpu_cuda CUDA::cudart)
+add_executable(loop_ops_test tests/cuda/loop_ops_test.cu)
+target_link_libraries(loop_ops_test PRIVATE gpu_cuda CUDA::cudart)
+# Tier B glue dump: a real forward of the looped path on the real model, every adapter op input/output tapped (needs a GPU and the model).
+add_executable(loop_glue_dump tests/cuda/loop_glue_dump.cpp src/engine/engine.cpp src/engine/tokenizer.cpp src/cpu/cpu_ops.cpp)
+target_include_directories(loop_glue_dump PRIVATE src/engine src/cpu src/packer src/cuda third_party "${LLAMA_SRC}/ggml/include")
+target_link_libraries(loop_glue_dump PRIVATE gpu_cuda qmat gguf_index ${GGML_CPU_LIB} ${GGML_LIB} ${GGML_BASE_LIB} CUDA::cudart pthread)
+set_target_properties(loop_glue_dump PROPERTIES BUILD_RPATH "${LLAMA_BUILD}/bin")
+# Tier C invariants on the real model: cached decode == prefill, chunk invariance, rollback, NLL (mapping experiment).
+add_executable(loop_invariants_test tests/cuda/loop_invariants_test.cpp src/engine/engine.cpp src/engine/generator.cpp src/engine/sampler.cpp src/engine/alloc_guard.cpp src/engine/tokenizer.cpp src/cpu/cpu_ops.cpp)
+target_include_directories(loop_invariants_test PRIVATE src/engine src/cpu src/packer src/cuda third_party "${LLAMA_SRC}/ggml/include")
+target_link_libraries(loop_invariants_test PRIVATE gpu_cuda qmat gguf_index ${GGML_CPU_LIB} ${GGML_LIB} ${GGML_BASE_LIB} CUDA::cudart pthread)
+set_target_properties(loop_invariants_test PROPERTIES BUILD_RPATH "${LLAMA_BUILD}/bin")
 
 # Stop-string filter of the server (header-only), unit test.
 add_executable(stop_filter_test tests/stop_filter_test.cpp)

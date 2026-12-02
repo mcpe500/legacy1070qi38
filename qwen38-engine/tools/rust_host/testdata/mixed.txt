@@ -1,0 +1,1080 @@
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>
+<|im_start|>user
+Halo, apa kabar? I'm fine, you're great, we've done it; they'll go and she'd stay. IT'S ALL CAPS: DON'T.
+日本語のテキストです。中文文本测试,包括标点符号!한국어 텍스트도 있습니다.
+Привет, мир! Это тест токенайзера с кириллицей. مرحبا بالعالم، هذا اختبار. नमस्ते दुनिया १२३
+Emoji 😀🚀✨ and combining: é ä and full-width ０１２３ ２０２６ ½ ² ³ and currency € £ ¥ ₹.
+<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+```python
+def f(x):
+	return x ** 2   # trailing spaces   
+
+
+
+    if x:
+        pass
+```
+ multiple   spaces   and	tabs		here.
+
+line  
+	indented
+numbers 12345 3.14159 1,000,000 0xFF_AA -42 +7 (a+b)*c=d!=e && f||g ... ??? !!! --- === ###
+URLs: https://example.com/path?q=1&r=2#frag, mail: a.b-c@d.org, path /usr/local/bin/x_y-z.
+<|im_end|>

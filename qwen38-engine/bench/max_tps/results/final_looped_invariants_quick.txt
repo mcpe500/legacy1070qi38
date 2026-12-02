@@ -1,0 +1,36 @@
+PASS T=1 (--loop-passes 1) ids == base (default flags)
+PASS T=1 (--loop-passes 1) ids == base (--mtp-steps 0)
+PASS T=1 (--loop-passes 3 --loop-active 1) ids == base (default flags)
+PASS T=1 (--loop-passes 3 --loop-active 1) ids == base (--mtp-steps 0)
+PASS T=1 (loop engine, Bonsai MTP head, 2 drafts) ids == base
+PASS cached/chunk/batch invariants (v3.1, passes 1..3) : cached: 30 checks, 0 failed -> PASS
+PASS cached/chunk/batch invariants (v3, passes 1..3) : cached: 30 checks, 0 failed -> PASS
+PASS rollback (v3.1, passes 1..3, batches 2/3/5, keep 1..3, other rejected tokens, MTP calls in between) : rollback: 18 checks, 0 failed -> PASS
+PASS rollback (v3, passes 1..3, batches 2/3/5, keep 1..3, other rejected tokens, MTP calls in between) : rollback: 18 checks, 0 failed -> PASS
+PASS verification loop replay == greedy (passes 1..3, bit-identical) : replay: 3 checks, 0 failed -> PASS
+PASS Generator MTP lossless in one engine (coding_chat, passes 1..3, 2 drafts + adaptive) : gen: 3 checks, 0 failed -> PASS
+PASS Generator MTP lossless in one engine (id_chat, passes 1..3, 2 drafts + adaptive) : gen: 3 checks, 0 failed -> PASS
+PASS MTP lossless at T=2 (ids with 2 drafts == without) : drafts 79 accepted of 98
+PASS no heap allocation in the decode forward at T=2 (alloc guard)
+PASS MTP lossless at T=3 (ids with 2 drafts == without) : drafts 79 accepted of 96
+PASS no heap allocation in the decode forward at T=3 (alloc guard)
+PASS state round trip at T=2
+PASS a base state is refused by a looped engine : rc=1: error: state-load: the file was written by a different model or layout (model file, --gpu-layers, --kv)
+PASS a looped state is refused by the base engine : rc=1
+PASS a T=2 state is refused by a T=3 engine : rc=1
+PASS a T=2 state loads into a T=2 engine
+PASS server multi-turn at --loop-passes 2: prefix reused, answer == full prefill : PASS reused 30 of 55 | cached answer 'Zorblax' | full prefill answer 'Zorblax'
+PASS server completion at --loop-passes 2 : <think> We need answer user: "Write a Python class LRUCache 
+PASS server /v1/state/save at --loop-passes 2 : {"bytes":196564480,"path":"/tmp/loop_srv.state","seconds":0.516074378,"status":"ok","tokens":28}
+PASS after --state-load the next turn continues from the loaded state (all saved tokens reused, remembered) : PASS reused 28 (prefix) of 55, saved 28 | answer 'ORCHID-77'
+PASS server answer after --state-load equals the first answer (fresh prompt)
+PASS --loop-passes 2 --ctx 110000 is refused with the largest fitting context : largest context that fits: 86016
+PASS --fit-ctx-for-gpu-head 1 lowers the context for the loop : ctx lowered from 110000 to 86016
+PASS --loop-passes 2 --gpu-layers 40 is refused
+PASS a missing adapter file is refused
+PASS --loop-passes 9 is refused
+PASS --loop-active 2 is refused : error: --loop-active must be 1..1
+PASS --loop-passes 2 --loop-active 3 is refused : error: --loop-active must be 1..2
+PASS --loop-cd-ref last is refused : error: --loop-cd-ref must be prev or first
+PASS --loop-cd-omega nan is refused : error: --loop-cd-omega must be a finite number
+---- 0 failed

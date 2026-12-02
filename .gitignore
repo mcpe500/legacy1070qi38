@@ -1,2 +1,4 @@
 __pycache__/
 *.pyc
+qwen38-engine/bench/looped_bonsai25/results/*.err
+qwen38-engine/bench/looped_bonsai25/results/inv_server*.out

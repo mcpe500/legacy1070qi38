@@ -1,4 +1,5 @@
 #include "engine.hpp"
+#include "argmax.hpp"
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -17,6 +18,7 @@
 
 #include "cpu_ops.hpp"
 #include "gpu_layers.hpp"
+#include "loop_adapter.hpp"
 #include "ternary_cpu.hpp"
 #include "dn_layer.hpp"  // model dimension constants only (kHidden, kFFN, ...)
 
@@ -102,6 +104,23 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
     if (nblocks != 65 && nblocks != 64) throw std::runtime_error("gguf: qwen35.block_count = " + std::to_string(nblocks) + ", engine supports 64 (Bonsai, no MTP) or 65 (Qwen)");
     if (nblocks == 64 && cfg_.mtp_steps > 0 && cfg_.mtp_gguf.empty())
         std::fprintf(stderr, "mtp: blk.64 absent (Ternary Bonsai), draft head disabled (PLD runs on the draft path too: add --mtp-gguf)\n");
+    if (cfg_.loop_passes < 1 || cfg_.loop_passes > 4) throw std::runtime_error("--loop-passes must be 1..4");
+    // checked for every pass count, so a bad loop option is refused even at --loop-passes 1 instead of being ignored silently
+    if (cfg_.loop_active < 0 || cfg_.loop_active > cfg_.loop_passes) throw std::runtime_error("--loop-active must be 1.." + std::to_string(cfg_.loop_passes));
+    if (cfg_.loop_cd_ref != "prev" && cfg_.loop_cd_ref != "first") throw std::runtime_error("--loop-cd-ref must be prev or first");
+    if (!std::isfinite(cfg_.loop_cd_omega)) throw std::runtime_error("--loop-cd-omega must be a finite number");
+    if (cfg_.loop_passes > 1) {
+        if (cfg_.gpu_layers != 64 && cfg_.gpu_layers != -1)
+            throw std::runtime_error("--loop-passes " + std::to_string(cfg_.loop_passes) + " needs every layer on the GPU (--gpu-layers 64 or auto), not " +
+                                     std::to_string(cfg_.gpu_layers));
+        if (cfg_.gpu_head == 0) throw std::runtime_error("--loop-passes > 1 needs the LM head on the GPU (not --gpu-head 0)");
+        cfg_.gpu_layers = 64;   // auto means all 64 here: the loop has no partial-GPU form
+        cfg_.gpu_head = 1;
+        loop_ad_ = loopad::Adapter::open(cfg_.loop_adapter, cfg_.loop_map_identity ? loopad::HeadMap::Identity : loopad::HeadMap::Derived);
+        loop_fp_ = loop_ad_->fingerprint();
+        loop_bytes_ = static_cast<uint64_t>(loop_ad_->tensor_bytes());
+        loop_act_ = cfg_.loop_active ? cfg_.loop_active : cfg_.loop_passes;
+    }
     expect(ix, "qwen35.embedding_length", kHidden);
     expect(ix, "qwen35.feed_forward_length", kFFN);
     expect(ix, "qwen35.attention.head_count", kNH);
@@ -250,6 +269,10 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
         gc.head = head;
         gc.mtp = mtp;
         gc.mtp_ix = mtp_src;
+        gc.loop_passes = cfg_.loop_passes;
+        gc.loop = loop_ad_.get();
+        gc.loop_cd_omega = cfg_.loop_cd_omega;
+        gc.loop_cd_ref_first = cfg_.loop_cd_ref == "first";
         if (ternary_mode_) {  // rotated basis: the GPU layers need the sign vectors and the grouped-V flag
             gc.signs_5120 = signs_5120_;
             gc.signs_6144 = signs_6144_;
@@ -406,7 +429,9 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
             }
         }
         if (!fit && cfg_.gpu_head == 1)
-            throw std::runtime_error("--gpu-head 1: the LM head does not fit the VRAM budget at this context" +
+            throw std::runtime_error(std::string(cfg_.loop_passes > 1 ? "--loop-passes " + std::to_string(cfg_.loop_passes) + " (per-pass KV caches, adapter " +
+                                                 std::to_string(loop_bytes_ >> 20) + " MiB): the plan with the LM head does not fit the VRAM budget at this context" :
+                                                 "--gpu-head 1: the LM head does not fit the VRAM budget at this context") +
                                      (ctx_fit ? " (largest context that fits: " + std::to_string(ctx_fit) + ", or --fit-ctx-for-gpu-head 1)" : std::string()));
         head_on_ = fit;
         std::fprintf(stderr, "LM head: %s\n", fit ? "GPU" : "CPU (does not fit the VRAM budget next to 64 layers)");
@@ -518,6 +543,13 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
     roll_t_ = roll ? (verify_t > kRollT ? verify_t : kRollT) : 0;
     const GpuConfig gc = gcfg(g0, stream_on, head_on_, mtp_gpu_);
         gpu_ = std::make_unique<GpuLayers>(ix, gc, eps_);
+        if (loop_act_ != std::max(1, cfg_.loop_passes)) gpu_->set_loop_passes(loop_act_);
+        if (cfg_.loop_passes > 1) {
+            loop_ad_.reset();   // 251 MB host copy: only needed for the upload
+            std::fprintf(stderr, "loop: T=%d adapter=%s omega=%g ref=%s (adapter %.0f MiB in VRAM, KV %.0f MiB)\n", cfg_.loop_passes,
+                         cfg_.loop_adapter.c_str(), static_cast<double>(cfg_.loop_cd_omega), cfg_.loop_cd_ref.c_str(),
+                         static_cast<double>(loop_bytes_) / 1048576.0, static_cast<double>(gpu_->kv_bytes()) / 1048576.0);
+        }
         for (int il = 0; il < g0; ++il) hint_layer(il, false);  // weights are in VRAM now: drop their file pages
         const double used = vram_used_mib();
         if (used > cfg_.vram_budget_mib) {
@@ -614,6 +646,12 @@ uint64_t Engine::state_fingerprint() const {
     }
     const int32_t layout[5] = {cfg_.gpu_layers, cfg_.kv_iso3 ? 1 : 0, mtp_ok_ ? 1 : 0, ternary_mode_ ? 1 : 0, mtp_gpu_ ? 1 : 0};
     mix(layout, sizeof(layout));
+    if (loop_act_ > 1) {   // looped state files carry the pass caches: a base or differently looped engine must refuse them
+        const char tag[] = "looped";
+        mix(tag, sizeof(tag));
+        const uint64_t lv[2] = {static_cast<uint64_t>(loop_act_), loop_fp_};
+        mix(lv, sizeof(lv));
+    }
     return h;
 }
 
@@ -683,6 +721,15 @@ double Engine::vram_used_mib() const {
     size_t free_b = 0, total_b = 0;
     if (cudaMemGetInfo(&free_b, &total_b) != cudaSuccess) return -1.0;
     return static_cast<double>(total_b - free_b) / (1024.0 * 1024.0);
+}
+
+void Engine::set_loop_passes(int n) {
+    if (!gpu_ || cfg_.loop_passes < 2) throw std::runtime_error("set_loop_passes: the engine was built without --loop-passes > 1");
+    if (n < 1 || n > cfg_.loop_passes) throw std::runtime_error("set_loop_passes: " + std::to_string(n) + " outside 1.." + std::to_string(cfg_.loop_passes));
+    gpu_->set_loop_passes(n);
+    loop_act_ = n;
+    clear_kv();
+    reset();
 }
 
 void Engine::reset() {
@@ -1018,7 +1065,7 @@ void Engine::forward_stream(int T, int pos0) {
     gpu_->stream_end(x_, T);
 }
 
-void Engine::forward_ex(const int32_t * tokens, int T, int pos0, float * logits, int n_out, float * h_rows) {
+void Engine::forward_ex(const int32_t * tokens, int T, int pos0, float * logits, int n_out, float * h_rows, int32_t * ids) {
     if (T < 1 || T > cfg_.t_max || pos0 < 0 || pos0 + T > cfg_.ctx_max)
         throw std::runtime_error("forward: T or position out of range");
     if (n_out < 0 || n_out > T || (!h_rows && n_out > 8) || (n_out > 0 && !logits)) throw std::runtime_error("forward_ex: bad output request");
@@ -1049,7 +1096,11 @@ void Engine::forward_ex(const int32_t * tokens, int T, int pos0, float * logits,
         }
     }
     const auto c2 = Clk::now();
-    if ((h_rows || n_out > 0) && head_on_ && n_out <= 8) {
+    bool ids_done = false;
+    if (ids && n_out > 0 && head_on_ && n_out <= 8) {
+        gpu_->head_ids(T, n_out, ids, h_rows);   // greedy: argmax on the device, 4 bytes per row over PCIe instead of the logits
+        ids_done = true;
+    } else if ((h_rows || n_out > 0) && head_on_ && n_out <= 8) {
         gpu_->head(T, n_out, logits, h_rows);   // the stream after layer 63 is still on the device
     } else if (h_rows || n_out > 0) {
         if (!h_rows && n_out == 1) {
@@ -1078,6 +1129,8 @@ void Engine::forward_ex(const int32_t * tokens, int T, int pos0, float * logits,
             }
         }
     }
+    if (ids && !ids_done)
+        for (int r = 0; r < n_out; ++r) ids[r] = argmax_first(logits + static_cast<int64_t>(r) * n_vocab, n_vocab);
     const auto c3 = Clk::now();
     last_gpu_s = std::chrono::duration<double>(c1 - c0).count();
     last_cpu_s = std::chrono::duration<double>(c2 - c1).count();
@@ -1108,7 +1161,7 @@ void Engine::mtp_prefill(const int32_t * tokens, const float * h_in, int T, int 
     gpu_->mtp_kv(bufA_, T, pos0, kcache_[16], vcache_[16]);
 }
 
-void Engine::mtp_forward(const int32_t * tokens, const float * h_in, int T, int pos0, float * h_out, float * logits, int pos_kv) {
+void Engine::mtp_forward(const int32_t * tokens, const float * h_in, int T, int pos0, float * h_out, float * logits, int pos_kv, int32_t * ids, float * top1p) {
     if (!mtp_ok_) throw std::runtime_error("mtp_forward: no MTP block loaded");
     if (T < 1 || T > cfg_.t_max || pos0 < 0 || pos0 + T > cfg_.ctx_max) throw std::runtime_error("mtp_forward: T or position out of range");
     // concat(rmsnorm(embedding, enorm), rmsnorm(h, hnorm)) -> eh_proj, then an ordinary attention + FFN block with its own KV.
@@ -1120,7 +1173,7 @@ void Engine::mtp_forward(const int32_t * tokens, const float * h_in, int T, int 
         rmsnorm(proj_, kHidden, mtp_enorm_, eps_, dst);
         rmsnorm(h_in + static_cast<int64_t>(t) * kHidden, kHidden, mtp_hnorm_, eps_, dst + kHidden);
     }
-    if (mtp_gpu_) { gpu_->mtp_forward(bufA_, T, pos0, h_out, logits, pos_kv); return; }
+    if (mtp_gpu_) { gpu_->mtp_forward(bufA_, T, pos0, h_out, logits, pos_kv, ids, top1p); return; }
     qmatmul(*pool_, mtp_eh_, bufA_, T, x_, act_);
     attn_layer(64, mtp_L_, T, pos0);   // cache index 64 / 4 = 16
     ffn(mtp_L_, T);
@@ -1137,6 +1190,10 @@ void Engine::mtp_forward(const int32_t * tokens, const float * h_in, int T, int 
             } else {
                 qmatmul(*pool_, lm_head_, hlast_, 1, logits, act_);
             }
+        }
+        if (ids && logits) {   // CPU MTP block: the logits exist anyway
+            *ids = argmax_first(logits, n_vocab);
+            if (top1p) *top1p = top1_prob_host(logits, n_vocab, *ids);
         }
     }
 }

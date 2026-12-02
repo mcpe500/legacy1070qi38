@@ -58,8 +58,17 @@ struct EngineConfig {
     // sm_75+ FP16 Tensor Core GEMM backend for ternary weights (--dump-targets fast path; refused at init on
     // sm_61 Pascal, which keeps the FP32/dp4a path and its SASS gate exactly as before).
     bool f16_gemm = false;
+    // Looped Bonsai 2.5 (--loop-passes N): the core layers 24..39 run N times per token with the Looped-Qwen3.8-27B adapter.
+    // 1 = the production path (nothing is allocated). N > 1 needs all 64 layers and the LM head on the GPU.
+    int loop_passes = 1;                 // 1 .. 4
+    std::string loop_adapter = "v3.1";   // alias (v3.1 | v3, resolved under ~/models/looped-qwen38) or a .safetensors path
+    float loop_cd_omega = 0.0f;          // LoopCD-Hidden weight, 0 = off (--loop-cd-omega)
+    std::string loop_cd_ref = "prev";    // LoopCD reference pass: prev | first
+    int loop_active = 0;                 // passes run per token, 0 = loop_passes (--loop-active: allocate for N, run fewer; T=1 check/bench)
+    bool loop_map_identity = false;      // tests only (mapping experiment, no CLI flag): adapter head order left as stored
 };
 
+namespace loopad { class Adapter; }
 class GpuLayers;
 
 struct LayerW {
@@ -93,7 +102,10 @@ public:
 
     // Like forward(), for speculative verification: logits of the last n_out rows go to logits[n_out][n_vocab] (n_out = 0 for none)
     // and, when h_rows != nullptr, the output-normed hidden state of every row to h_rows[T][5120] (the MTP head input).
-    void forward_ex(const int32_t * tokens, int T, int pos0, float * logits, int n_out, float * h_rows);
+    // ids (optional, [n_out]): greedy token ids of the n_out logit rows. With the GPU head they are computed on the device and `logits` is not
+    // written (n_out * 1 MB less over PCIe); without it the logits are computed as usual and ids = first maximum on the host. `logits` must still
+    // point to a buffer of n_out rows.
+    void forward_ex(const int32_t * tokens, int T, int pos0, float * logits, int n_out, float * h_rows, int32_t * ids = nullptr);
 
     // LM head only, for ALREADY output-normed hidden rows rows[n][5120] (--dump-targets): logits[n][n_vocab].
     // GPU head when it is resident (rows are uploaded directly), else the CPU qmatmul path. n <= 8 on the GPU path.
@@ -109,7 +121,7 @@ public:
     // positions (see src/engine/main.cpp for the pairing). Fills the MTP KV; the last row's hidden state (after the head norm)
     // goes to h_out and its logits to logits (either may be null). pos_kv = last position with a real target KV
     // (QWEN_MTP_SHARED_KV=1 zero-shot shared-KV mode, issue #70 P0.d); -1 = pos0.
-    void mtp_forward(const int32_t * tokens, const float * h_in, int T, int pos0, float * h_out, float * logits, int pos_kv = -1);
+    void mtp_forward(const int32_t * tokens, const float * h_in, int T, int pos0, float * h_out, float * logits, int pos_kv = -1, int32_t * ids = nullptr, float * top1p = nullptr);   // ids: greedy draft token (device argmax with the GPU MTP block), top1p: its softmax probability
     // Prefill of the MTP KV only (no output): on the GPU when prefill streaming is available and T >= stream_min_t, else mtp_forward.
     void mtp_prefill(const int32_t * tokens, const float * h_in, int T, int pos0);
     // Host copy of one target layer's device K/V cache, positions 0..n-1 (--dump-kv63); throws when the layer is not on the GPU.
@@ -152,6 +164,12 @@ public:
 
     // Zeroes the recurrent state and the position counter; the KV cache is overwritten as positions advance.
     void reset();
+
+    // Active passes of the looped path (1 .. config().loop_passes). Clears the KV caches and the recurrent state; a Generator
+    // session built before the call must be discarded (its cached tokens no longer match the state).
+    void set_loop_passes(int n);
+    int loop_passes() const { return loop_act_; }
+    GpuLayers * gpu_layers() { return gpu_.get(); }   // tests
 
     // Called after each layer with the residual stream x[T][5120] (for parity tests). Not used in the token loop.
     std::function<void(int il, const float * x, int T)> tap;
@@ -197,6 +215,9 @@ private:
     void check_memory(int il) const;
 
     EngineConfig cfg_;
+    std::unique_ptr<loopad::Adapter> loop_ad_;   // alive until the GPU upload is done
+    int loop_act_ = 1;
+    uint64_t loop_fp_ = 0, loop_bytes_ = 0;
     std::unique_ptr<Arena> arena_;
     std::unique_ptr<Pool> pool_;
     std::unique_ptr<GpuLayers> gpu_;

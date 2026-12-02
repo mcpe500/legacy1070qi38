@@ -1,0 +1,12 @@
+graph launches=127 window_ms=4664.5 wall/token_ms=36.728 gpu_busy_ms=4571.7 busy/token_ms=35.998
+host_share=(wall-busy)/wall=1.989%
+kernel_sum_ms=4416.4 kernels=148844 kernels/token=1172
+gap_total_ms=92.70 gaps=149345 gaps_per_token=1175.9 gap_mean_us=0.62
+cudaGraphLaunch: n=127 total_ms=216.34 per_token_us=1703.5 avg_us=1703.5 max_us=2708.0
+cudaMemcpy_: n=506 total_ms=4405.59 per_token_us=34689.7 avg_us=8706.7 max_us=32280.1
+cudaMemcpyAsync: n=126 total_ms=0.77 per_token_us=6.1 avg_us=6.1 max_us=8.9
+cudaLaunchKernel: n=381 total_ms=4.65 per_token_us=36.6 avg_us=12.2 max_us=58.8
+launch_interval_ms median=36.712 min=36.674 max=37.417
+gaps>=5us: n=552 total_ms=52.14 per_token_us=410.6  -> host-caused share=1.118%
+gaps<5us (in-graph kernel boundaries): n=148793 total_ms=40.56 share=0.870%
+largest gaps us: [385.8, 387.5, 390.1, 438.2, 576.8, 614.0]

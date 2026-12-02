@@ -1,0 +1,1 @@
+env taskset -c 0\,2\,4\,6 /home/user/kiroween-2026/legacy1070qi38/.worktrees/max-tps/qwen38-engine/build/qwen38-engine -m /home/user/models/27b-bonsai-2.5/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf --gpu-layers auto --ctx 4096 --parse-special --temp 0 --seed 42 -f /tmp/lru_prompt.txt -n 128 --mtp-gguf /home/user/kiro-tmp/bonsai25/b25_head_blk64.gguf 

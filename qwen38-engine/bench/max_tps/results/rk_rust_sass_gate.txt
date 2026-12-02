@@ -1,0 +1,2 @@
+rust cubin tools/rust_kernels/out/rk.cubin: IDP.4A x228, HFMA2/HMUL2/HADD2 x0, kernels: 9
+RUST SASS gate: PASS

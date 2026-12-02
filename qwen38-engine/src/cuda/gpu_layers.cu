@@ -19,6 +19,8 @@
 
 #include "dp4a_gemv.cuh"
 #include "head_topk.cuh"
+#include "loop_adapter.hpp"
+#include "loop_ops.cuh"
 #include "ternary_f16.cuh"
 #include "gemv.cuh"
 #include "ops.cuh"
@@ -114,9 +116,25 @@ struct GpuLayers::Impl {
     WMat eh_w;
     const float * mtp_hn = nullptr;
     float * h_lg = nullptr;      // pinned host logits [8][V]
+    int32_t * h_ids = nullptr;   // pinned host ids [8] of head_argmax, then 8 floats: the winners' softmax probabilities
     int64_t hd_v = 0;
     size_t hd_bytes = 0;
     std::vector<LayerD> L;
+    // ---- Looped Bonsai 2.5 (cfg.loop_passes > 1). LP[(p - 1) * 16 + i] = core layer 24 + i of pass p >= 1: the weights of L[24 + i]
+    // with its own KV cache (attention layers) or DeltaNet state and rollback buffers (DeltaNet layers).
+    struct LoraD { const float * a = nullptr, * b = nullptr, * pass = nullptr, * rem = nullptr; int in = 0, out = 0; };
+    std::vector<LayerD> LP;
+    LoopEntryDev entry_d{};
+    LoopMixerDev mix_d[loopad::kCoreLayers] = {};
+    LoraD lora_d[loopad::kLayersWithLora][loopad::P_COUNT] = {};
+    float * lp_anchor = nullptr, * lp_prev = nullptr, * lp_first = nullptr, * lp_scr = nullptr;
+    int lp_act = 1;                       // active passes (1 = production path)
+    float lp_scale = 2.0f;
+    int lp_max_slot = 6;                  // adapter.max_trained_slot()
+    // LoRA context of the layer being run (set by run_stack around layer_step, off otherwise)
+    bool lc_on = false, lc_coda = false;
+    int lc_layer = 0, lc_pi = 0, lc_ri = 0, lc_p = 0;
+    const GpuLayers::LoopTap * ltap = nullptr;
     // scratch
     float *x = nullptr, *xn = nullptr, *proj = nullptr, *bufA = nullptr, *bufB = nullptr, *conv = nullptr, *attn_o = nullptr;
     float *alpha = nullptr, *betar = nullptr, *gate = nullptr, *beta = nullptr, *fg = nullptr, *fu = nullptr;
@@ -271,6 +289,136 @@ struct GpuLayers::Impl {
         lazy_plan = false;
     }
 
+
+    // ---- Looped path planning. Runs in the count pass (no adapter access) and the real pass (uploads the F32 adapter).
+    static void lora_dims(bool attn, int proj, int & in, int & out) {
+        
+        in = kHidden;
+        switch (proj) {
+            case loopad::P_QKV: out = loopad::kQkvRows; break;
+            case loopad::P_A: case loopad::P_B: out = loopad::kVHeads; break;
+            case loopad::P_OUT: in = loopad::kSsmOutCols; out = kHidden; break;
+            case loopad::P_Q: out = 2 * 256 * 24; break;
+            case loopad::P_K: case loopad::P_V: out = 4 * 256; break;
+            case loopad::P_O: in = 24 * 256; out = kHidden; break;
+            case loopad::P_UP: out = kFFN; break;
+            default: in = kFFN; out = kHidden; break;   // loopad::P_DOWN
+        }
+        (void)attn;
+    }
+    static bool lora_exists(bool attn, int proj) {
+        
+        if (proj == loopad::P_UP || proj == loopad::P_DOWN) return true;
+        return attn ? (proj >= loopad::P_Q && proj <= loopad::P_O) : (proj <= loopad::P_OUT);
+    }
+    const float * lp_up(Planner & pl, const float * host, size_t n, bool upload) {
+        float * d = pl.take<float>(n);
+        if (upload) {
+            if (!host) throw std::runtime_error("looped: adapter tensor missing");
+            CK(cudaMemcpy(d, host, n * sizeof(float), cudaMemcpyHostToDevice));
+        }
+        weights += n * sizeof(float);
+        return d;
+    }
+    void plan_loop(Planner & pl, bool upload) {
+        
+        LP.clear();
+        lp_anchor = lp_prev = lp_first = lp_scr = nullptr;
+        if (cfg.loop_passes <= 1 || cfg.n_layers != 64) return;   // (the constructor refuses loop_passes > 1 without 64 layers)
+        if (cfg.loop_passes > 4) throw std::runtime_error("looped path supports at most 4 passes");
+        if (upload && !cfg.loop) throw std::runtime_error("looped path needs the adapter");
+        const loopad::Adapter * ad = upload ? cfg.loop : nullptr;
+        if (ad) lp_max_slot = ad->max_trained_slot();
+        const size_t H = kHidden, R = loopad::kLoraRank, M = loopad::kMixRank, S = loopad::kSlots;
+        if (ad) {
+            const loopad::Entry & e = ad->entry();
+            entry_d.norm_s = lp_up(pl, e.norm_s, H, upload);
+            entry_d.norm_a = lp_up(pl, e.norm_a, H, upload);
+            entry_d.entry_a = lp_up(pl, e.entry_a, M * 2 * H, upload);
+            entry_d.entry_b = lp_up(pl, e.entry_b, H * M, upload);
+            entry_d.g_state_base = lp_up(pl, e.g_state_base, H, upload);
+            entry_d.g_state_pass = lp_up(pl, e.g_state_pass, S * H, upload);
+            entry_d.g_state_rem = lp_up(pl, e.g_state_rem, S * H, upload);
+            entry_d.g_mix_base = lp_up(pl, e.g_mix_base, H, upload);
+            entry_d.g_mix_pass = lp_up(pl, e.g_mix_pass, S * H, upload);
+            entry_d.g_mix_rem = lp_up(pl, e.g_mix_rem, S * H, upload);
+        } else {
+            for (size_t n : {H, H, M * 2 * H, H * M, H, S * H, S * H, H, S * H, S * H}) lp_up(pl, nullptr, n, false);
+        }
+        for (int i = 0; i < loopad::kCoreLayers; ++i) {
+            if (ad) {
+                const loopad::Mixer & m = ad->mixer(i);
+                LoopMixerDev & d = mix_d[i];
+                d.norm_w = lp_up(pl, m.norm_w, H, upload);
+                d.mix_a = lp_up(pl, m.mix_a, M * H, upload);
+                d.mix_b = lp_up(pl, m.mix_b, H * M, upload);
+                d.gamma = lp_up(pl, m.gamma, H, upload);
+                d.gamma_pass = lp_up(pl, m.gamma_pass, S * H, upload);
+                d.gamma_rem = lp_up(pl, m.gamma_rem, S * H, upload);
+                d.delta_kappa = lp_up(pl, m.delta_kappa, H, upload);
+                d.dkappa_pass = lp_up(pl, m.dkappa_pass, S * H, upload);
+                d.dkappa_rem = lp_up(pl, m.dkappa_rem, S * H, upload);
+            } else {
+                for (size_t n : {H, M * H, H * M, H, S * H, S * H, H, S * H, S * H}) lp_up(pl, nullptr, n, false);
+            }
+        }
+        for (int il = loopad::kCoreStart; il < loopad::kCoreStart + loopad::kCoreLayers + loopad::kCodaLayers; ++il) {
+            const bool attn = il % 4 == 3, core = il < loopad::kCoreEnd;
+            for (int pr = 0; pr < loopad::P_COUNT; ++pr) {
+                if (!lora_exists(attn, pr)) continue;
+                int in = 0, out = 0;
+                lora_dims(attn, pr, in, out);
+                LoraD & d = lora_d[il - loopad::kCoreStart][pr];
+                const loopad::Lora lo = ad ? ad->lora(il, static_cast<loopad::Proj>(pr)) : loopad::Lora{};
+                if (ad) {
+                    if (!lo.a || !lo.b || lo.in != in || lo.out != out || (core && (!lo.pass || !lo.rem)) || (!core && (lo.pass || lo.rem)))
+                        throw std::runtime_error("looped: adapter LoRA of layer " + std::to_string(il) + " " + proj_name(static_cast<loopad::Proj>(pr)) + " has the wrong shape");
+                }
+                d.in = in;
+                d.out = out;
+                d.a = lp_up(pl, lo.a, R * static_cast<size_t>(in), upload);
+                d.b = lp_up(pl, lo.b, static_cast<size_t>(out) * R, upload);
+                if (core) {
+                    d.pass = lp_up(pl, lo.pass, S * R, upload);
+                    d.rem = lp_up(pl, lo.rem, S * R, upload);
+                }
+            }
+        }
+        // per-pass caches: copies of the 16 core layers sharing the weights of L[24 + i]
+        const size_t unit = cfg.kv_iso3 ? 400 : static_cast<size_t>(kKVW) * 4;
+        LP.assign(static_cast<size_t>(cfg.loop_passes - 1) * loopad::kCoreLayers, LayerD{});
+        for (int p = 1; p < cfg.loop_passes; ++p) {
+            for (int i = 0; i < loopad::kCoreLayers; ++i) {
+                LayerD & c = LP[static_cast<size_t>(p - 1) * loopad::kCoreLayers + static_cast<size_t>(i)];
+                c = L[static_cast<size_t>(loopad::kCoreStart + i)];
+                if (c.is_attn) {
+                    c.kcache = pl.take<uint8_t>(static_cast<size_t>(cfg.ctx_max) * unit);
+                    c.vcache = pl.take<uint8_t>(static_cast<size_t>(cfg.ctx_max) * unit);
+                    kv += 2 * static_cast<size_t>(cfg.ctx_max) * unit;
+                } else {
+                    c.conv_state = pl.take<float>(static_cast<size_t>(kConvCh) * (kConvK - 1));
+                    c.ssm_state = pl.take<float>(static_cast<size_t>(kVH) * kDH * kDH);
+                    if (cfg.roll_t > 0) {
+                        const size_t Rt = static_cast<size_t>(cfg.roll_t);
+                        c.snap_conv = pl.take<float>(static_cast<size_t>(kConvCh) * (kConvK - 1));
+                        c.snap_ssm = pl.take<float>(static_cast<size_t>(kVH) * kDH * kDH);
+                        c.sv_qkv = pl.take<float>(Rt * kConvCh);
+                        c.sv_gate = pl.take<float>(Rt * kVH);
+                        c.sv_beta = pl.take<float>(Rt * kVH);
+                        c.sv_z = pl.take<float>(Rt * kInner);
+                    }
+                }
+            }
+        }
+        const size_t Tm = static_cast<size_t>(cfg.t_max);
+        lp_anchor = pl.take<float>(Tm * H);
+        lp_prev = pl.take<float>(Tm * H);
+        if (cfg.loop_cd_omega != 0.0f && cfg.loop_cd_ref_first && cfg.loop_passes > 2) lp_first = pl.take<float>(Tm * H);
+        size_t scr = std::max(op_loop_entry_scratch_floats(cfg.t_max), op_loop_mixer_scratch_floats(cfg.t_max));
+        for (int K : {kHidden, kInner, kFFN}) scr = std::max(scr, op_loop_lora_scratch_floats(cfg.t_max, K));
+        lp_scr = pl.take<float>(scr);
+    }
+
     // Runs once with base == nullptr to size the arena, then again with the real base to assign pointers and upload.
     void plan(Planner & pl, bool upload) {
         weights = kv = 0;
@@ -318,6 +466,7 @@ struct GpuLayers::Impl {
                 }
             }
         }
+        plan_loop(pl, upload);
         stage_bytes = 0;
         if (cfg.stream_prefill && cfg.n_layers < 64) {
             size_t vec_bytes = 0;
@@ -430,6 +579,15 @@ struct GpuLayers::Impl {
         pos_dev = pl.take<int>(64);
     }
 
+    // Device argmax of the first n rows of hd_lg (E-M20). The key words and the ids live in the head_topk staging buffer hd_tk (8 x 256 int32),
+    // which is never in use at the same time (head_topk and head_argmax are separate calls).
+    unsigned long long * hd_keys() const { return reinterpret_cast<unsigned long long *>(hd_tk); }
+    int32_t * hd_ids() const { return hd_tk + 32; }            // [8] ids, then [8] floats (top-1 probabilities): one 64-byte copy
+    cudaError_t argmax_rows(int n, bool with_p = false) {
+        return with_p ? head_argmax_p(hd_lg, hd_v, n, hd_keys(), hd_ids(), reinterpret_cast<float *>(hd_tk + 40), st)
+                      : head_argmax(hd_lg, hd_v, n, hd_keys(), hd_ids(), st);
+    }
+
     bool use_dp4a(const WMat & W) const { return W.type != GT_Q8_0 && gemv_dp4a_supported(W.type) && ((cfg.dp4a_mask >> W.type) & 1u); }
 
     // Quantizes `x` once for all the listed matrices that take the dp4a path (nothing happens when none does).
@@ -501,6 +659,26 @@ struct GpuLayers::Impl {
         }
     }
 
+    // Several resident PTQ1_0 matrices that read the same quantized input: one launch (decode and MTP verify widths, T <= 5), bit-identical
+    // rows (E-M14). Returns false (nothing launched) when the combination is not eligible; the caller then issues the single gemv calls.
+    bool gemv_multi(std::initializer_list<const WMat *> ws, std::initializer_list<float *> outs, int T) {
+        const int n = static_cast<int>(ws.size());
+        if (n < 2 || n > 3 || (f16_ && f16_rot)) return false;
+        const uint8_t * Wp[3];
+        int64_t os[3];
+        float * ys[3];
+        int i = 0;
+        for (const WMat * w : ws) {
+            if (w->type != ternary::kTypePtq1_0 || w->src || w->in != (*ws.begin())->in) return false;
+            Wp[i] = w->p; os[i] = w->out; ++i;
+        }
+        i = 0;
+        for (float * y : outs) ys[i++] = y;
+        if (!gemv_ptq1_0_dp4a_multi_ok(n, os, (*ws.begin())->in, T)) return false;
+        CK(gemv_ptq1_0_dp4a_multi(n, Wp, os, ys, (*ws.begin())->in, act, T, st));
+        return true;
+    }
+
     // Keeps up to two uploads ahead of the multiplications. Upload k reuses buffer k & 1 once GEMV k - 2 has finished.
     void issue_uploads() {
         while (issued < seq.size() && issued < cur + 2) {
@@ -542,26 +720,117 @@ struct GpuLayers::Impl {
     void flush_resid(int T) {
         if (pend_) { CK(op_add_inplace(x, pend_, static_cast<int64_t>(T) * kHidden, st)); pend_ = nullptr; }
     }
-    void run_layers(int T, int pos0) {
+    // ---- Looped path. lora_add: y += 2 * B (gate .* (A x)) of the current layer's projection `pr` (no-op outside a looped layer).
+    void tap_dev(const char * name, int pass, int layer, int pr, const float * dev, size_t n) {
+        if (!ltap) return;
+        std::vector<float> h(n);
+        CK(cudaMemcpy(h.data(), dev, n * sizeof(float), cudaMemcpyDeviceToHost));   // st is a blocking stream: ordered
+        (*ltap)(name, pass, layer, pr, h.data(), n);
+    }
+    void lora_add(int pr, const float * xin, float * y, int T) {
+        if (!lc_on) return;
+        const LoraD & d = lora_d[lc_layer - loopad::kCoreStart][pr];
+        if (!d.a) return;
+        if (ltap) {
+            tap_dev("lora_x", lc_p, lc_layer, pr, xin, static_cast<size_t>(T) * d.in);
+            tap_dev("lora_y0", lc_p, lc_layer, pr, y, static_cast<size_t>(T) * d.out);
+        }
+        CK(op_loop_lora_a(xin, d.a, lp_scr, T, d.in, st));
+        CK(op_loop_lora_b_add(lp_scr, op_loop_lora_splits(d.in), lc_coda ? nullptr : d.pass + static_cast<size_t>(lc_pi) * loopad::kLoraRank,
+                              lc_coda ? nullptr : d.rem + static_cast<size_t>(lc_ri) * loopad::kLoraRank, d.b, y, T, d.out, lp_scale, st));
+        if (ltap) tap_dev("lora_y1", lc_p, lc_layer, pr, y, static_cast<size_t>(T) * d.out);
+    }
+    void layer_step(int il, int T, int pos0) { layer_step_ld(L[static_cast<size_t>(il)], T, pos0); }
+    void layer_step_ld(const LayerD & l, int T, int pos0) {
+        if (l.is_attn) attention(l, T, pos0, cfg.kv_iso3);
+        else deltanet(l, T);
+        ffn(l, T);
+    }
+    void dcopy(float * dst, const float * src, int T) {
+        CK(cudaMemcpyAsync(dst, src, static_cast<size_t>(T) * kHidden * sizeof(float), cudaMemcpyDeviceToDevice, st));
+    }
+    // Passes 1 .. np-1 of the core (layers 24..39), then LoopCD. loopad::Entry: x = loopad::Entry(anchor, m_prev); per layer: mixer, then the layer
+    // with the LoRA context (pass, layer). m_prev is the previous pass's output and stays fixed during a pass.
+    void run_core_passes(int T, int pos0, int np) {
+        
+        const float * ref = (lp_first && np > 2) ? lp_first : lp_prev;   // with 2 passes pass 0 is the previous pass
+        for (int p = 1; p < np; ++p) {
+            const int pi = std::min(p - 1, lp_max_slot), ri = std::min(std::max(np - 1 - p, 0), lp_max_slot);
+            if (ltap) {
+                tap_dev("anchor", p, -1, -1, lp_anchor, static_cast<size_t>(T) * kHidden);
+                tap_dev("m_prev", p, -1, -1, lp_prev, static_cast<size_t>(T) * kHidden);
+            }
+            CK(op_loop_entry(lp_anchor, lp_prev, entry_d, pi, ri, x, lp_scr, T, st));
+            if (ltap) tap_dev("entry_out", p, -1, -1, x, static_cast<size_t>(T) * kHidden);
+            for (int i = 0; i < loopad::kCoreLayers; ++i) {
+                const int il = loopad::kCoreStart + i;
+                flush_resid(T);
+                if (ltap) tap_dev("mix_in", p, il, -1, x, static_cast<size_t>(T) * kHidden);
+                CK(op_loop_mixer(x, lp_prev, mix_d[i], pi, ri, lp_scr, T, st));
+                if (ltap) tap_dev("mix_out", p, il, -1, x, static_cast<size_t>(T) * kHidden);
+                lc_on = true; lc_coda = false; lc_layer = il; lc_pi = pi; lc_ri = ri; lc_p = p;
+                layer_step_ld(LP[static_cast<size_t>(p - 1) * loopad::kCoreLayers + static_cast<size_t>(i)], T, pos0);
+                lc_on = false;
+            }
+            flush_resid(T);
+            if (ltap) tap_dev("pass_out", p, -1, -1, x, static_cast<size_t>(T) * kHidden);
+            if (p < np - 1) dcopy(lp_prev, x, T);   // the last pass keeps the previous output as the LoopCD reference
+        }
+        if (cfg.loop_cd_omega != 0.0f) {
+            if (ltap) {
+                tap_dev("cd_in", np - 1, -1, -1, x, static_cast<size_t>(T) * kHidden);
+                tap_dev("cd_ref", np - 1, -1, -1, ref, static_cast<size_t>(T) * kHidden);
+            }
+            CK(op_loop_cd(x, ref, x, T, cfg.loop_cd_omega, st));
+            if (ltap) tap_dev("cd_out", np - 1, -1, -1, x, static_cast<size_t>(T) * kHidden);
+        }
+        if (ltap) tap_dev("coda_in", np - 1, -1, -1, x, static_cast<size_t>(T) * kHidden);
+    }
+    // The whole GPU layer stack. With one active pass this is exactly the production sequence. `tap` (parity tests): host copy of
+    // the stream after every layer of the production path.
+    void run_stack(int T, int pos0, const std::function<void(int, const float *, int)> * tap) {
+        
         defer_ = fuse_norm_on();
+        const int np = lp_act;
+        const bool cd_first = lp_first != nullptr && np > 2;
+        const size_t xb = static_cast<size_t>(T) * kHidden * sizeof(float);
         for (int il = 0; il < cfg.n_layers; ++il) {
-            const LayerD & l = L[static_cast<size_t>(il)];
-            if (l.is_attn) attention(l, T, pos0, cfg.kv_iso3);
-            else deltanet(l, T);
-            ffn(l, T);
+            const bool coda = np > 1 && il >= loopad::kCoreEnd && il < loopad::kCoreEnd + loopad::kCodaLayers;
+            if (coda) { lc_on = true; lc_coda = true; lc_layer = il; lc_pi = lc_ri = 0; lc_p = np - 1; }
+            layer_step(il, T, pos0);
+            lc_on = false;
+            if (tap) {
+                flush_resid(T);
+                CK(cudaMemcpy(h_stage, x, xb, cudaMemcpyDeviceToHost));
+                (*tap)(il, h_stage, T);
+            }
+            if (np > 1 && il == loopad::kCoreStart - 1) {
+                flush_resid(T);
+                dcopy(lp_anchor, x, T);
+            } else if (np > 1 && il == loopad::kCoreEnd - 1) {
+                flush_resid(T);
+                dcopy(lp_prev, x, T);
+                if (cd_first) dcopy(lp_first, x, T);
+                run_core_passes(T, pos0, np);
+            }
         }
         flush_resid(T);
         defer_ = false;
     }
+    void run_layers(int T, int pos0) { run_stack(T, pos0, nullptr); }
 
     void ffn(const LayerD & l, int T) {
         norm(l.post_norm, T);
         quant_rot({&l.ffn_gate, &l.ffn_up}, xn, kHidden, T, 0);
-        gemv(l.ffn_gate, xn, T, fg);
-        gemv(l.ffn_up, xn, T, fu);
+        if (!gemv_multi({&l.ffn_gate, &l.ffn_up}, {fg, fu}, T)) {
+            gemv(l.ffn_gate, xn, T, fg);
+            gemv(l.ffn_up, xn, T, fu);
+        }
+        lora_add(loopad::P_UP, xn, fu, T);
         CK(op_silu_mul(fg, fu, static_cast<int64_t>(T) * kFFN, st));
         quant_rot({&l.ffn_down}, fg, kFFN, T, 2);
         gemv(l.ffn_down, fg, T, proj);
+        lora_add(loopad::P_DOWN, fg, proj, T);
         add_resid(proj, T);
     }
 
@@ -572,8 +841,11 @@ struct GpuLayers::Impl {
         }
         norm(l.attn_norm, T);
         quant_rot({&l.qkv, &l.gate_z}, xn, kHidden, T, 0);
-        gemv(l.qkv, xn, T, bufA);
-        gemv(l.gate_z, xn, T, bufB);
+        if (!gemv_multi({&l.qkv, &l.gate_z}, {bufA, bufB}, T)) {
+            gemv(l.qkv, xn, T, bufA);
+            gemv(l.gate_z, xn, T, bufB);
+        }
+        lora_add(loopad::P_QKV, xn, bufA, T);
         if ((l.alpha.type == GT_BF16 || l.alpha.type == GT_F32) && l.beta.type == l.alpha.type && l.alpha.out == l.beta.out && l.alpha.in == l.beta.in &&
             !l.alpha.src && !l.beta.src) {
             // plain basis (ssm_alpha/ssm_beta are not Hadamard-folded): both 48-row BF16 or F32 GEMVs in one launch
@@ -582,6 +854,8 @@ struct GpuLayers::Impl {
             gemv(l.alpha, xn, T, alpha);
             gemv(l.beta, xn, T, betar);
         }
+        lora_add(loopad::P_A, xn, alpha, T);
+        lora_add(loopad::P_B, xn, betar, T);
         CK(op_dn_prep(alpha, betar, l.ssm_dt, l.ssm_a, gate, beta, T, st));
         if (saving) {
             CK(cudaMemcpyAsync(l.sv_qkv, bufA, sizeof(float) * T * kConvCh, cudaMemcpyDeviceToDevice, st));
@@ -604,6 +878,7 @@ struct GpuLayers::Impl {
             quant_rot({&l.ssm_out}, attn_o, kInner, T, 1);
         }
         gemv(l.ssm_out, attn_o, T, proj);
+        lora_add(loopad::P_OUT, attn_o, proj, T);
         add_resid(proj, T);
     }
 
@@ -615,9 +890,14 @@ struct GpuLayers::Impl {
             gemv(l.wq, xn, T, bufA);
         } else {
             quant_rot({&l.wq, &l.wk, &l.wv}, xn, kHidden, T, 0);
-            gemv(l.wq, xn, T, bufA);
-            gemv(l.wk, xn, T, kproj);
-            gemv(l.wv, xn, T, vproj);
+            if (!gemv_multi({&l.wq, &l.wk, &l.wv}, {bufA, kproj, vproj}, T)) {
+                gemv(l.wq, xn, T, bufA);
+                gemv(l.wk, xn, T, kproj);
+                gemv(l.wv, xn, T, vproj);
+            }
+            lora_add(loopad::P_Q, xn, bufA, T);
+            lora_add(loopad::P_K, xn, kproj, T);
+            lora_add(loopad::P_V, xn, vproj, T);
         }
         const int * pd = in_graph ? pos_dev : nullptr;
         CK(op_qk_prep(bufA, kproj, l.q_norm, l.k_norm, qbuf, kout, T, pos0, rope_cos, rope_sin, eps, st, pd));
@@ -640,6 +920,7 @@ struct GpuLayers::Impl {
         if (sb) op_attention_arm_blockmax(nullptr, st);
         quant_rot({&l.wo}, attn_o, kInner, T, 1);
         gemv(l.wo, attn_o, T, proj);
+        lora_add(loopad::P_O, attn_o, proj, T);
         add_resid(proj, T);
     }
 };
@@ -647,6 +928,7 @@ struct GpuLayers::Impl {
 GpuLayers::GpuLayers(const GgufIndex & ix, const GpuConfig & cfg, float rms_eps) : p_(new Impl(ix, cfg, rms_eps)) {
     Impl & m = *p_;
     if (cfg.n_layers < 1 || cfg.n_layers > 64) throw std::runtime_error("n_layers out of range");
+    if (cfg.loop_passes > 1 && cfg.n_layers != 64) throw std::runtime_error("looped path needs all 64 layers on the GPU");
     // Up to 8192 positions the attention kernel keeps its scores in dynamic shared memory (32 KiB, under the 48 KiB
     // sm_61 limit). Above that the tiled online-softmax kernel runs, so ctx_max can reach 131072 (Bonsai path).
     if (cfg.ctx_max > 131072) throw std::runtime_error("ctx_max above 131072 is not supported");
@@ -682,6 +964,8 @@ GpuLayers::GpuLayers(const GgufIndex & ix, const GpuConfig & cfg, float rms_eps)
     CK(cudaMalloc(&m.canon_cnt, sizeof(unsigned long long)));
     CK(cudaMemset(m.canon_cnt, 0, sizeof(unsigned long long)));
     m.plan(real, true);
+    m.lp_act = std::max(1, cfg.loop_passes);
+    m.cfg.loop = nullptr;   // the adapter is only read while it is uploaded
     if (m.sparse_on) {   // borrow source = the target's last attention layer (63); its cache is what the draft reads
         for (int il = cfg.n_layers - 1; il >= 0; --il)
             if (m.L[static_cast<size_t>(il)].is_attn) { m.sparse_kc = m.L[static_cast<size_t>(il)].kcache; break; }
@@ -763,6 +1047,7 @@ GpuLayers::GpuLayers(const GgufIndex & ix, const GpuConfig & cfg, float rms_eps)
     CK(q8_scratch_alloc(m.q8, cfg.t_max, q8_in));
     CK(actq8_alloc(m.act, cfg.t_max, kFFN));
     CK(op_rope_table(m.rope_cos, m.rope_sin, cfg.ctx_max, m.theta_scale, m.st));
+    if (cfg.head) CK(cudaHostAlloc(reinterpret_cast<void **>(&m.h_ids), sizeof(int32_t) * 16, cudaHostAllocDefault));
     if (cfg.head) CK(cudaHostAlloc(reinterpret_cast<void **>(&m.h_lg), sizeof(float) * 8 * static_cast<size_t>(m.hd_v), cudaHostAllocDefault));
     CK(cudaHostAlloc(reinterpret_cast<void **>(&m.h_stage), std::max(static_cast<size_t>(cfg.t_max) * kHidden, static_cast<size_t>(kVH) * kDH * kDH) * sizeof(float), cudaHostAllocDefault));
     reset();
@@ -787,6 +1072,7 @@ GpuLayers::~GpuLayers() {
     actq8_free(p_->act);
     if (p_->h_stage) cudaFreeHost(p_->h_stage);
     if (p_->h_lg) cudaFreeHost(p_->h_lg);
+    if (p_->h_ids) cudaFreeHost(p_->h_ids);
     if (p_->arena) cudaFree(p_->arena);
 }
 
@@ -795,7 +1081,22 @@ void GpuLayers::reset() {
         if (l.conv_state) CK(cudaMemset(l.conv_state, 0, sizeof(float) * kConvCh * (kConvK - 1)));
         if (l.ssm_state) CK(cudaMemset(l.ssm_state, 0, sizeof(float) * kVH * kDH * kDH));
     }
+    for (LayerD & l : p_->LP) {
+        if (l.conv_state) CK(cudaMemset(l.conv_state, 0, sizeof(float) * kConvCh * (kConvK - 1)));
+        if (l.ssm_state) CK(cudaMemset(l.ssm_state, 0, sizeof(float) * kVH * kDH * kDH));
+    }
 }
+
+void GpuLayers::set_loop_passes(int n) {
+    Impl & m = *p_;
+    if (n < 1 || n > std::max(1, m.cfg.loop_passes)) throw std::runtime_error("set_loop_passes: " + std::to_string(n) + " outside 1.." + std::to_string(std::max(1, m.cfg.loop_passes)));
+    CK(cudaDeviceSynchronize());
+    if (n == m.lp_act) return;
+    for (cudaGraphExec_t & g : m.gexec) if (g) { cudaGraphExecDestroy(g); g = nullptr; }
+    m.lp_act = n;
+}
+int GpuLayers::loop_passes() const { return p_->lp_act; }
+void GpuLayers::set_loop_tap(const LoopTap * tap) { CK(cudaDeviceSynchronize()); p_->ltap = tap; }
 
 void GpuLayers::forward(float * x_host, int T, int pos0, const std::function<void(int, const float *, int)> * tap) {
     Impl & m = *p_;
@@ -803,7 +1104,7 @@ void GpuLayers::forward(float * x_host, int T, int pos0, const std::function<voi
     if (m.saving && T > m.cfg.roll_t) throw std::runtime_error("GpuLayers::forward: batch larger than roll_t with snapshots on");
     const size_t bytes = static_cast<size_t>(T) * kHidden * sizeof(float);
     CK(cudaMemcpy(m.x, x_host, bytes, cudaMemcpyHostToDevice));
-    if (m.cfg.use_graph && !tap && T <= 5) {
+    if (m.cfg.use_graph && !tap && !m.ltap && T <= 5) {
         // One CUDA graph per (T, snapshots on/off) holds every kernel launch of the layer stack; replaying it costs one launch.
         const int key = (T - 1) * 2 + (m.saving ? 1 : 0);
         *m.h_pos = pos0;
@@ -822,27 +1123,14 @@ void GpuLayers::forward(float * x_host, int T, int pos0, const std::function<voi
         CK(cudaMemcpy(x_host, m.x, bytes, cudaMemcpyDeviceToHost));
         return;
     }
-    m.defer_ = Impl::fuse_norm_on();
-    for (int il = 0; il < m.cfg.n_layers; ++il) {
-        const LayerD & l = m.L[static_cast<size_t>(il)];
-        if (l.is_attn) m.attention(l, T, pos0, m.cfg.kv_iso3);
-        else m.deltanet(l, T);
-        m.ffn(l, T);
-        if (tap) {
-            m.flush_resid(T);
-            CK(cudaMemcpy(m.h_stage, m.x, bytes, cudaMemcpyDeviceToHost));
-            (*tap)(il, m.h_stage, T);
-        }
-    }
-    m.flush_resid(T);
-    m.defer_ = false;
+    m.run_stack(T, pos0, tap);
     CK(cudaMemcpy(x_host, m.x, bytes, cudaMemcpyDeviceToHost));
 }
 
 bool GpuLayers::has_head() const { return p_->cfg.head; }
 bool GpuLayers::has_mtp() const { return p_->cfg.mtp; }
 
-void GpuLayers::mtp_forward(const float * concat_host, int T, int pos0, float * h_out, float * logits, int pos_kv) {
+void GpuLayers::mtp_forward(const float * concat_host, int T, int pos0, float * h_out, float * logits, int pos_kv, int32_t * ids, float * top1p) {
     Impl & m = *p_;
     if (!m.cfg.mtp) throw std::runtime_error("GpuLayers::mtp_forward: no MTP block on the GPU");
     if (T < 1 || T > m.cfg.t_max || pos0 < 0 || pos0 + T > m.cfg.ctx_max) throw std::runtime_error("GpuLayers::mtp_forward: T or position out of range");
@@ -870,16 +1158,23 @@ void GpuLayers::mtp_forward(const float * concat_host, int T, int pos0, float * 
         m.attention(m.mtpL, T, pos0, m.cfg.kv_iso3);
     }
     m.ffn(m.mtpL, T);
-    if (!h_out && !logits) return;
+    if (!h_out && !logits && !ids) return;
     CK(op_rmsnorm_rows(m.x + static_cast<size_t>(T - 1) * kHidden, m.mtp_hn, m.xn, kHidden, 1, m.eps, m.st));
     if (h_out) CK(cudaMemcpy(h_out, m.xn, sizeof(float) * kHidden, cudaMemcpyDeviceToHost));
-    if (logits) {
+    if (logits || ids) {
         if (!m.cfg.head) throw std::runtime_error("GpuLayers::mtp_forward: logits need the GPU LM head");
         m.quant_rot({&m.hd_w}, m.xn, kHidden, 1, 0);
         m.gemv(m.hd_w, m.xn, 1, m.hd_lg);
-        const size_t nb = sizeof(float) * static_cast<size_t>(m.hd_v);
-        CK(cudaMemcpy(m.h_lg, m.hd_lg, nb, cudaMemcpyDeviceToHost));
-        std::memcpy(logits, m.h_lg, nb);
+        if (ids) {   // greedy draft: the id (and the winner's probability for adaptive drafting) instead of the 1 MB logits row
+            CK(m.argmax_rows(1, top1p != nullptr));
+            CK(cudaMemcpy(m.h_ids, m.hd_ids(), sizeof(int32_t) * 16, cudaMemcpyDeviceToHost));
+            ids[0] = m.h_ids[0];
+            if (top1p) *top1p = reinterpret_cast<const float *>(m.h_ids)[8];
+        } else {
+            const size_t nb = sizeof(float) * static_cast<size_t>(m.hd_v);
+            CK(cudaMemcpy(m.h_lg, m.hd_lg, nb, cudaMemcpyDeviceToHost));
+            std::memcpy(logits, m.h_lg, nb);
+        }
     }
 }
 size_t GpuLayers::head_bytes() const { return p_->hd_bytes; }
@@ -906,6 +1201,20 @@ void GpuLayers::head(int T, int n_out, float * logits, float * h_rows) {
     const size_t nb = sizeof(float) * static_cast<size_t>(n_out) * static_cast<size_t>(m.hd_v);
     CK(cudaMemcpy(m.h_lg, m.hd_lg, nb, cudaMemcpyDeviceToHost));   // pinned: no driver staging
     std::memcpy(logits, m.h_lg, nb);
+}
+
+void GpuLayers::head_ids(int T, int n_out, int32_t * ids, float * h_rows) {
+    Impl & m = *p_;
+    if (!m.cfg.head) throw std::runtime_error("GpuLayers::head_ids: no head on the GPU");
+    if (T < 1 || T > m.cfg.t_max || n_out < 1 || n_out > 8 || n_out > T) throw std::runtime_error("GpuLayers::head_ids: bad rows");
+    CK(op_rmsnorm_rows(m.x, m.hd_norm, m.xn, kHidden, T, m.eps, m.st));
+    if (h_rows) CK(cudaMemcpy(h_rows, m.xn, sizeof(float) * kHidden * static_cast<size_t>(T), cudaMemcpyDeviceToHost));
+    const float * src = m.xn + static_cast<size_t>(T - n_out) * kHidden;
+    m.quant_rot({&m.hd_w}, src, kHidden, n_out, 0);
+    m.gemv(m.hd_w, src, n_out, m.hd_lg);
+    CK(m.argmax_rows(n_out));
+    CK(cudaMemcpy(m.h_ids, m.hd_ids(), sizeof(int32_t) * static_cast<size_t>(n_out), cudaMemcpyDeviceToHost));
+    for (int r = 0; r < n_out; ++r) ids[r] = m.h_ids[r];
 }
 
 void GpuLayers::head_host(const float * h_host, int n, float * logits) {
@@ -948,13 +1257,16 @@ void GpuLayers::set_snapshot(bool on) {
 void GpuLayers::rollback(int keep) {
     Impl & m = *p_;
     if (m.cfg.roll_t <= 0 || keep < 1 || keep > m.cfg.roll_t) throw std::runtime_error("GpuLayers::rollback: bad keep or no snapshot buffers");
-    for (const LayerD & l : m.L) {
-        if (l.is_attn) continue;
+    auto roll = [&](const LayerD & l) {
+        if (l.is_attn) return;
         CK(cudaMemcpyAsync(l.conv_state, l.snap_conv, sizeof(float) * kConvCh * (kConvK - 1), cudaMemcpyDeviceToDevice, m.st));
         CK(cudaMemcpyAsync(l.ssm_state, l.snap_ssm, sizeof(float) * kVH * kDH * kDH, cudaMemcpyDeviceToDevice, m.st));
         CK(op_dn_conv(l.sv_qkv, l.conv_w, l.conv_state, m.conv, keep, m.st));
         CK(op_dn_rec(m.conv, l.sv_gate, l.sv_beta, l.sv_z, l.ssm_norm, l.ssm_state, m.attn_o, keep, m.eps, m.st));
-    }
+    };
+    for (const LayerD & l : m.L) roll(l);
+    for (int p = 0; p + 1 < m.lp_act; ++p)
+        for (int i = 0; i < loopad::kCoreLayers; ++i) roll(m.LP[static_cast<size_t>(p) * loopad::kCoreLayers + static_cast<size_t>(i)]);
     CK(cudaDeviceSynchronize());
 }
 
@@ -1113,6 +1425,11 @@ void GpuLayers::clear_kv() {
         CK(cudaMemset(l.kcache, 0, unit * static_cast<size_t>(p_->cfg.ctx_max)));
         CK(cudaMemset(l.vcache, 0, unit * static_cast<size_t>(p_->cfg.ctx_max)));
     }
+    for (LayerD & l : p_->LP) {
+        if (!l.is_attn) continue;
+        CK(cudaMemset(l.kcache, 0, unit * static_cast<size_t>(p_->cfg.ctx_max)));
+        CK(cudaMemset(l.vcache, 0, unit * static_cast<size_t>(p_->cfg.ctx_max)));
+    }
     if (p_->cfg.mtp) {
         CK(cudaMemset(p_->mtpL.kcache, 0, unit * static_cast<size_t>(p_->cfg.ctx_max)));
         CK(cudaMemset(p_->mtpL.vcache, 0, unit * static_cast<size_t>(p_->cfg.ctx_max)));
@@ -1128,6 +1445,11 @@ size_t GpuLayers::state_bytes(int n_pos) const {
         else b += sizeof(float) * (static_cast<size_t>(kConvCh) * (kConvK - 1) + static_cast<size_t>(kVH) * kDH * kDH);
     }
     if (p_->cfg.mtp) b += 2 * static_cast<size_t>(n_pos) * unit;
+    for (size_t k = 0; k < static_cast<size_t>(p_->lp_act - 1) * loopad::kCoreLayers; ++k) {
+        const LayerD & l = p_->LP[k];
+        if (l.is_attn) b += 2 * static_cast<size_t>(n_pos) * unit;
+        else b += sizeof(float) * (static_cast<size_t>(kConvCh) * (kConvK - 1) + static_cast<size_t>(kVH) * kDH * kDH);
+    }
     return b;
 }
 
@@ -1165,6 +1487,16 @@ void GpuLayers::save_state(int n_pos, const std::function<void(const void *, siz
         put(p_->mtpL.kcache, static_cast<size_t>(n_pos) * unit);
         put(p_->mtpL.vcache, static_cast<size_t>(n_pos) * unit);
     }
+    for (size_t k = 0; k < static_cast<size_t>(p_->lp_act - 1) * loopad::kCoreLayers; ++k) {
+        const LayerD & l = p_->LP[k];
+        if (l.is_attn) {
+            put(l.kcache, static_cast<size_t>(n_pos) * unit);
+            put(l.vcache, static_cast<size_t>(n_pos) * unit);
+        } else {
+            put(l.conv_state, sizeof(float) * kConvCh * (kConvK - 1));
+            put(l.ssm_state, sizeof(float) * kVH * kDH * kDH);
+        }
+    }
 }
 
 void GpuLayers::load_state(int n_pos, const std::function<void(void *, size_t)> & io) {
@@ -1192,6 +1524,16 @@ void GpuLayers::load_state(int n_pos, const std::function<void(void *, size_t)> 
     if (p_->cfg.mtp) {
         get(p_->mtpL.kcache, static_cast<size_t>(n_pos) * unit);
         get(p_->mtpL.vcache, static_cast<size_t>(n_pos) * unit);
+    }
+    for (size_t k = 0; k < static_cast<size_t>(p_->lp_act - 1) * loopad::kCoreLayers; ++k) {
+        LayerD & l = p_->LP[k];
+        if (l.is_attn) {
+            get(l.kcache, static_cast<size_t>(n_pos) * unit);
+            get(l.vcache, static_cast<size_t>(n_pos) * unit);
+        } else {
+            get(l.conv_state, sizeof(float) * kConvCh * (kConvK - 1));
+            get(l.ssm_state, sizeof(float) * kVH * kDH * kDH);
+        }
     }
     CK(cudaDeviceSynchronize());
 }

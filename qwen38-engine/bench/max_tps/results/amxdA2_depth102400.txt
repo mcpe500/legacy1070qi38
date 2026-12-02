@@ -1,0 +1,8 @@
+mtp: blk.64 absent (Ternary Bonsai), draft head disabled (PLD runs on the draft path too: add --mtp-gguf)
+ternary: Hadamard basis (block 1024, explicit signs), gdn_v_grouped=1
+gpu-layers auto: 64 layers fit 7373 MiB at ctx 102400 (prefill streaming off)
+LM head: GPU
+VRAM plan: arena 7125.1 MiB, projected process total 7263.3 MiB (budget 7373)
+loaded in 110.09 s; CPU arena 282.6 MiB; CPU resident layers 0 (0.00 GiB), streamed 0.00 GiB
+GPU: layers 0..63, KV iso3, arena 7138.6 MiB (weights 5440.4 MiB, KV 1250.0 MiB), device memory in use 7252.2 MiB
+prompt tokens: 5

@@ -1,0 +1,7 @@
+Q8_0     worst_abs=1.526e-05 row_rms=6.621e+01 PASS
+Q4_K     worst_abs=0.000e+00 row_rms=4.842e+01 PASS
+Q5_K     worst_abs=1.526e-05 row_rms=5.883e+01 PASS
+Q6_K     worst_abs=0.000e+00 row_rms=6.136e+01 PASS
+IQ4_NL   worst_abs=1.526e-05 row_rms=8.433e+01 PASS
+IQ4_XS   worst_abs=0.000e+00 row_rms=6.814e+01 PASS
+MT-DOT TEST PASS

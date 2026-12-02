@@ -1,0 +1,116 @@
+== foundation_test
+f32->f16: 3989609 floats, 0 mismatches
+iso3: 12000 blocks, 0 quantize byte mismatches, 0 dequantize mismatches, round-trip nmse 0.0337
+result: PASS
+rc=0
+== stop_filter_test
+stop_filter_test: 36 checks, 0 failed -> PASS
+rc=0
+== dfly2_select_test
+[PASS] dfly2_select: top-32 ties, window/sink, clamp, stride bound, group isolation, flag expansion (200 trials x2)
+rc=0
+== dn_rollback_test
+[PASS] rollback keep=16 of 17: state byte-identical, outputs byte-identical
+[PASS] rollback keep=17 of 17: state byte-identical, outputs byte-identical
+dn_rollback_test: 9 cases, 0 fail -> PASS (verify batch 17, rollback bound enforced by the caller)
+rc=0
+== verify_t17_test
+32768     573.7us    2459.0us    8425.5us  per row 573.7 / 491.8 / 495.6 us
+65536    1064.1us    4657.8us   16536.6us  per row 1064.1 / 931.6 / 972.7 us
+verify_t17_test: 32 cases, 0 fail | worst identity drift 4.1e-08 | worst rel vs FP64 2.023e-05 -> PASS
+rc=0
+== ptq1_lpg_test
+PASS in=17408 out= 1027 T=37 (prefill) | rel_rms 9.884e-08 | argmax same
+PASS in=17408 out= 1027 T=64 (prefill) | rel_rms 9.845e-08 | argmax same
+ptq1_lpg_test: 57 cases, 0 fail, worst rel_rms 9.884e-08 -> PASS
+rc=0
+== gemv_f32_parity
+BF16 T=64  mat=0 rel_rms=1.169e-07 pair_bit_identical=1 
+BF16 T=64  mat=1 rel_rms=1.155e-07 pair_bit_identical=1 
+PASS
+rc=0
+== head_topk_test
+[PASS] n=8 V=248320 K=64 ties=1: rows ok, worst |dlse| 0.0000
+[PASS] n=5 V=130944 K=16 ties=0: rows ok, worst |dlse| 0.0000
+head_topk_test: PASS
+rc=0
+== iso3_gpu_test
+iso3 GPU store: 888 blocks, 0 differ from the host reference (0 bytes), offset/FP32 failures 0
+result: PASS
+rc=0
+== ternary_f16_test
+[PASS] out=65536 (chunks 2): beta-overwrite + idempotency + parity
+[PASS] out=81920 (chunks 3, partial tail): beta-overwrite + idempotency + parity
+ternary_f16_test: PASS
+rc=0
+== loop_adapter_test
+  fixture: 3421 values compared bit-exactly, 0 bad
+loop_adapter_test: 1360 checks, 0 failed -> PASS
+rc=0
+== loop_ops_test
+  adapter v3.1: 208 cases dumped to /tmp/loop_ops_dump/v3.1
+  adapter v3: 208 cases dumped to /tmp/loop_ops_dump/v3
+loop_ops_test: 450 checks, 0 failed -> PASS
+rc=0
+== layer01_parity
+usage: build/layer01_parity <GGUF> <ref_dir>
+rc=2
+== mt_dot_test
+IQ4_NL   worst_abs=1.526e-05 row_rms=8.433e+01 PASS
+IQ4_XS   worst_abs=0.000e+00 row_rms=6.814e+01 PASS
+MT-DOT TEST PASS
+rc=0
+== ternary_test
+PASS gemv_q2_0_dp4a vs FP32-activation reference (8-bit act)    5.637e-03 (limit 1.5e-02)
+PASS T=1 result bit-identical to the same row of T=11           0.000e+00 (limit 0.0e+00)
+ternary_test: PASS (0 failed)
+rc=0
+== ssm_a_scan
+usage: build/ssm_a_scan <GGUF>
+rc=2
+== loop_glue_dump
+selfcheck: 30 driver-vs-LoopedQwen38.forward comparisons, worst max|d| 0.00e+00, T=3 vs T=1 differ by 3.93 -> PASS
+  adapter v3: 208 cases dumped to /tmp/loop_ops_dump/v3
+loop_ops_test: 450 checks, 0 failed -> PASS
+  worst lora: rel max|d|/max|ref| 1.16e-07 (lora_163), cos 1.000000000
+  worst mixer: rel max|d|/max|ref| 4.17e-08 (mixer_17), cos 1.000000000
+tier A: 416 cases, 0 failed -> PASS
+FINISHED
+== loop_glue_dump (v3.1/v3, first 2,3 + prev 3) + looped_oracle.py --tier B
+loop: T=3 adapter=v3.1 omega=0.15 ref=first (adapter 240 MiB in VRAM, KV 5 MiB)
+passes 2: 544 records, 41.4 MiB -> /tmp/loop_glue/v3.1_first/p2.bin (argmax of the last row: 37550)
+passes 3: 868 records, 65.9 MiB -> /tmp/loop_glue/v3.1_first/p3.bin (argmax of the last row: 37550)
+VRAM plan: arena 5964.2 MiB, projected process total 6102.4 MiB (budget 7373)
+loop: T=3 adapter=v3.1 omega=0.15 ref=prev (adapter 240 MiB in VRAM, KV 5 MiB)
+passes 3: 868 records, 65.9 MiB -> /tmp/loop_glue/v3.1_prev/p3.bin (argmax of the last row: 37550)
+loop: T=3 adapter=v3 omega=0.15 ref=first (adapter 240 MiB in VRAM, KV 5 MiB)
+passes 2: 544 records, 41.4 MiB -> /tmp/loop_glue/v3_first/p2.bin (argmax of the last row: 37550)
+passes 3: 868 records, 65.9 MiB -> /tmp/loop_glue/v3_first/p3.bin (argmax of the last row: 37550)
+VRAM plan: arena 5964.2 MiB, projected process total 6102.4 MiB (budget 7373)
+loop: T=3 adapter=v3 omega=0.15 ref=prev (adapter 240 MiB in VRAM, KV 5 MiB)
+passes 3: 868 records, 65.9 MiB -> /tmp/loop_glue/v3_prev/p3.bin (argmax of the last row: 37550)
+  v3.1/first/p2.bin: 191 checks, 0 failed
+  v3.1/first/p3.bin: 307 checks, 0 failed
+  v3.1/prev/p3.bin: 307 checks, 0 failed
+  v3/first/p2.bin: 191 checks, 0 failed
+  v3/first/p3.bin: 307 checks, 0 failed
+  v3/prev/p3.bin: 307 checks, 0 failed
+  worst cd: rel max|d|/max|ref| 1.02e-06 (v3.1/prev/p3.bin omega 0.15000000596046448 ref prev)
+  worst entry: rel max|d|/max|ref| 2.87e-08 (v3.1/first/p2.bin p1)
+  worst lora: rel max|d|/max|ref| 1.18e-07 (v3.1/first/p2.bin p1 L36 mlp.down_proj)
+  largest LoRA delta seen: 5.894e-01
+  worst mixer: rel max|d|/max|ref| 2.90e-08 (v3/first/p3.bin p2 L25)
+tier B: 1610 checks, 0 failed -> PASS
+FINISHED
+== ids gate
+rc=0 ids=127+1 -> /tmp/new_mtp.txt
+rc=0 ids=127+1 -> /tmp/base_mtp.txt
+rc=0 ids=127+1 -> /tmp/new_nomtp.txt
+rc=0 ids=127+1 -> /tmp/base_nomtp.txt
+IDS_MTP_EQ
+IDS_NOMTP_EQ
+EQ_STORED
+rc=0 ids=127+1 -> /tmp/new2_mtp.txt
+rc=0 ids=127+1 -> /tmp/new2_nomtp.txt
+IDS_MTP_EQ_BASE
+IDS_NOMTP_EQ_BASE

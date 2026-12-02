@@ -1,0 +1,13 @@
+[package]
+name = "qwen38-rust-host"
+version = "0.1.0"
+edition = "2021"
+description = "Rust host driver, sampler and BPE tokenizer prototype for qwen38-engine (max-tps FEAT-002)"
+publish = false
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

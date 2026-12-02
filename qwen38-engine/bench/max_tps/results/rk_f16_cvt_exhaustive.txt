@@ -1,0 +1,2 @@
+f16_cvt_exhaustive: 0 finite/inf patterns differ (must be 0), NaN patterns 2046 of which 2046 differ in payload bits
+PASS
