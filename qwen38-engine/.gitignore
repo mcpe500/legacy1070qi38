@@ -24,3 +24,9 @@ bench/looped_bonsai25/aime2024_first18.jsonl
 # raw per-run samplers of bench/max_tps (VRAM and clock polls); the summaries and result texts stay tracked
 bench/max_tps/results/*.vram
 bench/max_tps/results/*.clk
+
+# raw run logs (stdout/stderr captures). Archived up to 2026-11-30 in tag/release evidence-2026-11-30;
+# the bench scripts still write them locally, git ignores them
+*.log
+*.log.server
+*.err
