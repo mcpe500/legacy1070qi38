@@ -109,3 +109,5 @@ All runs: `taskset -c 0-3`, temperature 0, seed 42, GPU free, no llama-server ru
   (candidates: page placement after the eviction, THP, pinning of freshly read pages). `--pin-stream 0` avoids the pin, at the cost of the A2 speed-up.
 - Prompt processing equals llama.cpp (27.8 vs 27.3-28.7) but does not beat it. Remaining time: 8.9 s PCIe floor + 7.3 s of GPU-layer GEMV at T = 509.
 - VRAM margin is 38 MiB with MTP 2 (7335 MiB) and 14 MiB with adaptive MTP (7359 MiB).
+
+> **Raw logs** (`*.log`, `*.err`, `*.log.server`) cited on this page moved out of the tree on 2026-12-02. They are unchanged at the tag [`evidence-2026-11-30`](https://github.com/mcpe500/legacy1070qi38/tree/evidence-2026-11-30/qwen38-engine/bench/results/experiments) and in the [Evidence pack release](https://github.com/mcpe500/legacy1070qi38/releases/tag/evidence-2026-11-30) (sha256-verified archive).

@@ -125,3 +125,5 @@ See `M4-README.md`.
 | GEMV decode kernel ffn_up T=1 / lm_head T=1 | 208.3 / 2778 us | 150.1 / 1997 us |
 | Decode attention per layer, n = 131072, T = 1 / 5 | 8.80 / 37.0 ms | 3.48 / 15.5 ms |
 | Server checks | `server_test` 69/69 | + Bonsai stress 57/57 |
+
+> **Raw logs** (`*.log`, `*.err`, `*.log.server`) cited on this page moved out of the tree on 2026-12-02. They are unchanged at the tag [`evidence-2026-11-30`](https://github.com/mcpe500/legacy1070qi38/tree/evidence-2026-11-30/qwen38-engine/bench/results/bonsai_local_10h) and in the [Evidence pack release](https://github.com/mcpe500/legacy1070qi38/releases/tag/evidence-2026-11-30) (sha256-verified archive).
