@@ -1,0 +1,1 @@
+dn3A3_dec4k_r1 rc=0 peak_vram_mib=6037 "decode_tok_s":29.6359 "prefill_tok_s":90.520

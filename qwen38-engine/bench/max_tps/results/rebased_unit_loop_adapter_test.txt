@@ -1,0 +1,2 @@
+  fixture: 3421 values compared bit-exactly, 0 bad
+loop_adapter_test: 1360 checks, 0 failed -> PASS

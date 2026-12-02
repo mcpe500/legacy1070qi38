@@ -1,0 +1,1 @@
+env QWEN_ATTN_I8=1 taskset -c 0-3 /home/ivan/kiroween-2026/legacy1070qi38/.worktrees/max-tps/qwen38-engine/build_base/qwen38-engine -m /home/ivan/models/27b-bonsai-2.5/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf --gpu-layers auto --temp 0 --seed 42 --ctx 102400 --depth-bench 102400 -n 32 

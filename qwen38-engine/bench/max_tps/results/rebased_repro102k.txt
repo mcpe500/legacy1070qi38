@@ -1,0 +1,16 @@
+[02:33:04] reusing /home/ivan/qwen38-repro/prefix.state
+[02:33:04] decode fp32_ref (QWEN_FUSE_NORM=0 QWEN_ROT_V2=0)
+[02:34:08] decode default (QWEN_REPRO=1)
+[02:35:05] decode int8 (QWEN_ATTN_I8=1)
+# 102K reproduction (Ternary Bonsai 2.5 27B PTQ1_0)
+
+| config | decode tok/s | ms/token | prefill reused | ids vs fp32_ref | ids vs expected (bb09b16) |
+|---|---:|---:|---:|---|---|
+| fp32_ref | 18.424 | 54.28 | 101957 | identical 256/256 | identical 256/256 |
+| default | 19.366 | 51.64 | 101957 | identical 256/256 | identical 256/256 |
+| int8 | 19.158 | 52.20 | 101957 | identical 256/256 | identical 256/256 |
+
+Measured on the reference machine (GTX 1070 Ti, driver 580.178.04, CUDA 12.6): fp32_ref 16.04, default 16.44-16.47,
+int8 18.19-18.22 tok/s; all three identical to the expected ids (spec/AGENTS/KIRO-USAGE.md E48).
+
+[02:36:01] done: /home/ivan/qwen38-repro/SUMMARY.md

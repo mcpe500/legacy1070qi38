@@ -37,6 +37,13 @@ cudaError_t gemv_q2_0_dp4a(const uint8_t * W, int64_t in, int64_t out, const Act
 // at step 16), so the engine never calls it.
 cudaError_t gemv_ptq1_0_dp4a(const uint8_t * W, int64_t in, int64_t out, const ActQ8 & a, int64_t T, float * y,
                              cudaStream_t s, bool fast = false);
+// Several PTQ1_0 matrices that share the input vector `a` (same `in`), one launch for T <= 5 (decode and MTP verify): y[i] = W[i] * x for
+// n = 2 or 3 matrices of outs[i] rows (each a multiple of 32). Row results equal the single launches bit for bit (same kernel body, same
+// FP32 order); only the persistent grid, the prologue and the drain are shared. _ok tells whether the combination is supported
+// (QWEN_FUSE_GEMV=0 or QWEN_PTQ1_DEC != 4 make it false); the caller then keeps the separate gemv_ptq1_0_dp4a calls.
+bool gemv_ptq1_0_dp4a_multi_ok(int n, const int64_t * outs, int64_t in, int64_t T);
+cudaError_t gemv_ptq1_0_dp4a_multi(int n, const uint8_t * const * W, const int64_t * outs, float * const * y, int64_t in, const ActQ8 & a,
+                                   int64_t T, cudaStream_t s);
 // Uploads the byte -> digit tables the kernel reads through constant memory. Idempotent, thread-unsafe by design
 // (call it once before the first GEMV, like qmat_init on the CPU side).
 void ternary_ptq1_init();

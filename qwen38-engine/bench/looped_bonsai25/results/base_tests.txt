@@ -1,0 +1,13 @@
+foundation_test rc=0 result: PASS
+stop_filter_test rc=0 stop_filter_test: 36 checks, 0 failed -> PASS
+dfly2_select_test rc=0 [PASS] dfly2_select: top-32 ties, window/sink, clamp, stride bound, group isolation, flag expansion 
+dn_rollback_test rc=0 dn_rollback_test: 9 cases, 0 fail -> PASS (verify batch 17, rollback bound enforced by the caller)
+verify_t17_test rc=0 verify_t17_test: 32 cases, 0 fail | worst identity drift 4.1e-08 | worst rel vs FP64 2.023e-05 -> PA
+ptq1_lpg_test rc=0 ptq1_lpg_test: 57 cases, 0 fail, worst rel_rms 9.884e-08 -> PASS
+gemv_f32_parity rc=0 PASS
+ternary_real_test rc=2 usage: build_base/ternary_real_test MODEL.gguf REF_DIR
+gpu_layers_parity rc=2 usage: build_base/gpu_layers_parity <GGUF> <ref_dir> [n_layers] [iso3|f32]
+head_topk_test rc=0 head_topk_test: PASS
+iso3_gpu_test rc=0 result: PASS
+ternary_f16_test rc=0 ternary_f16_test: PASS
+finished

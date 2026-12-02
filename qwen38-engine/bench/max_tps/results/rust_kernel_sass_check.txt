@@ -1,0 +1,2 @@
+== rs: 42 SASS instructions, IDP.4A x1, HFMA2/HMUL2 x0
+== cu: 54 SASS instructions, IDP.4A x1, HFMA2/HMUL2 x0

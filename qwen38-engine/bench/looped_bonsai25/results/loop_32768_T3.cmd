@@ -1,0 +1,1 @@
+taskset -c 0-3 /home/ivan/kiroween-2026/legacy1070qi38/.worktrees/looped-engine/qwen38-engine/bench/looped_bonsai25/../../build/qwen38-engine -m /home/ivan/models/27b-bonsai-2.5/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf --gpu-layers auto --temp 0 --seed 42 --ctx 32768 --loop-passes 3 --loop-adapter v3.1 --depth-bench 32768 -n 32 

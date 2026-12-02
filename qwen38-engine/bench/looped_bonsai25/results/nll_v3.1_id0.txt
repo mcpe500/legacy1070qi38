@@ -1,0 +1,8 @@
+ternary: Hadamard basis (block 1024, explicit signs), gdn_v_grouped=1
+LM head: GPU
+VRAM plan: arena 6035.4 MiB, projected process total 6173.6 MiB (budget 7373)
+loop: T=3 adapter=v3.1 omega=0 ref=prev (adapter 240 MiB in VRAM, KV 75 MiB)
+NLL passes 1 identity_map 0 tokens 2047: 1.97775 nats/token (ppl 7.226)
+NLL passes 2 identity_map 0 tokens 2047: 1.98150 nats/token (ppl 7.254)
+NLL passes 3 identity_map 0 tokens 2047: 1.98310 nats/token (ppl 7.265)
+nll: 0 checks, 0 failed -> PASS

@@ -1,0 +1,18 @@
+
+prompt: 
+
+End of the source listing.
+Task: explain in detail, in English, what this program does and how its main parts (GGUF packer, CUDA kernels, CPU path, engine, HTTP server) work together. Write at least 300 words.<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+
+generated: This program is a comprehensive benchmarking and verification suite for a custom inference engine (`qwen38-engine`) and its comparison against standard `llama.cpp` implementations, specifically targeting the "Ternary Bonsai" and "Qwen3.8" model families. The system is designed to run on a specific hardware configuration (GTX 1070 Ti, Ryzen 5 2400G) with strict resource isolation to ensure reproducible results.
+
+The core functionality is divided into several main components:
+
+1.  **Benchmarking Scripts (`bench/*.sh`):**
+    *   **Head-to
+{"prompt_tokens":27960,"generated_tokens":128,"ids":[1919,1957,369,264,15352,27502,286,321,22188,15705,364,264,2446,42903,4560,27718,80,16451,18,23,47953,31789,321,1141,11960,2272,5129,1510,636,2933,6982,63,37066,11,11352,23377,279,328,51,903,640,217956,2075,1,321,328,48,16451,18,13,23,1,1558,8259,13,561,1785,369,5995,310,1542,383,264,3050,11436,6343,318,38,22154,220,16,15,22,15,21631,11,89540,220,20,220,17,19,15,15,38,8,440,7077,4939,29310,310,5790,50949,75600,2961,13,271,760,6007,14512,369,17249,1083,3679,1822,6599,25,271,16,13,220,2972,82040,286,61473,27718,26157,22805,898,63,188912,198,262,348,256,2972,11993,4534],"text":"This program is a comprehensive benchmarking and verification suite for a custom inference engine (`qwen38-engine`) and its comparison against standard `llama.cpp` implementations, specifically targeting the \"Ternary Bonsai\" and \"Qwen3.8\" model families. The system is designed to run on a specific hardware configuration (GTX 1070 Ti, Ryzen 5 2400G) with strict resource isolation to ensure reproducible results.\n\nThe core functionality is divided into several main components:\n\n1.  **Benchmarking Scripts (`bench/*.sh`):**\n    *   **Head-to","load_s":40.32,"prefill_s":0.85,"prefill_tok_s":75.154,"decode_s":4.95,"decode_tok_s":25.8801,"heap_allocs_in_decode_forward":0,"peak_rss_kb":934972,"rss_anon_kb":223196,"rss_file_kb":683536,"swap_used_kb_before":1102764,"swap_used_kb_after":1103020,"parity_failures":0,"logits_cos":-1.000000,"top1_match":false,"gpu_layers":64,"gpu_arena_mib":6753.4,"gpu_weights_mib":5668.3,"gpu_kv_mib":425.0,"vram_used_mib":6874.2,"kv":"iso3","dp4a_mask":11565060,"decode_gpu_s":4.729,"decode_cpu_layers_s":0.000,"decode_head_s":0.176,"mtp_steps":0,"cycles":0,"draft_n":0,"draft_n_accepted":0,"accept_hist":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"mtp_adaptive":1,"mtp_prefill_s":0.000,"prefill_main_s":0.852,"mtp_draft_s":0.000,"mtp_verify_s":0.000,"mtp_rollback_s":0.000,"stream_min_t":40,"verify_t":17,"verify_t_requested":17,"roll_t":17,"pld_enabled":0,"pld_hits":0,"pld_candidates":0,"mtp_fills":0,"pld_step_us":0.00,"ttft_s":0.852,"finish":"length","temperature":0.000,"ctx":32768,"reused_tokens":27896,"state_load_s":3.178}

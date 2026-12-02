@@ -1,0 +1,6 @@
+[02:48:53] prefill of the ~102K-token prefix into /home/ivan/qwen38-repro/prefix.state (about 31 minutes on a GTX 1070 Ti)
+[03:20:38]   {"state_save":"/home/ivan/qwen38-repro/prefix.state","tokens":101957,"reused_tokens":0,"state_mib":1394.2,"prefill_s":1862.00,"prefill_tok_s":54.757,"save_s":3.48,"load_s":39.59,"state_load_s":0.00,"c
+[03:20:38] decode fp32_ref (QWEN_FUSE_NORM=0 QWEN_ROT_V2=0)
+[03:21:52] decode default (QWEN_REPRO=1)
+[03:22:52] decode int8 (QWEN_ATTN_I8=1)
+[03:23:49] done: /home/ivan/qwen38-repro/SUMMARY.md

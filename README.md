@@ -8,20 +8,26 @@ Lisensi: Apache 2.0.
 
 ![Arsitektur qwen38-engine dan jalur konteks panjang](spec/specs/assets/qwen38-engine-128k-context.svg)
 
-## Status terbaru (2026-11-29)
+## Status terbaru (2026-12-01)
 
 Model utama sekarang **Ternary Bonsai 2.5 27B `PTQ1_0`** (1,75 bit/bobot, 5,99 GB): seluruh 64 layer muat di GPU 8 GB.
 Semua angka diukur di mesin acuan (GTX 1070 Ti, driver 580.178.04, CUDA 12.6, Ryzen 5 2400G, 16 GB), `temperature=0`,
 `seed=42`, satu proses GPU. Posisi lengkap, kelengkapan, dan ide yang dicoret beserta buktinya:
-[`qwen38-engine/docs/STATUS.md`](qwen38-engine/docs/STATUS.md).
+[`qwen38-engine/docs/STATUS.md`](qwen38-engine/docs/STATUS.md). Tabel sebelum/sesudah optimasi terakhir (PR #85):
+[`qwen38-engine/bench/max_tps/RESULTS.md`](qwen38-engine/bench/max_tps/RESULTS.md).
 
 | Skenario (Bonsai 2.5, `qwen38-engine`) | Hasil |
 |---|---|
-| Request ChatML 102.021 token, decode 256 token — default | **16,5 tok/s**, token identik dengan versi sebelumnya |
-| idem, attention int8-K (`QWEN_ATTN_I8=1`) | **18,2 tok/s**, KLD 102K di lantai noise FP32 |
-| Prefill 102K | 55,4 tok/s |
-| Konteks 4K, coding, tanpa MTP / dengan MTP bawaan 2.5 | 26,65 / 44,13 tok/s (MTP lossless) |
-| Needle 32K + round-trip state | PASS, decode 18,94 tok/s |
+| Request ChatML 102.021 token, decode 256 token, default | **19,39 tok/s** (sebelumnya 16,41), token identik 256/256 |
+| idem, attention int8-K (`QWEN_ATTN_I8=1`, lossy, opt-in) | 19,20 tok/s; default lossless sekarang sama cepat |
+| Prefill 102K | 55,4 tok/s (belum diukur ulang) |
+| Konteks 4K, coding, tanpa MTP / dengan MTP head Bonsai 2.5 (2 draft) | **30,09 / 55,79 tok/s** (MTP lossless) |
+| Decode di kedalaman 32K / 102K | 24,62 / 18,76 tok/s |
+| Looped Bonsai 2.5 (`--loop-passes 2`, opsional) | 22,64 tok/s di 4K; tidak menaikkan skor, default tetap 1 |
+| Needle 32K + round-trip state | PASS, decode 18,94 tok/s (pengukuran 2026-11-29) |
+
+Log mentah semua kampanye ada di tag/release [`evidence-2026-11-30`](https://github.com/mcpe500/legacy1070qi38/releases/tag/evidence-2026-11-30)
+(arsip dengan checksum sha256). Ringkasan dan tabel hasil tetap di repo.
 
 Perbandingan: llama.cpp + Qwen3.8-27B Q4_K_M mencapai 2,85 tok/s pada konteks pendek (C-54). Bonsai 2.5 lebih jauh dari
 referensi Qwen dalam perplexity (WikiText-2 10,245 vs Qwen Q4_K_M 5,916), jadi kecepatan ini dibayar dengan kualitas.

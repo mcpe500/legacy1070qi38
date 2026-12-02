@@ -1,0 +1,38 @@
+ternary: Hadamard basis (block 1024, explicit signs), gdn_v_grouped=1
+LM head: GPU
+VRAM plan: arena 5968.9 MiB, projected process total 6107.1 MiB (budget 7373)
+loop: T=3 adapter=v3.1 omega=0 ref=prev (adapter 240 MiB in VRAM, KV 9 MiB)
+passes 1 (N=48)
+  cached decode vs prefill: worst rel logit diff 3.939e-02 (bound 1.000e+30, base 3.939e-02), argmax mismatches 0/8
+  chunk  1: last-row rel logit diff 0.000e+00, argmax same
+  chunk  3: last-row rel logit diff 0.000e+00, argmax same
+  chunk  8: last-row rel logit diff 3.610e-02, argmax same
+  chunk 16: last-row rel logit diff 0.000e+00, argmax same
+  chunk 24: last-row rel logit diff 0.000e+00, argmax same
+  batch 2 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+  batch 3 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+  batch 4 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+  batch 5 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+passes 2 (N=48)
+  cached decode vs prefill: worst rel logit diff 1.792e-02 (bound 7.878e-02, base 3.939e-02), argmax mismatches 0/8
+  chunk  1: last-row rel logit diff 0.000e+00, argmax same
+  chunk  3: last-row rel logit diff 0.000e+00, argmax same
+  chunk  8: last-row rel logit diff 7.144e-02, argmax same
+  chunk 16: last-row rel logit diff 0.000e+00, argmax same
+  chunk 24: last-row rel logit diff 0.000e+00, argmax same
+  batch 2 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+  batch 3 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+  batch 4 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+  batch 5 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+passes 3 (N=48)
+  cached decode vs prefill: worst rel logit diff 2.206e-02 (bound 7.878e-02, base 3.939e-02), argmax mismatches 0/8
+  chunk  1: last-row rel logit diff 0.000e+00, argmax same
+  chunk  3: last-row rel logit diff 0.000e+00, argmax same
+  chunk  8: last-row rel logit diff 4.379e-02, argmax same
+  chunk 16: last-row rel logit diff 0.000e+00, argmax same
+  chunk 24: last-row rel logit diff 0.000e+00, argmax same
+  batch 2 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+  batch 3 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+  batch 4 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+  batch 5 vs single steps: worst rel logit diff 0.000e+00, argmax mismatches 0
+cached: 30 checks, 0 failed -> PASS

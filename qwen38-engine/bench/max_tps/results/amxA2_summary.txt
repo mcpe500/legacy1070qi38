@@ -1,0 +1,1 @@
+amxA2_dec4k_r1 rc=0 peak_vram_mib=6037 "decode_tok_s":28.4149 "prefill_tok_s":90.543
