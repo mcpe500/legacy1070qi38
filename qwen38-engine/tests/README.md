@@ -13,6 +13,9 @@ Parity numerik, kernel CUDA, rollback, state round-trip, server API, dan logika 
 | `iso3_gpu_test` | bytes iso3 GPU vs referensi host |
 | `ternary_test`, `ternary_real_test` | kernel ternary sintetis dan bobot Bonsai nyata |
 | `attn_long_test` | fast vs tiled dan tiled vs double reference sampai 131072 posisi |
+| `loop_adapter_test`, `loop_ops_test` | loader adapter Looped-Qwen3.8 (1360 cek) dan operator CUDA FP32 (450 cek) |
+| `loop_glue_dump` + `looped_oracle.py --tier B` | tap pada forward nyata, tiap operator adapter dihitung ulang dengan kelas referensi MLX (1610 cek) |
+| `loop_invariants_test`, `looped_invariants.sh` | invarian jalur loop pada model nyata: cache per-pass, chunk, rollback (token tolakan berbeda, panggilan MTP di antaranya), replay loop verifikasi == decode greedy (bit-identik), `Generator` MTP lossless dalam satu engine (`gen`), state, server (multi-turn, `--state-load` lalu giliran berikutnya memakai ulang semua token tersimpan), planner, penolakan opsi loop yang salah, NLL pemetaan head |
 | `server_test.py`, `curl_check.sh` | endpoint, SSE, error, cache, dan multi-turn |
 | `webui_test.py` | parser `<think>`/SSE dan wiring DOM di QuickJS |
 

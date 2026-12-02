@@ -1,0 +1,14 @@
+WL=0
+ffn_up 5120x17408      T=1     94.72 us   205.8 GB/s  (64 per token, 6.06 ms/token)
+ffn_down 17408x5120    T=1     99.20 us   196.5 GB/s  (64 per token, 6.35 ms/token)
+ssm_qkv 5120x10240     T=1     57.22 us   200.4 GB/s  (48 per token, 2.75 ms/token)
+ssm_out 6144x5120      T=1     36.10 us   190.6 GB/s  (48 per token, 1.73 ms/token)
+lm_head 5120x248320    T=1   1313.02 us   211.8 GB/s  (1 per token, 1.31 ms/token)
+EMULATED_TOKEN T=1 median 27.255 ms  min 27.225 ms  max 27.282 ms  -> 205.5 GB/s
+WL=1
+ffn_up 5120x17408      T=1     94.85 us   205.6 GB/s  (64 per token, 6.07 ms/token)
+ffn_down 17408x5120    T=1     97.15 us   200.7 GB/s  (64 per token, 6.22 ms/token)
+ssm_qkv 5120x10240     T=1     57.22 us   200.4 GB/s  (48 per token, 2.75 ms/token)
+ssm_out 6144x5120      T=1     36.10 us   190.6 GB/s  (48 per token, 1.73 ms/token)
+lm_head 5120x248320    T=1   1313.79 us   211.7 GB/s  (1 per token, 1.31 ms/token)
+EMULATED_TOKEN T=1 median 27.415 ms  min 27.392 ms  max 27.437 ms  -> 204.3 GB/s

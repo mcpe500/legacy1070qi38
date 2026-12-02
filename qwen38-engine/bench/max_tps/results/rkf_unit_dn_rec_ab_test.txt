@@ -1,0 +1,8 @@
+[PASS] T= 1 state + output bit-identical; ref 61.8 us, new 24.5 us per call
+[PASS] T= 2 state + output bit-identical; ref 106.7 us, new 28.3 us per call
+[PASS] T= 3 state + output bit-identical; ref 140.6 us, new 32.3 us per call
+[PASS] T= 4 state + output bit-identical; ref 177.2 us, new 36.5 us per call
+[PASS] T= 5 state + output bit-identical; ref 215.6 us, new 40.8 us per call
+[PASS] T= 8 state + output bit-identical; ref 332.8 us, new 52.1 us per call
+[PASS] T=64 state + output bit-identical; ref 2547.3 us, new 239.4 us per call
+dn_rec_ab_test: PASS

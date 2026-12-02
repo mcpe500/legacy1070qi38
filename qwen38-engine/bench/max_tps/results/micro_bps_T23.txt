@@ -1,0 +1,40 @@
+T=2 BPS4=2
+ffn_up 5120x17408      T=2     97.79 us   199.4 GB/s  (64 per token, 6.26 ms/token)
+ffn_down 17408x5120    T=2    107.39 us   181.5 GB/s  (64 per token, 6.87 ms/token)
+EMULATED_TOKEN T=2 median 29.475 ms  min 29.438 ms  max 29.510 ms  -> 190.0 GB/s
+T=2 BPS4=3
+ffn_up 5120x17408      T=2    107.65 us   181.1 GB/s  (64 per token, 6.89 ms/token)
+ffn_down 17408x5120    T=2    122.37 us   159.3 GB/s  (64 per token, 7.83 ms/token)
+EMULATED_TOKEN T=2 median 32.468 ms  min 32.388 ms  max 32.495 ms  -> 172.5 GB/s
+T=2 BPS4=4
+ffn_up 5120x17408      T=2     98.94 us   197.1 GB/s  (64 per token, 6.33 ms/token)
+ffn_down 17408x5120    T=2    111.62 us   174.7 GB/s  (64 per token, 7.14 ms/token)
+EMULATED_TOKEN T=2 median 30.097 ms  min 30.034 ms  max 30.157 ms  -> 186.1 GB/s
+T=2 BPS4=5
+ffn_up 5120x17408      T=2    104.45 us   186.7 GB/s  (64 per token, 6.68 ms/token)
+ffn_down 17408x5120    T=2    112.26 us   173.7 GB/s  (64 per token, 7.18 ms/token)
+EMULATED_TOKEN T=2 median 31.319 ms  min 31.233 ms  max 31.366 ms  -> 178.8 GB/s
+T=2 default
+ffn_up 5120x17408      T=2     97.79 us   199.4 GB/s  (64 per token, 6.26 ms/token)
+ffn_down 17408x5120    T=2    108.03 us   180.5 GB/s  (64 per token, 6.91 ms/token)
+EMULATED_TOKEN T=2 median 29.478 ms  min 29.423 ms  max 29.522 ms  -> 190.0 GB/s
+T=3 BPS4=2
+ffn_up 5120x17408      T=3    100.74 us   193.5 GB/s  (64 per token, 6.45 ms/token)
+ffn_down 17408x5120    T=3    157.44 us   123.8 GB/s  (64 per token, 10.08 ms/token)
+EMULATED_TOKEN T=3 median 33.876 ms  min 33.851 ms  max 35.013 ms  -> 165.3 GB/s
+T=3 BPS4=3
+ffn_up 5120x17408      T=3    124.03 us   157.2 GB/s  (64 per token, 7.94 ms/token)
+ffn_down 17408x5120    T=3    209.02 us    93.3 GB/s  (64 per token, 13.38 ms/token)
+EMULATED_TOKEN T=3 median 41.594 ms  min 41.470 ms  max 42.227 ms  -> 134.6 GB/s
+T=3 BPS4=4
+ffn_up 5120x17408      T=3    102.66 us   189.9 GB/s  (64 per token, 6.57 ms/token)
+ffn_down 17408x5120    T=3    155.39 us   125.5 GB/s  (64 per token, 9.95 ms/token)
+EMULATED_TOKEN T=3 median 34.689 ms  min 34.404 ms  max 34.804 ms  -> 161.4 GB/s
+T=3 BPS4=5
+ffn_up 5120x17408      T=3    116.86 us   166.8 GB/s  (64 per token, 7.48 ms/token)
+ffn_down 17408x5120    T=3    166.40 us   117.2 GB/s  (64 per token, 10.65 ms/token)
+EMULATED_TOKEN T=3 median 37.364 ms  min 37.230 ms  max 37.923 ms  -> 149.9 GB/s
+T=3 default
+ffn_up 5120x17408      T=3    100.74 us   193.5 GB/s  (64 per token, 6.45 ms/token)
+ffn_down 17408x5120    T=3    157.95 us   123.4 GB/s  (64 per token, 10.11 ms/token)
+EMULATED_TOKEN T=3 median 34.004 ms  min 33.708 ms  max 34.075 ms  -> 164.7 GB/s

@@ -741,6 +741,24 @@ kandidat struktural yang belum dieksekusi — producer–consumer warp specializ
 loader + 4 warp compute, ring smem + named barrier). Wajib sebelum klaim tok/s: jalankan engine
 penuh di 102K dan cek ids MTP identik dengan run tanpa MTP.
 
+### Sesi max-tps (exp/max-tps-rust, 30 Nov 2026)
+
+Rantai riset maksimalisasi tok/s Bonsai 2.5 (termasuk host Rust) dicatat di
+`qwen38-engine/bench/max_tps/EXPERIMENT-LOG.md` (entri E-M*), hasil mentah di `qwen38-engine/bench/max_tps/results/`.
+
+FEAT-003 (kernel/graph/prefill, E-M12..E-M24): temuan utama E-M20/E-M21 — kartu ada di link PCIe **x1** (gen3 x1, ~0,9 GB/s), sehingga
+salinan logits 1 MB per token (1,2 ms) adalah ~3,3 % waktu token; argmax greedy di GPU (4 byte per baris) memberi +3,8 % (tanpa MTP) dan
++12,7 % / +19 % (MTP 2 tetap / adaptif), ids identik. Tambahan: satu launch GEMV untuk matriks yang berbagi input (+1,3 % bersama 3 blok/SM),
+argmax AVX2 host (+0,4 %). Ditolak dengan alasan: silu dilipat ke rotasi, GEMV muat 16 byte, fork graph alpha/beta, prefetch bobot, staging aktivasi parsial,
+exact-I2F prefill. Ringkasan angka: `bench/max_tps/EXPERIMENT-LOG.md` E-M24.
+
+FEAT-RK (kernel GPU di Rust, E-RK1..E-RK10): GEMV PTQ1_0 T=1, attention decode iso3 dan dn_rec diport ke Rust (rustc NVPTX + patch PTX + ptxas; rute rust-cuda juga dicoba),
+bit-identik di data model nyata (QWEN_RUST_CHECK), opt-in `QWEN_RUST`. Rust tidak lebih cepat dari C++ dengan tuning yang sama; tuning yang ditemukan saat porting
+(konversi fp16 tanpa cabang di attention: 102K +11,1 %, prolog GEMV, tekanan register dn_rec, ukuran blok konstan) dibawa balik ke C++ dan menjadi default (lossless, ids identik):
+4K +2,5 %, 32K +6,9 %, 102K +12,8 % dibanding FEAT-003. Ringkasan: `bench/max_tps/EXPERIMENT-LOG.md` E-RK10.
+
+FEAT-005 (hasil akhir, E-M31): tabel sebelum/sesudah bd1a69b vs cabang (4K 28,02 -> 30,35; 32K 21,97 -> 24,62; 102K 16,36 -> 18,76; MTP 2 +17 %; Rust opt-in sama dengan C++ dalam +-0,4 %), regresi penuh lulus: `qwen38-engine/bench/max_tps/RESULTS.md`.
+
 ---
 
 *Kisah di atas disusun ulang pada 28 Nov 2026 dengan membaca transkrip kedua sesi

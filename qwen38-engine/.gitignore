@@ -19,6 +19,18 @@ bench/results/**/*.vmstat
 bench/results/**/*.server.log
 bench/results/**/*.err
 tests/ref_full.std*
+bench/looped_bonsai25/results/*.vram
+bench/looped_bonsai25/aime2024_first18.jsonl
+# raw per-run samplers of bench/max_tps (VRAM and clock polls); the summaries and result texts stay tracked
+bench/max_tps/results/*.vram
+bench/max_tps/results/*.clk
+
+# raw run logs (stdout/stderr captures). Archived up to 2026-11-30 in tag/release evidence-2026-11-30;
+# the bench scripts still write them locally, git ignores them
+*.log
+*.log.server
+*.err
+
 # raw per-run results of the Inkling 2 Mini campaign stay out of the tree; archived in release/tag
 # data-inkling2-mini-2026-11-30 (the scripts still write them here locally)
 bench/inkling2_mini/results/

@@ -1,0 +1,8 @@
+tests/server_test.py (69 checks, model ~/models/27b/Qwen3.8-27B-UD-Q4_K_M.gguf, taskset -c 0-3, build ninja -j4) per binary:
+  bd1a69b (base)                  : 66/69 pass. FAIL: same seed -> same sampled text with and without MTP;
+                                    penalties: output identical with mtp_steps 2; adaptive MTP: same seed -> same sampled text as MTP off.
+  bd1a69b, QWEN_MT_DOT=0          : 69/69 pass.
+  main 9246700 (own tests/server_test.py, same 69 checks): 65/69 pass. FAIL: the same 3 mt_dot sampling checks
+                                    plus "pld_max out of range -> 400" (validation added later on the looped branch).
+Answer: the 3 mt_dot sampling failures are pre-existing on main 9246700 (not introduced by the looped work).
+Raw: base_server_test.txt, base_server_test_mtdot0.txt, main_server_test_own.txt.

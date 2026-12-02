@@ -1,0 +1,36 @@
+== foundation_test
+result: PASS
+rc=0
+== stop_filter_test
+stop_filter_test: 36 checks, 0 failed -> PASS
+rc=0
+== dfly2_select_test
+[PASS] dfly2_select: top-32 ties, window/sink, clamp, stride bound, group isolation, flag expansion (200 trials x2)
+rc=0
+== dn_rollback_test
+dn_rollback_test: 9 cases, 0 fail -> PASS (verify batch 17, rollback bound enforced by the caller)
+rc=0
+== verify_t17_test
+verify_t17_test: 32 cases, 0 fail | worst identity drift 4.1e-08 | worst rel vs FP64 2.023e-05 -> PASS
+rc=0
+== ptq1_lpg_test
+ptq1_lpg_test: 57 cases, 0 fail, worst rel_rms 9.884e-08 -> PASS
+rc=0
+== gemv_f32_parity
+PASS
+rc=0
+== head_topk_test
+head_topk_test: PASS
+rc=0
+== iso3_gpu_test
+result: PASS
+rc=0
+== ternary_f16_test
+ternary_f16_test: PASS
+rc=0
+== loop_adapter_test
+loop_adapter_test: 1360 checks, 0 failed -> PASS
+rc=0
+== loop_ops_test
+loop_ops_test: 450 checks, 0 failed -> PASS
+rc=0

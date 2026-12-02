@@ -1,0 +1,1 @@
+gaB1_dec4k_r1 rc=0 peak_vram_mib=6037 "decode_tok_s":29.5785 "prefill_tok_s":90.529

@@ -50,6 +50,10 @@ Both are targets with open conflicts. See "Open conflicts".
     attention-decode-102K E1–E18 log) for agent-session research chains. Attempts blocked by permissions or device limits are
     NOT research results — at most one line noting the blocker, then move on. Numbers come only from result files or unfiltered
     `rtk bypass` output (rule 10), and every entry names its evidence source.
+12. **Design work uses the `antialgorithm` skill (MUST, user requirement 2026-12-02).** Logos, icons, social cards, slides,
+    figures for the Kiroween video, the landing page, the server UI, `webui/` and the Windows client: read
+    `.agents/skills/brand-design/SKILL.md` first. It loads `.agents/skills/antialgorithm/` (vendored, MIT) and the project brand
+    in `../branding/` (`BRAND.md`, `theme.css`, generator `src/make_brand.py`). Run its `check.py` on every SVG before showing it.
 
 ## Read before you modify a module
 
@@ -62,6 +66,7 @@ Read the skill that covers the module, then change the code.
 | `src/packer/` | `qwen38-hybrid-arch`, `pascal-sm61-cuda` (packing), `memory-budget-24gb` |
 | `src/engine/` | `memory-budget-24gb`, `qwen38-hybrid-arch`, `iso3-kv-and-mtp` |
 | `src/server/`, `webui/` | `webui-and-parity-bench` |
+| `webui/` look, `../branding/`, landing page, any design or figure for slides/video | `brand-design` (loads `antialgorithm`) |
 | `tests/`, `bench/` | `webui-and-parity-bench` |
 | any MTP, iso3, or DeltaNet rollback change | `iso3-kv-and-mtp` |
 
@@ -78,7 +83,7 @@ tests/        parity tests and headless UI test
 bench/        sequential benchmark against llama.cpp
 docs/         reference material (PR #38 summary and diff), setup report
 scripts/      setup.sh (environment verification)
-.agents/skills/   five domain skills (SKILL.md)
+.agents/skills/   domain skills (SKILL.md), plus brand-design and the vendored antialgorithm design skill
 ```
 
 ## Roadmap (5 stages)

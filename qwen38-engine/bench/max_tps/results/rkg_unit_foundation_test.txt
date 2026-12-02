@@ -1,0 +1,4 @@
+f16->f32: 63490 patterns, 0 mismatches
+f32->f16: 3989609 floats, 0 mismatches
+iso3: 12000 blocks, 0 quantize byte mismatches, 0 dequantize mismatches, round-trip nmse 0.0337
+result: PASS
