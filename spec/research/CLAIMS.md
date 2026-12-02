@@ -166,3 +166,5 @@ yang memakai arsitektur `qwen35` (lihat C-20), tetapi itu bukan Qwen3.8-27B dan 
 1. Sebelum menulis klaim faktual di dokumen lain, tambahkan baris di sini dengan ID baru.
 2. Jangan mengubah status ke ✅ tanpa sumber atau pengukuran yang bisa diulang.
 3. Bila sumber komunitas bertentangan dengan kartu resmi, kartu resmi menang dan ketidakcocokan dicatat di `HANDOFF-LOG.md` sebagai `[CONFLICT]`.
+
+> **Raw logs** cited here (for example `qwen38-engine/bench/results/stage5/server_test.log`) moved out of the tree on 2026-12-02. They are unchanged at the tag [`evidence-2026-11-30`](https://github.com/mcpe500/legacy1070qi38/tree/evidence-2026-11-30/qwen38-engine/bench/results) and in the [Evidence pack release](https://github.com/mcpe500/legacy1070qi38/releases/tag/evidence-2026-11-30).

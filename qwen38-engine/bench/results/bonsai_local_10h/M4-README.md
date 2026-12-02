@@ -62,3 +62,5 @@ Reading: a full prefill from position 0 of the trimmed conversation gives a diff
 prefix paths, which agree with each other. The prefill is not chunk-invariant in the last bits: the decode attention
 kernel (T <= 8) and the prefill kernel (with position slices) round differently, and the chunk boundaries differ. This is
 a property of the engine, not of the cache; the GEMV is batch-invariant (bit-identical for every T).
+
+> **Raw logs** (`*.log`, `*.err`, `*.log.server`) cited on this page moved out of the tree on 2026-12-02. They are unchanged at the tag [`evidence-2026-11-30`](https://github.com/mcpe500/legacy1070qi38/tree/evidence-2026-11-30/qwen38-engine/bench/results/bonsai_local_10h) and in the [Evidence pack release](https://github.com/mcpe500/legacy1070qi38/releases/tag/evidence-2026-11-30) (sha256-verified archive).
