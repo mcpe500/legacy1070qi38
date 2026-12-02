@@ -1,0 +1,6 @@
+[PASS] n=3 V=1000 K=64 ties=0: rows ok, worst |dlse| 0.0000
+[PASS] n=4 V=65536 K=64 ties=1: rows ok, worst |dlse| 0.0000
+[PASS] n=8 V=248320 K=64 ties=0: rows ok, worst |dlse| 0.0000
+[PASS] n=8 V=248320 K=64 ties=1: rows ok, worst |dlse| 0.0000
+[PASS] n=5 V=130944 K=16 ties=0: rows ok, worst |dlse| 0.0000
+head_topk_test: PASS
