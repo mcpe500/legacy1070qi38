@@ -1,0 +1,68 @@
+//! `kiro-client set-server <url> [--api-key K]`: test the connection, then save.
+//! Also the interactive fallback when no server is saved yet.
+
+use kiro_core::{profile, EngineClient};
+
+use crate::ui;
+
+/// What the probe found. Returned so a caller (the chat session) can reuse the info
+/// without a second probe.
+#[expect(
+    dead_code,
+    reason = "fields read once chat reuses the probe result in F2"
+)]
+pub struct Saved {
+    pub base_url: String,
+    pub model: Option<String>,
+    pub n_ctx: Option<u64>,
+}
+
+/// Connect, then write the profile. Errors come back as an exit code plus the text.
+pub async fn run(base_url: &str, api_key: Option<String>) -> (i32, Option<Saved>) {
+    match EngineClient::new(base_url, api_key.clone()) {
+        Ok(client) => match client.probe().await {
+            Ok(info) => {
+                let profile = profile::Profile::new(&info.base_url, api_key);
+                match profile::save(&profile) {
+                    Ok(path) => {
+                        let mut line = format!(
+                            "server disimpan di {}",
+                            ui::silk_dim(&path.display().to_string())
+                        );
+                        if let Some(model) = &info.model {
+                            line.push_str(&format!(" — {model}"));
+                        }
+                        if let Some(n) = info.n_ctx {
+                            line.push_str(&format!(", konteks {n} token"));
+                        }
+                        println!("{line}");
+                        println!("{}", ui::gold("SIAP"));
+                        (
+                            0,
+                            Some(Saved {
+                                base_url: info.base_url,
+                                model: info.model,
+                                n_ctx: info.n_ctx,
+                            }),
+                        )
+                    }
+                    Err(e) => {
+                        println!("{}", ui::fault(&format!("gagal menyimpan profil: {e}")));
+                        println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+                        (1, None)
+                    }
+                }
+            }
+            Err(e) => {
+                println!("{}", ui::fault(&format!("sambungan gagal: {e}")));
+                println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+                (e.exit_code(), None)
+            }
+        },
+        Err(e) => {
+            println!("{}", ui::fault(&format!("URL tidak dipakai: {e}")));
+            println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+            (e.exit_code(), None)
+        }
+    }
+}

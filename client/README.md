@@ -27,11 +27,18 @@ pada kali pertama. Pilih "Run anyway" / Open With yang sesuai. Tidak ada install
 
 | Perintah | Fungsi |
 |---|---|
-| `kiro-client` | sesi chat interaktif (fase berikutnya); hari ini menjalankan `doctor` |
-| `kiro-client doctor [URL]` | cek URL, server, API key, model, konteks; exit 0 SIAP, 1 koneksi/config, 2 auth |
-| `kiro-client chat` | REPL streaming (fase berikutnya) |
-| `kiro-client set-server URL [--api-key K]` | tes lalu simpan profil (fase berikutnya) |
-| `kiro-client stats [--watch]` | tabel `/v1/stats` (fase berikutnya) |
+| `kiro-client` | sesi chat; kalau belum ada server, minta URL sekali lalu simpan |
+| `kiro-client chat [--temp T] [--max-tokens N] [--no-reuse]` | REPL streaming; Ctrl+C batalkan generasi, sesi jalan terus |
+| `kiro-client set-server URL [--api-key K]` | tes koneksi lalu simpan profil |
+| `kiro-client stats [--watch]` | tabel `/v1/stats`; `--watch` segarkan tiap 2 detik, Ctrl+C berhenti |
+| `kiro-client doctor [URL] [--api-key K]` | cek URL, server, key, model, konteks; exit 0 SIAP, 1 koneksi/config, 2 auth |
+
+Slash dalam REPL: `/quit`, `/clear`. `/context`, `/compact`, `/resume`, dan alat coding
+datang di fase berikutnya.
+
+Di REPL: prefill tampil sebagai `prefill done/total token (s)`, angka tok/s live berwarna
+amber di ujung barisan jawaban, lalu satu baris ringkasan per turn (tok/s terukur,
+token prefill baru, TTFT, persen KV dipakai ulang, alasan berhenti).
 
 Profil disimpan di lokasi standar OS: `~/.config/kiro-client/` (Linux),
 `%APPDATA%\kiro-client\` (Windows), `~/Library/Application Support/kiro-client/` (macOS).
@@ -54,8 +61,8 @@ Toolchain di-pin di `client/rust-toolchain.toml`. Profil release: `lto=fat`,
 
 ## Status fase
 
-- F0: scaffold, CI 4 target, `doctor` (PR ini).
-- F1: core chat/SSE, profil, REPL, `stats`.
+- F0: scaffold, CI 4 target, `doctor` — PR #92.
+- F1: chat streaming, profil, REPL, `stats --watch`, estimasi token + kalibrasi usage.
 - F2–F6: alat coding agen, manajemen konteks, skills + MCP, rasa pakai, mode non-interaktif.
 
 Lihat issue #81 untuk daftar kriteria lengkap.
