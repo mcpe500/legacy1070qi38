@@ -7,11 +7,15 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
+/// Each test binary uses a subset of the modes, so unused variants are expected here.
+#[allow(dead_code, reason = "shared helper: every test binary uses only the modes it needs")]
 pub enum Mode {
     /// Everything answers normally.
     Healthy,
     /// `/health` ok, `/v1/models` answers 401.
     Auth,
+    /// `POST /v1/chat/completions` streams the engine's chunk shapes.
+    Stream,
 }
 
 pub struct Mock {
@@ -54,7 +58,7 @@ fn route(mode: &Mode, path: &str) -> Vec<u8> {
     match path {
         "/health" => reply("200 OK", r#"{"status":"ok","busy":false}"#),
         "/v1/models" => match mode {
-            Mode::Healthy => reply(
+            Mode::Healthy | Mode::Stream => reply(
                 "200 OK",
                 r#"{"object":"list","data":[{"id":"Bonsai-2.5-27B","object":"model","owned_by":"qwen38-engine","created":0,"meta":{"n_ctx":126976,"n_vocab":151936}}]}"#,
             ),
@@ -63,8 +67,44 @@ fn route(mode: &Mode, path: &str) -> Vec<u8> {
                 r#"{"error":{"message":"unauthorized","type":"authentication_error"}}"#,
             ),
         },
+        "/v1/chat/completions" => match mode {
+            Mode::Stream => stream_reply(),
+            Mode::Auth => reply(
+                "401 Unauthorized",
+                r#"{"error":{"message":"unauthorized","type":"authentication_error"}}"#,
+            ),
+            Mode::Healthy => reply("404 Not Found", r#"{"error":{"message":"no route"}}"#),
+        },
         _ => reply("404 Not Found", r#"{"error":{"message":"no route"}}"#),
     }
+}
+
+/// Chunked SSE, the same three phases the engine emits: role chunk, prefill progress,
+/// decode with live telemetry, final chunk with usage, then `data: [DONE]`.
+fn stream_reply() -> Vec<u8> {
+    fn chunk(payload: &str) -> String {
+        format!("data: {payload}\n\n")
+    }
+    let base = r#"{"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"Bonsai-2.5-27B","choices":["#;
+    let mut body = String::new();
+    body += &chunk(&format!(
+        r#"{base}{{"index":0,"delta":{{"role":"assistant","content":""}},"finish_reason":null}}]}}"#
+    ));
+    body += &chunk(&format!(
+        r#"{base}{{"index":0,"delta":{{}},"finish_reason":null}}],"x_stats":{{"phase":"prefill","prefill_done":1024,"prefill_total":4100}}}}"#
+    ));
+    for i in 1..=3u32 {
+        body += &chunk(&format!(
+            r#"{base}{{"index":0,"delta":{{"content":"t{i} "}},"finish_reason":null}}],"x_stats":{{"phase":"decode","completion_tokens":{i},"tg_tok_s":16.4,"ttft_ms":1839.0}}}}"#
+        ));
+    }
+    body += &chunk(&format!(
+        r#"{base}{{"index":0,"delta":{{}},"finish_reason":"stop"}}],"usage":{{"prompt_tokens":41,"completion_tokens":3,"total_tokens":44}},"x_stats":{{"reused_tokens":39,"reuse":0.951,"prefill_s":0.5,"phase":"done","vram_mib":7262.2}}}}"#
+    ));
+    body += "data: [DONE]\n\n";
+
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nTransfer-Encoding: chunked\r\nX-Accel-Buffering: no\r\n\r\n";
+    format!("{head}{:x}\r\n{body}\r\n0\r\n\r\n", body.len()).into_bytes()
 }
 
 fn reply(status: &str, body: &str) -> Vec<u8> {
