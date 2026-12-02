@@ -1,8 +1,19 @@
 # legacy1070qi38
 
-*Old Hardware, New Intelligence.* Proyek Kiroween 2026 (tema **Resurrection**): menjalankan
-**Qwen3.8-27B** pada **GTX 1070 Ti 8 GB (Pascal, SM 6.1) + Ryzen 5 2400G + 16 GB DDR4**, tanpa
-mengasumsikan seluruh bobot model muat di VRAM.
+![legacy1070qi38: Old Hardware, New Intelligence](branding/logo.svg)
+
+*Old Hardware, New Intelligence.* Proyek Kiroween 2026 (tema **Resurrection**): model **27B** dijalankan di
+**GTX 1070 Ti 8 GB** (GP104, Pascal 2017, SM 6.1, tanpa Tensor Core) + Ryzen 5 2400G + 16 GB DDR4. Di mesin ini kartunya
+tersambung lewat **PCIe 3.0 x1** (sekitar 0,9 GB/s, terukur), seperti kartu di riser mining. Engine khusus
+`qwen38-engine` (C++/CUDA, FP32 + `dp4a`) menjalankan Ternary Bonsai 2.5 27B seluruhnya di GPU dengan konteks sampai 102K
+token. Target awal proyek, Qwen3.8-27B Q4_K_M, tetap didukung lewat jalur hybrid CPU/GPU.
+
+| | |
+|---|---|
+| Decode, konteks 4K (tanpa MTP / dengan MTP) | **30,35 / 55,79 tok/s** |
+| Decode, request 102K token | **19,39 tok/s**, token identik 256/256 dengan referensi |
+| Bukti | [`bench/max_tps/RESULTS.md`](qwen38-engine/bench/max_tps/RESULTS.md), log mentah di release [`evidence-2026-11-30`](https://github.com/mcpe500/legacy1070qi38/releases/tag/evidence-2026-11-30) |
+| Brand | [`branding/BRAND.md`](branding/BRAND.md): logo, warna, dan `theme.css` diambil dari papan kartunya sendiri |
 
 Lisensi: Apache 2.0.
 
@@ -254,6 +265,9 @@ qwen38-engine/     engine khusus: CUDA/CPU, loader, sampler, server, WebUI, test
 qwen38-engine/tools/bonsai_mtp_train/  korpus, distilasi, dan injeksi head MTP Bonsai
 qwen38-engine/docs/AFK_STATUS.md  status lengkap Stage 1–5 dan eksperimen
 qwen38-engine/docs/STATUS.md      posisi terbaru + kelengkapan (2026-11-29)
+qwen38-engine/bench/max_tps/      optimasi TPS terakhir (PR #85): RESULTS.md, EXPERIMENT-LOG.md, port Rust
+qwen38-engine/bench/looped_bonsai25/  jalur looped Bonsai 2.5 (--loop-passes), uji dan hasil
+branding/         logo, favicon, kartu sosial, theme.css; generator src/make_brand.py
 qwen38-engine/scripts/get_models.sh  unduh + verifikasi model GGUF
 qwen38-engine/bench/repro/        reproduksi 102K: prompt persis, ids referensi, skrip satu perintah
 qwen38-engine/bench/e45..e47/     bukti eksperimen E45–E47 (profil nsys, KLD, kernel prototipe)
