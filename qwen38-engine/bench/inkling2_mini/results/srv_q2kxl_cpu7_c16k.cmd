@@ -1,1 +1,0 @@
-taskset -c 0-3 /home/user/llama-upstream/build-cuda61/bin/llama-server -m /home/user/models/inkling2-mini/Inkling-2-Mini-UD-Q2_K_XL.gguf -t 4 --host 127.0.0.1 --port 18080 --no-webui -np 1 -ngl 99 -fa on -c 16384 -ctk q8_0 -ctv q8_0 -ot blk\\.\(5\|1\[89\]\|2\[0-3\]\)\\.ffn_.\*_exps\\.=CPU 

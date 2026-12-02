@@ -19,6 +19,6 @@ bench/results/**/*.vmstat
 bench/results/**/*.server.log
 bench/results/**/*.err
 tests/ref_full.std*
-# the VRAM sampler series are tracked as evidence for the peak values in EXPERIMENT-LOG.md;
-# the llama-server runtime logs stay untracked
-bench/inkling2_mini/results/*.server.log
+# raw per-run results of the Inkling 2 Mini campaign stay out of the tree; archived in release/tag
+# data-inkling2-mini-2026-11-30 (the scripts still write them here locally)
+bench/inkling2_mini/results/

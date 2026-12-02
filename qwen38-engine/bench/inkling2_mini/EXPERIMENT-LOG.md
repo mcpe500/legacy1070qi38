@@ -4,6 +4,11 @@ Branch `exp/inkling2-mini` (off `main` 9246700). Hardware: GTX 1070 Ti 8 GB (sm_
 16 GB DDR4 (channel layout unknown), 4 GiB swap. Rules: one GPU program at a time, `taskset -c 0-3`, numbers only from
 files in `results/`.
 
+> **Raw results** (`results/*.json`, `.txt`, `.cmd`, `.vram`) are not in the repo tree. They are unchanged at the tag
+> [`data-inkling2-mini-2026-11-30`](https://github.com/mcpe500/legacy1070qi38/tree/data-inkling2-mini-2026-11-30/qwen38-engine/bench/inkling2_mini/results)
+> and in the [release of the same name](https://github.com/mcpe500/legacy1070qi38/releases/tag/data-inkling2-mini-2026-11-30)
+> (tar.gz + per-file sha256). The scripts below write new results into `results/` locally, and git ignores them.
+
 Model: `thinkingmachines/Inkling-2-Mini`, GGUF from `unsloth/Inkling-2-Mini-GGUF` revision `8078d149` (pinned in `manifest.tsv`,
 sha256 = LFS oid, `fetch.sh` downloads and verifies).
 

@@ -1,1 +1,0 @@
-LD_LIBRARY_PATH=/home/user/llama-upstream/build-cuda61/bin taskset -c 0-3 /home/user/llama-upstream/build-cuda61/bin/llama-perplexity -m /home/user/models/inkling2-mini/Inkling-2-Mini-UD-Q2_K_XL.gguf -ngl 99 -fa on -ot blk\.(5|1[89]|2[0-3])\.ffn_.*_exps\.=CPU -t 4 -c 512 -b 512 -f ~/datasets/wikitext-2-raw/wiki.test.raw --chunks 100

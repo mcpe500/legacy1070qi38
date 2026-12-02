@@ -1,1 +1,0 @@
-taskset -c 0-3 llama-perplexity -m /home/user/models/inkling2-mini/Inkling-2-Mini-UD-Q2_K_XL.gguf -ngl 99 -fa on -ot blk\.(5|1[89]|2[0-3])\.ffn_.*_exps\.=CPU -t 4 -c 2048 -b 2048 -ub 512 -f ~/datasets/hellaswag_val_full.txt --hellaswag --hellaswag-tasks 400
