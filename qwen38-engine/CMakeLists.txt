@@ -76,12 +76,18 @@ set(WEBUI_CPP "${CMAKE_BINARY_DIR}/webui_index.cpp")
 add_custom_command(OUTPUT "${WEBUI_CPP}"
   COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_SOURCE_DIR}/webui/index.html -DOUTPUT=${WEBUI_CPP} -DSYMBOL=kWebuiIndex -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
   DEPENDS webui/index.html cmake/embed.cmake VERBATIM)
+
+# The admin dashboard is compiled into the binary as a byte array.
+set(ADMIN_CPP "${CMAKE_BINARY_DIR}/webui_admin.cpp")
+add_custom_command(OUTPUT "${ADMIN_CPP}"
+  COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_SOURCE_DIR}/webui/admin.html -DOUTPUT=${ADMIN_CPP} -DSYMBOL=kAdminIndex -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+  DEPENDS webui/admin.html cmake/embed.cmake VERBATIM)
 set_source_files_properties(third_party/cpp-httplib/httplib.cpp PROPERTIES COMPILE_OPTIONS "-w")
 
 add_executable(qwen38-engine
   src/engine/main.cpp src/engine/engine.cpp src/engine/tokenizer.cpp src/engine/alloc_guard.cpp
   src/engine/sampler.cpp src/engine/generator.cpp src/engine/server.cpp src/engine/dump_targets.cpp
-  third_party/cpp-httplib/httplib.cpp "${WEBUI_CPP}"
+  third_party/cpp-httplib/httplib.cpp "${WEBUI_CPP}" "${ADMIN_CPP}"
   src/cpu/cpu_ops.cpp)
 target_include_directories(qwen38-engine PRIVATE src/engine src/cpu src/packer src/cuda third_party third_party/cpp-httplib "${LLAMA_SRC}/ggml/include")
 target_link_libraries(qwen38-engine PRIVATE gpu_cuda qmat gguf_index ${GGML_CPU_LIB} ${GGML_LIB} ${GGML_BASE_LIB} CUDA::cudart pthread)

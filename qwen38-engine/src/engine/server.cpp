@@ -1,8 +1,11 @@
 #include "server.hpp"
 
+#include <arpa/inet.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <csignal>
 #include <thread>
@@ -22,6 +25,8 @@
 
 extern const unsigned char kWebuiIndex[];
 extern const size_t kWebuiIndexSize;
+extern const unsigned char kAdminIndex[];
+extern const size_t kAdminIndexSize;
 
 using json = nlohmann::json;
 
@@ -65,6 +70,55 @@ size_t utf8_complete_prefix(const std::string & s) {
     int need = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
     if (need == 1) return n;
     return (n - (i - 1)) >= static_cast<size_t>(need) ? n : i - 1;
+}
+
+// Generate a 32-hex-char random API key from /dev/urandom.
+std::string gen_random_key() {
+    uint8_t buf[16] = {};
+    FILE * f = std::fopen("/dev/urandom", "rb");
+    if (f) { std::fread(buf, 1, 16, f); std::fclose(f); }
+    char out[33]; out[32] = '\0';
+    static const char h[] = "0123456789abcdef";
+    for (int i = 0; i < 16; ++i) { out[2 * i] = h[buf[i] >> 4]; out[2 * i + 1] = h[buf[i] & 0xf]; }
+    return std::string(out);
+}
+
+// Constant-time string comparison to avoid timing side-channels on API key checks.
+bool const_time_eq(const std::string & a, const std::string & b) {
+    volatile unsigned char diff = a.size() != b.size() ? 1 : 0;
+    const size_t n = std::min(a.size(), b.size());
+    for (size_t i = 0; i < n; ++i) {
+        diff |= static_cast<unsigned char>(a[i]) ^ static_cast<unsigned char>(b[i]);
+    }
+    return diff == 0;
+}
+
+// Collect non-loopback IPv4 addresses for LAN setup links in /admin.
+std::vector<std::string> detect_lan_ips() {
+    std::vector<std::string> ips;
+    struct ifaddrs * ifa = nullptr;
+    if (getifaddrs(&ifa) != 0 || !ifa) return ips;
+    for (struct ifaddrs * p = ifa; p; p = p->ifa_next) {
+        if (!p->ifa_addr || p->ifa_addr->sa_family != AF_INET) continue;
+        char buf[INET_ADDRSTRLEN] = {};
+        const auto * sin = reinterpret_cast<const struct sockaddr_in *>(p->ifa_addr);
+        if (!inet_ntop(AF_INET, &sin->sin_addr, buf, sizeof(buf))) continue;
+        std::string ip(buf);
+        if (ip.rfind("127.", 0) == 0 || ip.rfind("169.254.", 0) == 0) continue;
+        if (std::find(ips.begin(), ips.end(), ip) == ips.end()) ips.push_back(ip);
+    }
+    freeifaddrs(ifa);
+    return ips;
+}
+
+// Returns true when the request is authorised. Always true when api_key is empty.
+bool check_auth(const httplib::Request & req, const std::string & api_key) {
+    if (api_key.empty()) return true;
+    auto it = req.headers.find("Authorization");
+    if (it == req.headers.end()) return false;
+    const std::string & v = it->second;
+    if (v.size() < 7 || v.substr(0, 7) != "Bearer ") return false;
+    return const_time_eq(v.substr(7), api_key);
 }
 
 struct Msg { std::string role, content, reasoning; bool has_reasoning = false; };
@@ -151,7 +205,19 @@ json error_body(const std::string & msg, const std::string & type) { return json
 
 }  // namespace
 
-int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const ServerOptions & opt) {
+int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const ServerOptions & opt_in) {
+    // Resolve "auto" key before anything else.
+    ServerOptions opt = opt_in;
+    if (opt.api_key == "auto") {
+        opt.api_key = gen_random_key();
+        std::fprintf(stderr, "api key: %s\n", opt.api_key.c_str());
+    } else if (!opt.api_key.empty()) {
+        std::fprintf(stderr, "api key: (set)\n");
+    }
+    if (opt.api_key.empty() && opt.host == "0.0.0.0") {
+        std::fprintf(stderr, "warning: --host 0.0.0.0 without --api-key exposes the server without authentication\n");
+    }
+
     httplib::Server svr;
     std::mutex gen_mtx;
     std::atomic<bool> busy{false};
@@ -179,6 +245,9 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
                     {"checkpoint_tokens", gen.checkpoint_tokens(1)},
                     {"pinned_tokens", gen.checkpoint_tokens(0)},
                     {"state_save", !opt.state_save.empty()},
+                    {"state_load", !opt.state_load.empty() || !opt.state_save.empty()},
+                    {"api_key_set", !opt.api_key.empty()},
+                    {"lan_ips", detect_lan_ips()},
                     {"requests", n_requests.load()}};
     };
 
@@ -205,7 +274,25 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
                                                              {"created", 0}, {"meta", {{"n_ctx", cfg.ctx_max}, {"n_vocab", eng.n_vocab}}}}})}}),
                         "application/json");
     });
-    svr.Get("/v1/stats", [&](const httplib::Request &, httplib::Response & res) { res.set_content(dump(stats_json()), "application/json"); });
+    svr.Get("/v1/stats", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!check_auth(req, opt.api_key)) {
+            std::fprintf(stderr, "[auth] 401 %s GET /v1/stats\n", req.remote_addr.c_str());
+            res.status = 401;
+            res.set_content(dump(error_body("invalid or missing API key", "unauthorized")), "application/json");
+            return;
+        }
+        res.set_content(dump(stats_json()), "application/json");
+    });
+    // GET /admin — open to anyone on the network; key is injected only when authenticated via Bearer header or ?k=.
+    svr.Get("/admin", [&](const httplib::Request & req, httplib::Response & res) {
+        std::string html(reinterpret_cast<const char *>(kAdminIndex), kAdminIndexSize);
+        const std::string ph = "__API_KEY_PLACEHOLDER__";
+        const bool q_ok = !opt.api_key.empty() && req.has_param("k") && const_time_eq(req.get_param_value("k"), opt.api_key);
+        const std::string injected_key = (check_auth(req, opt.api_key) || q_ok) ? opt.api_key : "";
+        const size_t pos = html.find(ph);
+        if (pos != std::string::npos) html.replace(pos, ph.size(), injected_key);
+        res.set_content(html, "text/html; charset=utf-8");
+    });
     // Writes the model state (cached tokens + KV + recurrent state) to the --state-save path given at startup.
     auto save_now = [&]() -> json {
         const auto t0 = Clock::now();
@@ -215,7 +302,13 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
                      opt.state_save.c_str());
         return json{{"status", "ok"}, {"tokens", gen.cached_tokens()}, {"bytes", b}, {"seconds", s}, {"path", opt.state_save}};
     };
-    svr.Post("/v1/state/save", [&](const httplib::Request &, httplib::Response & res) {
+    svr.Post("/v1/state/save", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!check_auth(req, opt.api_key)) {
+            std::fprintf(stderr, "[auth] 401 %s POST /v1/state/save\n", req.remote_addr.c_str());
+            res.status = 401;
+            res.set_content(dump(error_body("invalid or missing API key", "unauthorized")), "application/json");
+            return;
+        }
         if (opt.state_save.empty()) {
             res.status = 400;
             res.set_content(dump(error_body("the server was started without --state-save", "invalid_request_error")), "application/json");
@@ -229,10 +322,52 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
             res.set_content(dump(error_body(e.what(), "server_error")), "application/json");
         }
     });
-    svr.Post("/v1/cache/clear", [&](const httplib::Request &, httplib::Response & res) {
+    svr.Post("/v1/state/load", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!check_auth(req, opt.api_key)) {
+            std::fprintf(stderr, "[auth] 401 %s POST /v1/state/load\n", req.remote_addr.c_str());
+            res.status = 401;
+            res.set_content(dump(error_body("invalid or missing API key", "unauthorized")), "application/json");
+            return;
+        }
+        const std::string & path = !opt.state_load.empty() ? opt.state_load : opt.state_save;
+        if (path.empty()) {
+            res.status = 400;
+            res.set_content(dump(error_body("the server was started without --state-load or --state-save", "invalid_request_error")),
+                            "application/json");
+            return;
+        }
+        std::lock_guard<std::mutex> lk(gen_mtx);
+        try {
+            const auto t0 = Clock::now();
+            const size_t b = gen.load_state(path);
+            const double s = secs(t0, Clock::now());
+            std::fprintf(stderr, "state-load: %zu tokens, %.1f MiB in %.2f s from %s\n", gen.cached_tokens(),
+                         static_cast<double>(b) / 1048576.0, s, path.c_str());
+            res.set_content(dump(json{{"status", "ok"}, {"tokens", gen.cached_tokens()}, {"bytes", b}, {"seconds", s}, {"path", path}}),
+                            "application/json");
+        } catch (const std::exception & e) {
+            res.status = 500;
+            res.set_content(dump(error_body(e.what(), "server_error")), "application/json");
+        }
+    });
+    svr.Post("/v1/cache/clear", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!check_auth(req, opt.api_key)) {
+            std::fprintf(stderr, "[auth] 401 %s POST /v1/cache/clear\n", req.remote_addr.c_str());
+            res.status = 401;
+            res.set_content(dump(error_body("invalid or missing API key", "unauthorized")), "application/json");
+            return;
+        }
         std::lock_guard<std::mutex> lk(gen_mtx);
         gen.reset_cache();
         res.set_content("{\"status\":\"ok\"}", "application/json");
+    });
+
+    // OPTIONS preflight — always passes, no auth check.
+    svr.Options(R"(/v1/.*)", [](const httplib::Request &, httplib::Response & res) {
+        res.set_header("Access-Control-Allow-Origin", "*");
+        res.set_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        res.set_header("Access-Control-Allow-Headers", "Content-Type, Authorization");
+        res.status = 204;
     });
 
     svr.Post("/v1/chat/completions", [&](const httplib::Request & req, httplib::Response & res) {
@@ -240,6 +375,11 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
             res.status = code;
             res.set_content(dump(error_body(msg, type)), "application/json");
         };
+        if (!check_auth(req, opt.api_key)) {
+            std::fprintf(stderr, "[auth] 401 %s POST /v1/chat/completions\n", req.remote_addr.c_str());
+            fail(401, "invalid or missing API key", "unauthorized");
+            return;
+        }
         json body;
         try { body = json::parse(req.body); } catch (const std::exception & e) { fail(400, std::string("invalid JSON: ") + e.what()); return; }
         if (!body.is_object() || !body.contains("messages") || !body["messages"].is_array() || body["messages"].empty()) {
