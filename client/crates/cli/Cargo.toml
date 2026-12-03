@@ -1,5 +1,5 @@
 [package]
-name = "kiro-client"
+name = "qwen38-client"
 description = "Terminal client for qwen38-engine: chat, stats, and doctor"
 version = "0.1.0"
 edition.workspace = true
@@ -7,14 +7,14 @@ license.workspace = true
 repository.workspace = true
 
 [[bin]]
-name = "kiro-client"
+name = "qwen38-client"
 path = "src/main.rs"
 
 [dependencies]
 clap = { workspace = true }
 directories = { workspace = true }
 futures-util = "0.3"
-kiro-core = { path = "../core" }
+qwen38-core = { path = "../core" }
 reedline = "0.42"
 reqwest = { workspace = true }
 serde = { workspace = true }

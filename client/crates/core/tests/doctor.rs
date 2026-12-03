@@ -2,7 +2,7 @@
 
 mod common;
 
-use kiro_core::doctor;
+use qwen38_core::doctor;
 use tokio::net::TcpListener;
 
 fn mock_url(addr: std::net::SocketAddr) -> String {

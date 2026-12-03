@@ -1,5 +1,5 @@
 [package]
-name = "kiro-core"
+name = "qwen38-core"
 description = "HTTP client, profile storage, and connection diagnostics for qwen38-engine"
 version = "0.1.0"
 edition.workspace = true

@@ -1,4 +1,4 @@
-//! kiro-client: terminal client for qwen38-engine.
+//! qwen38-client: terminal client for qwen38-engine.
 //!
 //! F1 adds chat, set-server, and stats. Without a subcommand the CLI opens the chat
 //! session (asking for the URL once when no server is saved yet).
@@ -11,7 +11,7 @@ use tracing_subscriber::EnvFilter;
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "kiro-client",
+    name = "qwen38-client",
     version,
     about = "Klien terminal untuk qwen38-engine",
     after_help = "Tanpa argumen: sesi chat. Dokumen: client/README.md"

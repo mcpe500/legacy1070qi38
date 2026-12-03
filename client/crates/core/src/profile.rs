@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 
-const APP_NAME: &str = "kiro-client";
+const APP_NAME: &str = "qwen38-client";
 const FILE_NAME: &str = "server.toml";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
