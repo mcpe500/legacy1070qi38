@@ -40,10 +40,14 @@ jobs:
           - target: x86_64-unknown-linux-musl
             os: ubuntu-latest
             apt: musl-tools
+          # macos-14/macos-13 labels are rejected by this repo's runner
+          # allocator ("configuration not supported"): macos-15 is the only
+          # hosted mac label it will schedule. Both mac targets build there:
+          # aarch64 natively, x86_64 as a pure-Rust cross target (no C deps).
           - target: aarch64-apple-darwin
-            os: macos-14
+            os: macos-15
           - target: x86_64-apple-darwin
-            os: macos-13
+            os: macos-15
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
