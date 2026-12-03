@@ -197,6 +197,45 @@ impl Session {
             .sum()
     }
 
+    /// One line per part of the context, for `/context`: the static prompt, the
+    /// turns, and what is left. Estimated tokens, never invented numbers.
+    pub fn context_breakdown(&self) -> Vec<String> {
+        let total = self.info.n_ctx;
+        let system = self
+            .messages
+            .first()
+            .map(|m| self.estimator.estimate(&m.content))
+            .unwrap_or(0);
+        let rest: usize = self
+            .messages
+            .iter()
+            .skip(1)
+            .map(|m| self.estimator.estimate(&m.content))
+            .sum();
+        let margin = total.map(crate::context::reply_margin).unwrap_or(0);
+        let used = system + rest;
+        let mut out = vec![
+            format!("prompt sistem (tool, skill, memori, MCP) {system} token"),
+            format!("riwayat giliran {rest} token"),
+            format!("cadangan jawaban {margin} token"),
+            format!("dipakai {used} token"),
+        ];
+        match total {
+            Some(total) => {
+                let left = total.saturating_sub((used + margin) as u64);
+                out.push(format!("sisa {left} token dari {total}"));
+                let now = format!("{:.0}%", self.budget().pct());
+                out.push(format!(
+                    "kompaksi di {}% → {}% ({now} token dipakai sekarang)",
+                    crate::context::COMPACT_AT_PCT,
+                    crate::context::COMPACT_TARGET_PCT
+                ));
+            }
+            None => out.push("server tidak menyebut n_ctx; anggaran memakai estimasi".to_string()),
+        }
+        out
+    }
+
     /// The context budget for the current history.
     pub fn budget(&self) -> crate::context::Budget {
         crate::context::Budget::new(self.context_used_estimate(), self.info.n_ctx)

@@ -59,6 +59,25 @@ pub async fn run(mut app: App) -> std::io::Result<i32> {
                 }
             }
         }
+        if let Some(url) = app.pending_server.take() {
+            match crate::session::Session::connect(&url, None).await {
+                Ok(mut fresh) => {
+                    let keep_messages = std::mem::take(&mut fresh.messages);
+                    let report = std::mem::take(&mut fresh.report);
+                    app.session.messages = keep_messages;
+                    app.session.report = report;
+                    app.session.info = fresh.info.clone();
+                    app.session.client = fresh.client;
+                    app.session.seed_system_prompt().await;
+                    app.rows.clear();
+                    app.note(format!("server sekarang {url}"));
+                }
+                Err(e) => {
+                    app.note(format!("ganti server gagal: {e}"));
+                    app.note(format!("langkah: {}", e.next_step()));
+                }
+            }
+        }
         if app.pending_mcp {
             app.pending_mcp = false;
             for line in app.session.mcp_status().await {
