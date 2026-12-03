@@ -59,6 +59,18 @@ pub async fn run(mut app: App) -> std::io::Result<i32> {
                 }
             }
         }
+        if app.pending_mcp {
+            app.pending_mcp = false;
+            for line in app.session.mcp_status().await {
+                app.note(line);
+            }
+            let names = app.session.mcp.tool_names().await;
+            if names.is_empty() {
+                app.note("tidak ada tool MCP yang siap dipakai");
+            } else {
+                app.note(format!("tool MCP siap: {}", names.join(", ")));
+            }
+        }
         if app.pending_send {
             app.pending_send = false;
             match app.session.send().await {

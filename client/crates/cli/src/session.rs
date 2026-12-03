@@ -16,6 +16,15 @@ pub struct Session {
     pub params: ChatParams,
     /// Session counters for the report printed at exit.
     pub report: crate::context::Report,
+    /// Project memory (`AGENTS.md`, `CLAUDE.md`, `.kiro/steering/*.md`), read once
+    /// at session start and frozen: the prefix must not change mid-session.
+    pub memory: crate::memory::Memory,
+    /// Skills discovered at session start; only the index enters the prompt.
+    pub skills: Vec<crate::skills::Skill>,
+    /// The project directory the session was opened in.
+    pub workdir: PathBuf,
+    /// MCP servers started at session start.
+    pub mcp: std::sync::Arc<crate::mcp::McpManager>,
 }
 
 impl Session {
@@ -27,6 +36,7 @@ impl Session {
 
     pub async fn with_client(client: EngineClient) -> Result<Self, Error> {
         let info = client.probe().await?;
+        let workdir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         Ok(Session {
             client,
             info,
@@ -41,6 +51,10 @@ impl Session {
                 mtp_steps: None,
             },
             report: crate::context::Report::default(),
+            memory: crate::memory::load(&workdir),
+            skills: crate::skills::discover(&workdir),
+            mcp: crate::mcp::McpManager::empty().into(),
+            workdir,
         })
     }
 
@@ -52,12 +66,54 @@ impl Session {
         }
     }
 
-    /// Seed the static system prompt: tool schema plus the text protocol. It never
-    /// changes during a session, so the engine keeps reusing the KV prefix.
-    pub fn seed_system_prompt(&mut self) {
-        let workdir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        let prompt =
-            crate::tools::registry::system_prompt(&workdir.display().to_string(), &self.model());
+    /// Start the MCP servers of this project. Failures are kept and shown by
+    /// `doctor` and `/mcp`; they never stop the session.
+    pub async fn start_mcp(&mut self) {
+        let config = crate::mcp::load_config(&self.workdir);
+        if config.servers.is_empty() && config.problems.is_empty() {
+            return;
+        }
+        tracing::info!(
+            "mcp: {} server dari {}",
+            config.servers.len(),
+            config
+                .source
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "-".to_string())
+        );
+        self.mcp = crate::mcp::McpManager::start_all(&config).await.into();
+    }
+
+    /// One line per MCP server, for `doctor` and `/mcp`.
+    pub async fn mcp_status(&self) -> Vec<String> {
+        self.mcp.status_lines().await
+    }
+
+    /// The MCP part of the system prompt: names plus short descriptions only.
+    pub async fn mcp_prompt_block(&self) -> String {
+        self.mcp.prompt_block().await
+    }
+
+    /// Seed the static system prompt: tool schema, the text protocol, project
+    /// memory, and the skill index. It never changes during a session, so the
+    /// engine keeps reusing the KV prefix.
+    pub async fn seed_system_prompt(&mut self) {
+        let workdir = self.workdir.display().to_string();
+        let mut prompt = crate::tools::registry::system_prompt(&workdir, &self.model());
+        prompt.push_str(&crate::skills::index_block(&self.skills));
+        prompt.push_str(&self.mcp_prompt_block().await);
+        if !self.memory.is_empty() {
+            prompt.push_str("\nInstruksi proyek (di bawah ini mengatur gaya jawaban).\n");
+            prompt.push_str(self.memory.text.trim());
+            prompt.push('\n');
+            if self.memory.cut {
+                prompt.push_str(&format!(
+                    "Catatan: instruksi proyek dipotong pada {} token.\n",
+                    crate::memory::MEMORY_BUDGET_TOKENS
+                ));
+            }
+        }
         if self.messages.is_empty() {
             self.messages.push(Message::system(prompt));
         }

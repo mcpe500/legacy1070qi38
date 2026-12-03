@@ -166,11 +166,13 @@ fn registry_resolve(path: &str) -> std::path::PathBuf {
 
 /// Execute one planned call: the plain tool output, no wrapper tags. The caller wraps
 /// it once, so the history carries exactly one tool_result message.
-pub fn run_planned(agent: &Agent, planned: &Planned) -> (String, bool) {
+pub async fn run_planned(agent: &Agent, planned: &Planned) -> (String, bool) {
     match &planned.denial {
         Some(reason) => (format!("DITOLAK: {reason}"), false),
         None => {
-            let result = registry::execute(&planned.call.name, &planned.call.arguments, &agent.ctx);
+            let result =
+                registry::execute_with_mcp(&planned.call.name, &planned.call.arguments, &agent.ctx)
+                    .await;
             (result.text, result.ok)
         }
     }

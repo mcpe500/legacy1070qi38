@@ -33,7 +33,14 @@ pub enum Decision {
     Deny(String),
 }
 
-const READ_TOOLS: &[&str] = &["read_file", "glob", "grep", "git_status", "git_diff"];
+const READ_TOOLS: &[&str] = &[
+    "read_file",
+    "glob",
+    "grep",
+    "git_status",
+    "git_diff",
+    "skill",
+];
 const WRITE_TOOLS: &[&str] = &["write_file", "edit_file", "run_command"];
 
 pub fn is_read_tool(name: &str) -> bool {
@@ -104,10 +111,25 @@ pub fn path_escapes_workdir(path: &Path, workdir: &Path) -> bool {
 
 /// Decide whether one call may run without asking.
 pub fn decide(mode: Mode, name: &str, arguments: &Value, workdir: &Path) -> Decision {
+    // MCP tools are unknown by nature: the client cannot know what they touch, so
+    // they ask in ask mode, run in auto mode, and never run in read-only.
+    if name.starts_with("mcp_") {
+        if mode == Mode::ReadOnly {
+            return Decision::Deny(format!(
+                "mode baca-saja menolak tool MCP {name}. Setujuannya: ganti mode dengan \
+                 /permission tanya dulu atau auto, lalu ulangi."
+            ));
+        }
+        if mode == Mode::Ask {
+            return Decision::Deny("__ASK__".to_string());
+        }
+        return Decision::Allow;
+    }
     if !is_read_tool(name) && !is_write_tool(name) {
         return Decision::Deny(format!(
             "tool {name} tidak ada di daftar. Setujuannya: pakai salah satu dari \
-             read_file, glob, grep, write_file, edit_file, run_command, git_status, git_diff."
+             read_file, glob, grep, write_file, edit_file, run_command, git_status, git_diff, \
+             skill, atau tool mcp_<server>_<tool> dari mcp.json."
         ));
     }
     if is_read_tool(name) {
@@ -223,10 +245,25 @@ mod tests {
     }
 
     #[test]
+    fn mcp_tools_ask_then_run_and_never_run_in_read_only() {
+        let wd = Path::new("/tmp");
+        let args = json!({"path": "a"});
+        assert!(decide(Mode::Ask, "mcp_fs_read_file", &args, wd).denied());
+        assert!(!decide(Mode::Auto, "mcp_fs_read_file", &args, wd).denied());
+        match decide(Mode::ReadOnly, "mcp_fs_read_file", &args, wd) {
+            Decision::Deny(msg) => assert!(msg.contains("/permission"), "{msg}"),
+            Decision::Allow => panic!("read-only must deny MCP tools"),
+        }
+    }
+
+    #[test]
     fn unknown_tool_is_denied_with_the_list() {
         let wd = Path::new("/tmp");
         match decide(Mode::Auto, "delete_everything", &json!({}), wd) {
-            Decision::Deny(msg) => assert!(msg.contains("read_file"), "{msg}"),
+            Decision::Deny(msg) => {
+                assert!(msg.contains("read_file"), "{msg}");
+                assert!(msg.contains("mcp_"), "{msg}");
+            }
             Decision::Allow => panic!("unknown tool must not run"),
         }
     }
