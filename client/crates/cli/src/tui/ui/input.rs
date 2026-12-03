@@ -205,6 +205,46 @@ impl Input {
         &self.lines[self.cursor_row]
     }
 
+    /// The `@token` under (or right before) the cursor, without the `@`.
+    /// None when the cursor is not on an attachment token.
+    pub fn attachment_token(&self) -> Option<String> {
+        let line = &self.lines[self.cursor_row];
+        let up_to = line
+            .char_indices()
+            .nth(self.cursor_col)
+            .map(|(b, _)| b)
+            .unwrap_or(line.len());
+        let before = &line[..up_to];
+        let token = before.split_whitespace().next_back()?;
+        let stem = token.strip_prefix('@')?;
+        if stem.is_empty() {
+            None
+        } else {
+            Some(stem.to_string())
+        }
+    }
+
+    /// Replace the `@token` before the cursor with `replacement` (the stem only;
+    /// the `@` stays). Returns true when something was replaced.
+    pub fn replace_attachment_token(&mut self, replacement: &str) -> bool {
+        let line = &self.lines[self.cursor_row];
+        let up_to = line
+            .char_indices()
+            .nth(self.cursor_col)
+            .map(|(b, _)| b)
+            .unwrap_or(line.len());
+        let before = &line[..up_to];
+        let Some(start) = before.rfind('@') else {
+            return false;
+        };
+        let after = &line[up_to..];
+        let new_line = format!("{}{}{}", &line[..start + 1], replacement, after);
+        let grown = replacement.chars().count() - line[start + 1..up_to].chars().count();
+        self.lines[self.cursor_row] = new_line;
+        self.cursor_col = (self.cursor_col as isize + grown as isize).max(0) as usize;
+        true
+    }
+
     fn byte_index(&self) -> usize {
         self.line()
             .char_indices()

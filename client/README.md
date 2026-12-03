@@ -28,6 +28,7 @@ pada kali pertama. Pilih "Run anyway" / Open With yang sesuai. Tidak ada install
 | Perintah | Fungsi |
 |---|---|
 | `kiro-client` | sesi chat; kalau belum ada server, minta URL sekali lalu simpan |
+| `kiro-client -p "pertanyaan" [--output json]` | satu prompt, satu jawaban, keluar; exit 0 sukses, 1 koneksi/config, 2 auth; `--output json` beri jawaban + usage + hitungan tool |
 | `kiro-client chat [--temp T] [--max-tokens N] [--no-reuse]` | REPL streaming; Ctrl+C batalkan generasi, sesi jalan terus |
 | `kiro-client set-server URL [--api-key K]` | tes koneksi lalu simpan profil |
 | `kiro-client stats [--watch]` | tabel `/v1/stats`; `--watch` segarkan tiap 2 detik, Ctrl+C berhenti |
@@ -46,6 +47,7 @@ Slash di REPL dan TUI:
 | `/context` | rincian pemakaian token: prompt sistem, riwayat, cadangan jawaban, sisa |
 | `/init` | buat `AGENTS.md` di folder kerja kalau belum ada |
 | `/server http://ip:port` | ganti server tanpa keluar sesi |
+| `/resume` | muat sesi terakhir yang tersimpan saat keluar; lapor estimasi prefill ulang |
 | `/state save` | `POST /v1/state/save` di engine (butuh `--state-save`) |
 | `/skills` | daftar skill yang terdaftar (nama + keterangan) |
 | `/mcp` | status server MCP dan daftar tool `mcp_<server>_<tool>` |

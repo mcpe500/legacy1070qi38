@@ -101,6 +101,8 @@ pub struct App {
     pub stream_gen: u64,
     /// when the running tool started, so the row shows a real duration
     pub tool_started: Option<Instant>,
+    /// the running tool task; Esc aborts it mid-flight
+    pub tool_task: Option<JoinHandle<()>>,
     pub approve_all: bool,
     pub should_quit: bool,
 }
@@ -140,6 +142,7 @@ impl App {
             stream_task: None,
             stream_gen: 0,
             tool_started: None,
+            tool_task: None,
             approve_all: false,
             should_quit: false,
         }
@@ -199,6 +202,28 @@ impl App {
             }
             return Ok(false);
         }
+        // Esc while a tool runs: abort it, leave a denial the model can read,
+        // and let the turn continue from there.
+        if let Some(handle) = self.tool_task.take() {
+            handle.abort();
+            self.tool_started = None;
+            self.pending_plan = None;
+            for row in self.rows.iter_mut().rev() {
+                if let Row::Tool { status, .. } = row {
+                    if *status == ToolStatus::Running {
+                        *status = ToolStatus::Failed;
+                        break;
+                    }
+                }
+            }
+            self.session.push_tool_result(agent::denial_message(
+                "dibatalkan oleh pengguna (esc) sebelum selesai",
+            ));
+            self.session.report.note_denial();
+            self.note("tool dibatalkan — hasil parsial tidak dikirim ke model");
+            self.pending_send = true;
+            return Ok(false);
+        }
 
         match key.code {
             KeyCode::Esc => self.cancel_stream(),
@@ -212,6 +237,9 @@ impl App {
                 if self.input.is_empty() {
                     return Ok(true);
                 }
+            }
+            KeyCode::Tab => {
+                self.complete_attachment();
             }
             _ => {
                 if super::is_submit(&key) {
@@ -232,9 +260,32 @@ impl App {
         }
         match line.as_str() {
             "/quit" | "/exit" => {
+                match self.session.save_to_disk() {
+                    Ok(path) => self.note(format!("sesi disimpan ke {}", path.display())),
+                    Err(_) => {
+                        self.note("sesi tidak disimpan (folder konfigurasi tidak bisa ditulis)")
+                    }
+                }
                 self.rows.push(Row::Summary(self.session.report.line()));
                 self.quit_pending = true;
                 self.note("tekan tombol apa pun untuk keluar");
+                return;
+            }
+            "/resume" => {
+                match self.session.load_from_disk() {
+                    Ok(count) => {
+                        let wait = self
+                            .session
+                            .prefill_estimate_seconds()
+                            .map(|s| format!(", estimasi prefill ulang ~{s} s"))
+                            .unwrap_or_default();
+                        self.note(format!("sesi dimuat: {count} pesan{wait}"));
+                    }
+                    Err(e) => {
+                        self.note(format!("resume gagal: {e}"));
+                        self.note(format!("langkah: {}", e.next_step()));
+                    }
+                }
                 return;
             }
             "/clear" => {
@@ -348,6 +399,69 @@ impl App {
             }
         }
         self.send_expanded(line);
+    }
+
+    /// Tab on an `@token`: complete to the entries of the working directory.
+    /// One match is inserted (a folder keeps its trailing slash); several matches
+    /// extend to the common prefix and the rest show up as notes.
+    fn complete_attachment(&mut self) {
+        let Some(stem) = self.input.attachment_token() else {
+            self.note("letakkan kursor di token @berkas, lalu Tab");
+            return;
+        };
+        let (ends_with_slash, dir_part, leaf) = match stem.rsplit_once('/') {
+            Some((dir, leaf)) => (true, dir.to_string(), leaf.to_string()),
+            None => (false, String::new(), stem.clone()),
+        };
+        let base = if dir_part.is_empty() {
+            self.session.workdir.clone()
+        } else {
+            self.session.workdir.join(&dir_part)
+        };
+        let Ok(entries) = std::fs::read_dir(&base) else {
+            self.note(format!("@{dir_part} tidak bisa dibaca"));
+            return;
+        };
+        let mut names: Vec<String> = entries
+            .flatten()
+            .filter_map(|e| e.file_name().to_str().map(str::to_string))
+            .filter(|n| n.starts_with(&leaf))
+            .collect();
+        names.sort();
+        if names.is_empty() {
+            self.note(format!("tidak ada yang cocok dengan @{stem}"));
+            return;
+        }
+        let finish = |name: &str, is_dir: bool| -> String {
+            let mut out = name.to_string();
+            if is_dir && !ends_with_slash {
+                out.push('/');
+            }
+            out
+        };
+        let only_dir = |name: &str| base.join(name).is_dir();
+        if names.len() == 1 {
+            let name = &names[0];
+            let done = finish(name, only_dir(name));
+            let _ = self.input.replace_attachment_token(&done);
+            return;
+        }
+        // Common prefix, then show what is left.
+        let mut prefix = names[0].clone();
+        for n in &names[1..] {
+            while !n.starts_with(&prefix) {
+                prefix.pop();
+            }
+        }
+        if prefix.chars().count() > leaf.chars().count() {
+            let _ = self.input.replace_attachment_token(&prefix);
+        }
+        let shown: Vec<String> = names
+            .iter()
+            .take(8)
+            .map(|n| format!("@{}{}", dir_part, finish(n, only_dir(n))))
+            .collect();
+        self.note(format!("kandidat: {}", shown.join("  ")));
     }
 
     /// The `/help` text, including this project's custom commands.
@@ -613,7 +727,7 @@ impl App {
         let gen = self.stream_gen;
         let agent = Agent::new(self.agent.mode, self.agent.ctx.clone());
         let tx = tx.clone();
-        tokio::spawn(async move {
+        self.tool_task = Some(tokio::spawn(async move {
             let (text, ok) = agent::run_planned(&agent, &planned).await;
             let message = if ok {
                 agent::result_message(&planned.call.name, &strip_result_tags(&text))
@@ -627,7 +741,7 @@ impl App {
                 message,
                 index,
             });
-        });
+        }));
     }
 
     pub async fn on_tool_done(
@@ -642,6 +756,7 @@ impl App {
             .map(|t| t.elapsed().as_secs_f64())
             .unwrap_or(0.0);
         self.tool_started = None;
+        self.tool_task = None;
         for row in self.rows.iter_mut().rev() {
             if let Row::Tool {
                 name: n,
