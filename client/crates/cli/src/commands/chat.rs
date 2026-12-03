@@ -120,7 +120,8 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
         },
     };
     apply_options(&mut session, &options);
-    session.seed_system_prompt();
+    session.start_mcp().await;
+    session.seed_system_prompt().await;
     session.report.start_clock();
 
     let info = session.info.clone();
@@ -134,11 +135,14 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
         ))
     );
 
+    let workdir = session.workdir.clone();
     let mut agent = Agent::new(
         Mode::Ask,
         Ctx {
-            workdir: std::env::current_dir().unwrap_or_else(|_| ".".into()),
             out_dir: kiro_core::profile::config_dir().unwrap_or_else(|_| ".".into()),
+            skills: session.skills.clone(),
+            mcp: Some(session.mcp.clone()),
+            workdir,
         },
     );
     let mut line_editor = reedline::Reedline::create();
@@ -159,7 +163,8 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
         }
         if input == "/clear" {
             session.clear();
-            session.seed_system_prompt();
+            session.start_mcp().await;
+            session.seed_system_prompt().await;
             println!("{}", ui::silk_dim("riwayat dibuang"));
             continue;
         }
@@ -177,6 +182,38 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
                     println!("{}", ui::fault(&format!("ringkasan gagal: {e}")));
                     println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
                 }
+            }
+            continue;
+        }
+        if input == "/skills" {
+            if session.skills.is_empty() {
+                println!(
+                    "{}",
+                    ui::silk_dim("tidak ada skill yang terdaftar di folder ini")
+                );
+            }
+            for skill in &session.skills {
+                println!(
+                    "{}",
+                    ui::silk_dim(&format!(
+                        "{}: {}",
+                        skill.name,
+                        skill.description.chars().take(90).collect::<String>()
+                    ))
+                );
+            }
+            continue;
+        }
+        if input == "/mcp" {
+            for line in session.mcp_status().await {
+                println!("{}", ui::silk_dim(&line));
+            }
+            let names = session.mcp.tool_names().await;
+            if names.is_empty() {
+                println!("{}", ui::silk_dim("tidak ada tool MCP yang siap dipakai"));
+            } else {
+                let joined = names.join(", ");
+                println!("{}", ui::silk_dim(&format!("tool MCP siap: {joined}")));
             }
             continue;
         }
@@ -328,7 +365,9 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
                         0,
                         &mut approve_all,
                         &mut line_editor,
-                    ) {
+                    )
+                    .await
+                    {
                         fail(&e.to_string(), &e.next_step());
                         break;
                     }
@@ -341,7 +380,9 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
                         index,
                         &mut approve_all,
                         &mut line_editor,
-                    ) {
+                    )
+                    .await
+                    {
                         fail(&e.to_string(), &e.next_step());
                         break;
                     }
@@ -437,7 +478,7 @@ impl VisibleFilter {
 }
 
 /// Ask for the calls from `index` on, then keep going until the plan ends.
-fn run_plain_calls_from(
+async fn run_plain_calls_from(
     session: &mut Session,
     agent: &Agent,
     calls: Vec<Planned>,
@@ -474,13 +515,15 @@ fn run_plain_calls_from(
                 "a" | "semua" => *approve_all = true,
                 _ => {
                     session.push_tool_result(agent::denial_message("ditolak oleh pengguna"));
+                    session.report.note_denial();
                     println!("{}", ui::silk_dim("ditolak"));
                     index += 1;
                     continue;
                 }
             }
         }
-        let (text, ok) = agent::run_planned(agent, planned);
+        let (text, ok) = agent::run_planned(agent, planned).await;
+        session.report.note_tool(ok);
         if ok {
             session.push_tool_result(agent::result_message(
                 &planned.call.name,

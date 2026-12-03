@@ -4,6 +4,7 @@
 
 use qwen38_core::run_doctor;
 
+use crate::mcp;
 use crate::ui;
 
 pub async fn run(base_url: Option<String>, api_key: Option<String>) -> i32 {
@@ -33,6 +34,24 @@ pub async fn run(base_url: Option<String>, api_key: Option<String>) -> i32 {
             println!("{}", ui::gold(&summary));
         } else {
             println!("{}", ui::gold("SIAP"));
+        }
+        let workdir = std::env::current_dir().unwrap_or_else(|_| ".".into());
+        let memory = crate::memory::load(&workdir);
+        let skills = crate::skills::discover(&workdir);
+        println!(
+            "{}",
+            ui::silk_dim(&format!(
+                "instruksi {}   skill {} terdaftar",
+                memory.summary(),
+                skills.len()
+            ))
+        );
+        let config = mcp::load_config(&workdir);
+        if !config.servers.is_empty() || !config.problems.is_empty() {
+            let manager = mcp::McpManager::start_all(&config).await;
+            for line in manager.status_lines().await {
+                println!("{}", ui::silk_dim(&format!("mcp       {line}")));
+            }
         }
         return 0;
     }
