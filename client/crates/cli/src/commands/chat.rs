@@ -160,7 +160,36 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
             continue;
         }
         if input == "/quit" || input == "/exit" {
+            match session.save_to_disk() {
+                Ok(path) => println!(
+                    "{}",
+                    ui::silk_dim(&format!("sesi disimpan ke {}", path.display()))
+                ),
+                Err(_) => println!(
+                    "{}",
+                    ui::silk_dim("sesi tidak disimpan (folder konfigurasi tidak bisa ditulis)")
+                ),
+            }
             break;
+        }
+        if input == "/resume" {
+            match session.load_from_disk() {
+                Ok(count) => {
+                    let wait = session
+                        .prefill_estimate_seconds()
+                        .map(|s| format!(", estimasi prefill ulang ~{s} s"))
+                        .unwrap_or_default();
+                    println!(
+                        "{}",
+                        ui::silk_dim(&format!("sesi dimuat: {count} pesan{wait}"))
+                    );
+                }
+                Err(e) => {
+                    println!("{}", ui::fault(&format!("resume gagal: {e}")));
+                    println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+                }
+            }
+            continue;
         }
         if input == "/clear" {
             session.clear();

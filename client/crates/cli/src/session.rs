@@ -189,6 +189,95 @@ impl Session {
         );
     }
 
+    /// Save the transcript to the user's config directory (`sessions/latest.json`).
+    /// Called at exit and before `/clear`; `/resume` brings it back. Returns the
+    /// path, or the error that stopped the save.
+    pub fn save_to_disk(&self) -> Result<PathBuf, Error> {
+        let dir = profile::config_dir()?.join("sessions");
+        std::fs::create_dir_all(&dir).map_err(|e| Error::Io {
+            action: "menyiapkan folder sesi".to_string(),
+            path: dir.display().to_string(),
+            cause: e.to_string(),
+        })?;
+        let path = dir.join("latest.json");
+        let messages: Vec<serde_json::Value> = self
+            .messages
+            .iter()
+            .map(|m| serde_json::json!({"role": m.role, "content": m.content}))
+            .collect();
+        let doc = serde_json::json!({
+            "saved_at_epoch_s": std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+            "model": self.model(),
+            "n_ctx": self.info.n_ctx,
+            "messages": messages,
+        });
+        let body = serde_json::to_string(&doc).map_err(|e| Error::Io {
+            action: "menyusun sesi".to_string(),
+            path: path.display().to_string(),
+            cause: e.to_string(),
+        })?;
+        std::fs::write(&path, body).map_err(|e| Error::Io {
+            action: "menulis sesi".to_string(),
+            path: path.display().to_string(),
+            cause: e.to_string(),
+        })?;
+        Ok(path)
+    }
+
+    /// Load the transcript saved by `save_to_disk`. Returns the message count.
+    /// The engine's KV cache cannot follow across processes, so the caller must
+    /// say that the next turn prefills the whole history again.
+    pub fn load_from_disk(&mut self) -> Result<usize, Error> {
+        let path = profile::config_dir()?.join("sessions").join("latest.json");
+        let text = std::fs::read_to_string(&path).map_err(|e| Error::Io {
+            action: "membaca sesi tersimpan".to_string(),
+            path: path.display().to_string(),
+            cause: e.to_string(),
+        })?;
+        let doc: serde_json::Value = serde_json::from_str(&text).map_err(|e| Error::Io {
+            action: "membaca sesi tersimpan".to_string(),
+            path: path.display().to_string(),
+            cause: e.to_string(),
+        })?;
+        let mut messages = Vec::new();
+        for m in doc
+            .get("messages")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let role = m.get("role").and_then(serde_json::Value::as_str);
+            let content = m.get("content").and_then(serde_json::Value::as_str);
+            if let (Some(role), Some(content)) = (role, content) {
+                messages.push(Message::new(role, content));
+            }
+        }
+        let count = messages.len();
+        if count == 0 {
+            return Err(Error::Io {
+                action: "memuat sesi".to_string(),
+                path: path.display().to_string(),
+                cause: "berkas tidak berisi pesan".to_string(),
+            });
+        }
+        self.messages = messages;
+        self.estimator = TokenEstimator::new();
+        Ok(count)
+    }
+
+    /// Estimated seconds to prefill the whole history again, at the 80-90 tok/s
+    /// the GTX 1070 Ti measures. Shown by `/resume` so the wait is expected.
+    pub fn prefill_estimate_seconds(&self) -> Option<u64> {
+        let tokens = self.context_used_estimate() as u64;
+        if tokens < 200 {
+            return None;
+        }
+        Some(tokens / 85)
+    }
+
     /// Rough context usage for the status bar, in tokens.
     pub fn context_used_estimate(&self) -> usize {
         self.messages

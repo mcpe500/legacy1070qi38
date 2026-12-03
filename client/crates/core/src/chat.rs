@@ -24,6 +24,15 @@ pub struct Message {
 }
 
 impl Message {
+    /// Any role, for saved transcripts. The engine only accepts system,
+    /// developer, user, and assistant; the caller must not feed others back.
+    pub fn new(role: &str, content: &str) -> Self {
+        Message {
+            role: role.to_string(),
+            content: content.to_string(),
+        }
+    }
+
     pub fn system(content: impl Into<String>) -> Self {
         Message {
             role: "system".to_string(),
