@@ -2,6 +2,8 @@
 //! numbers the UI shows. The plain REPL and the TUI both drive this, so the protocol
 //! lives here and the renderers stay dumb.
 
+use std::path::PathBuf;
+
 use kiro_core::chat::{chat_stream, ChatParams, ChatStream, Message, Usage};
 use kiro_core::{profile, EngineClient, EngineInfo, Error, TokenEstimator};
 
@@ -40,8 +42,21 @@ impl Session {
 
     /// Open a session from the saved profile.
     pub async fn from_saved_profile() -> Result<Self, Error> {
-        let p = profile::load()?.ok_or(Error::NoProfile)?;
-        Self::connect(&p.base_url, p.api_key).await
+        match profile::load()? {
+            Some(p) => Self::connect(&p.base_url, p.api_key).await,
+            None => Err(Error::NoProfile),
+        }
+    }
+
+    /// Seed the static system prompt: tool schema plus the text protocol. It never
+    /// changes during a session, so the engine keeps reusing the KV prefix.
+    pub fn seed_system_prompt(&mut self) {
+        let workdir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let prompt =
+            crate::tools::registry::system_prompt(&workdir.display().to_string(), &self.model());
+        if self.messages.is_empty() {
+            self.messages.push(Message::system(prompt));
+        }
     }
 
     pub fn model(&self) -> String {
@@ -67,6 +82,18 @@ impl Session {
         if !text.is_empty() {
             self.messages.push(Message::assistant(text.to_string()));
         }
+    }
+
+    /// The raw assistant text, call blocks included: the history must match what the
+    /// engine really produced, so its KV prefix stays reusable.
+    pub fn push_assistant_raw(&mut self, text: &str) {
+        if !text.is_empty() {
+            self.messages.push(Message::assistant(text.to_string()));
+        }
+    }
+
+    pub fn push_tool_result(&mut self, message: Message) {
+        self.messages.push(message);
     }
 
     pub fn clear(&mut self) {

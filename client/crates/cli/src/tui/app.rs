@@ -1,12 +1,17 @@
-//! TUI state: transcript entries, the streaming row, status numbers, and the key
-//! handler. The event stream is driven here; drawing reads this struct only.
+//! TUI state: transcript rows, streaming, the permission prompt, and the tool plan.
+
+use std::path::PathBuf;
+use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use kiro_core::chat::{ChatEvent, Usage};
+use kiro_core::chat::{ChatEvent, Message, Usage};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
 
+use crate::agent::{self, Agent, Plan, Planned};
 use crate::session::Session;
+use crate::tools::policy::Mode;
+use crate::tools::registry::Ctx;
 use crate::tui::ui::input::Input;
 
 /// One rendered row in the transcript.
@@ -15,18 +20,49 @@ pub enum Row {
     User(String),
     Assistant(String),
     Reasoning(String),
-    /// dim system note: prefill progress, cancellations, diagnostics
+    /// dim note: prefill progress, cancellations, diagnostics
     Note(String),
     /// measured numbers after a turn
     Summary(String),
+    /// a tool call block: name, short args, status, duration
+    Tool {
+        name: String,
+        args: String,
+        status: ToolStatus,
+        duration_s: f64,
+    },
+    /// the permission prompt
+    Prompt {
+        name: String,
+        args: String,
+        preview: String,
+    },
 }
 
-/// What the stream task sends back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolStatus {
+    Running,
+    Ok,
+    Failed,
+}
+
+/// What the stream task sends back. Every event carries the stream generation it
+/// belongs to, so an old stream's end cannot cancel the turn that replaced it.
 pub enum StreamEvent {
-    /// The user pressed enter: start the turn in the async loop.
-    Submit,
-    Chat(ChatEvent),
-    StreamEnd,
+    Chat {
+        gen: u64,
+        event: ChatEvent,
+    },
+    StreamEnd {
+        gen: u64,
+    },
+    ToolDone {
+        gen: u64,
+        name: String,
+        ok: bool,
+        message: Message,
+        index: usize,
+    },
 }
 
 pub fn is_terminal_event(event: &ChatEvent) -> bool {
@@ -35,39 +71,49 @@ pub fn is_terminal_event(event: &ChatEvent) -> bool {
 
 pub struct App {
     pub session: Session,
+    pub agent: Agent,
     pub rows: Vec<Row>,
     pub input: Input,
     /// set by submit(); the async loop starts the turn when it sees this
     pub pending_send: bool,
-    pub stream_task: Option<JoinHandle<()>>,
+    /// tool work waiting to start, with the next index to run
+    pub pending_plan: Option<(Vec<Planned>, usize)>,
     pub streaming: bool,
-    /// measured decode tok/s of the running turn
     pub live_tok_s: Option<f64>,
     pub prefill: Option<(u64, u64)>,
     pub last_usage: Option<Usage>,
-    pub first_token_at: Option<std::time::Instant>,
-    pub turn_started: std::time::Instant,
-    pub scroll_to_end: bool,
-    pub scroll_offset: u16,
+    pub first_token_at: Option<Instant>,
+    pub stream_task: Option<JoinHandle<()>>,
+    /// Which stream generation is current; older events are dropped.
+    pub stream_gen: u64,
+    /// when the running tool started, so the row shows a real duration
+    pub tool_started: Option<Instant>,
+    pub approve_all: bool,
     pub should_quit: bool,
 }
 
 impl App {
     pub fn new(session: Session) -> Self {
+        let workdir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let out_dir = kiro_core::profile::config_dir().unwrap_or_else(|_| workdir.clone());
+        let ctx = Ctx { workdir, out_dir };
+        let agent = Agent::new(Mode::Ask, ctx);
         App {
             session,
+            agent,
             rows: Vec::new(),
             input: Input::new(),
             pending_send: false,
-            stream_task: None,
+            pending_plan: None,
             streaming: false,
             live_tok_s: None,
             prefill: None,
             last_usage: None,
             first_token_at: None,
-            turn_started: std::time::Instant::now(),
-            scroll_to_end: true,
-            scroll_offset: 0,
+            stream_task: None,
+            stream_gen: 0,
+            tool_started: None,
+            approve_all: false,
             should_quit: false,
         }
     }
@@ -82,20 +128,48 @@ impl App {
         key: KeyEvent,
         tx: &UnboundedSender<StreamEvent>,
     ) -> std::io::Result<bool> {
-        // While streaming, Esc and Ctrl+C cancel the generation, never the session.
+        // While a permission prompt is up, y/n/a answer it.
+        if let Some((calls, index)) = self.pending_plan.clone() {
+            if calls.get(index).is_some_and(|p| p.needs_approval) {
+                match key.code {
+                    KeyCode::Char('y') => {
+                        self.rows.retain(|r| !matches!(r, Row::Prompt { .. }));
+                        // Remember the answer on the plan, or the same call would ask again.
+                        if let Some((calls, _)) = self.pending_plan.as_mut() {
+                            if let Some(planned) = calls.get_mut(index) {
+                                planned.needs_approval = false;
+                            }
+                        }
+                        self.advance_plan(index, tx).await;
+                        return Ok(false);
+                    }
+                    KeyCode::Char('n') => {
+                        self.rows.retain(|r| !matches!(r, Row::Prompt { .. }));
+                        self.deny_current(index, tx).await;
+                        return Ok(false);
+                    }
+                    KeyCode::Char('a') => {
+                        self.approve_all = true;
+                        self.rows.retain(|r| !matches!(r, Row::Prompt { .. }));
+                        self.note("semua tool call sesi ini disetujui");
+                        self.advance_plan(index, tx).await;
+                        return Ok(false);
+                    }
+                    _ => return Ok(false),
+                }
+            }
+        }
+
         if self.streaming {
             if super::is_cancel(&key) {
                 self.cancel_stream();
                 return Ok(false);
             }
-            // Ignore typing while the answer streams.
             return Ok(false);
         }
 
         match key.code {
-            KeyCode::Esc => {
-                self.cancel_stream();
-            }
+            KeyCode::Esc => self.cancel_stream(),
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 if self.input.is_empty() {
                     return Ok(true);
@@ -109,7 +183,7 @@ impl App {
             }
             _ => {
                 if super::is_submit(&key) {
-                    self.submit(tx);
+                    self.submit();
                 } else {
                     self.input.on_key(key);
                 }
@@ -118,7 +192,7 @@ impl App {
         Ok(self.should_quit)
     }
 
-    fn submit(&mut self, tx: &UnboundedSender<StreamEvent>) {
+    fn submit(&mut self) {
         let line = self.input.take();
         let line = line.trim().to_string();
         if line.is_empty() {
@@ -135,56 +209,58 @@ impl App {
                 self.note("riwayat dibuang");
                 return;
             }
+            "/permission ask" => {
+                self.agent.mode = Mode::Ask;
+                self.note("mode izin: tanya dulu");
+                return;
+            }
+            "/permission auto" => {
+                self.agent.mode = Mode::Auto;
+                self.note("mode izin: auto (perintah merusak tetap ditanya)");
+                return;
+            }
+            "/permission read-only" => {
+                self.agent.mode = Mode::ReadOnly;
+                self.note("mode izin: baca-saja");
+                return;
+            }
             _ => {}
         }
         self.rows.push(Row::User(line.clone()));
         self.session.push_user(&line);
-        // The request is started here and awaited by the caller (async context), so the
-        // stream task is spawned in run(). If the send fails we never leave the ground.
         self.pending_send = true;
-        self.turn_started = std::time::Instant::now();
-        self.first_token_at = None;
-        self.live_tok_s = None;
-        self.prefill = None;
-        self.scroll_to_end = true;
-        let _ = tx.send(StreamEvent::Submit);
+        self.agent.reset_retries();
     }
 
     pub fn on_chat_event(&mut self, event: ChatEvent) {
         match event {
             ChatEvent::Content(text) => {
                 if self.first_token_at.is_none() {
-                    self.first_token_at = Some(std::time::Instant::now());
+                    self.first_token_at = Some(Instant::now());
                 }
                 self.append_streaming(Row::Assistant(text));
             }
             ChatEvent::Reasoning(text) => {
                 if self.first_token_at.is_none() {
-                    self.first_token_at = Some(std::time::Instant::now());
+                    self.first_token_at = Some(Instant::now());
                 }
                 self.append_streaming(Row::Reasoning(text));
             }
-            ChatEvent::Prefill { done, total } => {
-                self.prefill = Some((done, total));
-            }
-            ChatEvent::Live { tok_s, .. } => {
-                self.live_tok_s = Some(tok_s);
-            }
+            ChatEvent::Prefill { done, total } => self.prefill = Some((done, total)),
+            ChatEvent::Live { tok_s, .. } => self.live_tok_s = Some(tok_s),
             ChatEvent::Done {
                 finish_reason,
                 usage,
-            } => {
-                self.finish_turn(finish_reason, usage);
-            }
+            } => self.finish_turn(finish_reason, usage),
             ChatEvent::Error(msg) => {
                 self.note(format!("server: {msg}"));
                 self.note("langkah: periksa panjang konteks (kiro-client doctor), lalu ulangi.");
+                self.streaming = false;
             }
         }
     }
 
     fn append_streaming(&mut self, row: Row) {
-        // Merge into the last row of the same kind so one answer is one block.
         let last_kind = self.rows.last().and_then(|r| match r {
             Row::Assistant(_) => Some("assistant"),
             Row::Reasoning(_) => Some("reasoning"),
@@ -214,6 +290,17 @@ impl App {
         self.streaming = false;
         self.live_tok_s = None;
         self.prefill = None;
+
+        // Read the streamed text first: any row pushed below ends the scan.
+        let text = self.streamed_text();
+        // The engine sees the raw text, call blocks included, so its KV prefix stays
+        // valid; the transcript shows the prose only, with tool rows underneath.
+        self.session.push_assistant_raw(&text);
+        let visible = crate::tools::protocol::strip_tool_calls(&text);
+        if visible.trim() != text.trim() && !visible.trim().is_empty() {
+            self.replace_streamed_rows(&visible);
+        }
+
         let tok_s = self
             .first_token_at
             .map(|first| {
@@ -232,66 +319,190 @@ impl App {
         } else {
             0.0
         };
-        let summary = format!(
+        self.rows.push(Row::Summary(format!(
             "{tok_s:.1} tok/s · prefill {fresh} token baru dalam {:.1} s · TTFT {:.1} s · kv dipakai ulang {reuse:.0}% · selesai: {finish_reason}",
             usage.prefill_s,
             usage.ttft_ms / 1000.0,
-        );
-        self.rows.push(Row::Summary(summary));
+        )));
         self.session.calibrate(&usage);
         self.last_usage = Some(usage);
-        self.rebuild_assistant_history();
+
+        let plan = self.agent.plan(&finish_reason, &text);
+        match plan {
+            Plan::Finished => {}
+            Plan::Run(calls) => self.start_plan(calls, 0),
+            Plan::Ask { calls, index } => self.start_plan(calls, index),
+        }
     }
 
-    /// Keep the session history append-only: the streamed text becomes the assistant turn.
-    fn rebuild_assistant_history(&mut self) {
-        let text: String = self
-            .rows
+    fn start_plan(&mut self, calls: Vec<Planned>, index: usize) {
+        self.pending_plan = Some((calls, index));
+    }
+
+    /// Move the plan forward when the turn ends: a read tool runs at once, a write or
+    /// command waits at the prompt row.
+    pub async fn resume_plan(&mut self, tx: &UnboundedSender<StreamEvent>) {
+        if self.streaming {
+            return;
+        }
+        if let Some((_, index)) = self.pending_plan.clone() {
+            self.advance_plan(index, tx).await;
+        }
+    }
+
+    /// Run the plan from `index`, asking when a call needs approval.
+    pub async fn advance_plan(&mut self, mut index: usize, tx: &UnboundedSender<StreamEvent>) {
+        loop {
+            let Some((calls, _)) = self.pending_plan.clone() else {
+                return;
+            };
+            if index >= calls.len() {
+                self.pending_plan = None;
+                if self.agent.retries_exhausted() {
+                    self.note(
+                        "tool call rusak berkali-kali — berhenti, ketik ulang permintaan Anda.",
+                    );
+                    self.agent.reset_retries();
+                    return;
+                }
+                // Tool results are in the history; the model continues from there.
+                self.pending_send = true;
+                return;
+            }
+            let planned = calls[index].clone();
+            self.pending_plan = Some((calls, index));
+            // A broken block never reaches a tool: the reason goes back to the model.
+            if !planned.call.valid {
+                let reason = planned
+                    .denial
+                    .clone()
+                    .unwrap_or_else(|| "tool call tidak sah".to_string());
+                self.note(format!("tool call dilewati: {reason}"));
+                self.session
+                    .push_tool_result(agent::denial_message(&reason));
+                index += 1;
+                continue;
+            }
+            if planned.needs_approval && !self.approve_all {
+                self.rows.push(Row::Prompt {
+                    name: planned.call.name.clone(),
+                    args: short_args(&planned.call.arguments),
+                    preview: planned.preview.clone().unwrap_or_default(),
+                });
+                return;
+            }
+            self.spawn_tool(planned, index, tx);
+            return;
+        }
+    }
+
+    fn spawn_tool(&mut self, planned: Planned, index: usize, tx: &UnboundedSender<StreamEvent>) {
+        self.rows.push(Row::Tool {
+            name: planned.call.name.clone(),
+            args: short_args(&planned.call.arguments),
+            status: ToolStatus::Running,
+            duration_s: 0.0,
+        });
+        self.tool_started = Some(Instant::now());
+        let gen = self.stream_gen;
+        let agent = Agent::new(self.agent.mode, self.agent.ctx.clone());
+        let tx = tx.clone();
+        tokio::spawn(async move {
+            let (text, ok) = agent::run_planned(&agent, &planned);
+            let message = if ok {
+                agent::result_message(&planned.call.name, &strip_result_tags(&text))
+            } else {
+                agent::denial_message(&strip_result_tags(&text))
+            };
+            let _ = tx.send(StreamEvent::ToolDone {
+                gen,
+                name: planned.call.name.clone(),
+                ok,
+                message,
+                index,
+            });
+        });
+    }
+
+    pub async fn on_tool_done(
+        &mut self,
+        name: String,
+        ok: bool,
+        message: Message,
+        tx: &UnboundedSender<StreamEvent>,
+    ) {
+        let duration_s = self
+            .tool_started
+            .map(|t| t.elapsed().as_secs_f64())
+            .unwrap_or(0.0);
+        self.tool_started = None;
+        for row in self.rows.iter_mut().rev() {
+            if let Row::Tool {
+                name: n,
+                args: _,
+                status,
+                duration_s: d,
+            } = row
+            {
+                if *n == name && *status == ToolStatus::Running {
+                    *status = if ok {
+                        ToolStatus::Ok
+                    } else {
+                        ToolStatus::Failed
+                    };
+                    *d = duration_s;
+                    break;
+                }
+            }
+        }
+        self.session.push_tool_result(message);
+        let index = self.pending_plan.as_ref().map(|(_, i)| *i + 1).unwrap_or(0);
+        self.advance_plan(index, tx).await;
+    }
+
+    /// Swap the streamed rows for the visible text once the call blocks are known.
+    fn replace_streamed_rows(&mut self, visible: &str) {
+        while matches!(
+            self.rows.last(),
+            Some(Row::Assistant(_)) | Some(Row::Reasoning(_))
+        ) {
+            self.rows.pop();
+        }
+        if !visible.trim().is_empty() {
+            self.rows.push(Row::Assistant(visible.to_string()));
+        }
+    }
+
+    async fn deny_current(&mut self, index: usize, tx: &UnboundedSender<StreamEvent>) {
+        self.session
+            .push_tool_result(agent::denial_message("ditolak oleh pengguna"));
+        self.note("ditolak — permintaan tool dibatalkan");
+        self.advance_plan(index + 1, tx).await;
+    }
+
+    fn streamed_text(&self) -> String {
+        self.rows
             .iter()
             .rev()
             .take_while(|r| !matches!(r, Row::User(_) | Row::Summary(_)))
             .filter_map(|r| match r {
                 Row::Assistant(t) => Some(t.clone()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
-        // The streamed text is the model's answer; reasoning is not re-sent.
-        let reasoning: String = self
-            .rows
-            .iter()
-            .rev()
-            .take_while(|r| !matches!(r, Row::User(_) | Row::Summary(_)))
-            .filter_map(|r| match r {
                 Row::Reasoning(t) => Some(t.clone()),
                 _ => None,
             })
             .collect::<Vec<_>>()
             .into_iter()
             .rev()
-            .collect();
-        let _ = reasoning;
-        self.session.push_assistant(&text);
+            .collect::<Vec<_>>()
+            .join("")
     }
 
-    pub fn on_stream_end(&mut self) {
+    pub fn on_stream_end(&mut self, gen: u64) {
+        if gen != self.stream_gen {
+            return;
+        }
         if self.streaming {
-            // Cancelled: keep the partial answer so the next turn builds on it.
-            let text: String = self
-                .rows
-                .iter()
-                .rev()
-                .take_while(|r| !matches!(r, Row::User(_) | Row::Summary(_)))
-                .filter_map(|r| match r {
-                    Row::Assistant(t) => Some(t.clone()),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect();
+            let text = self.streamed_text();
             self.session.push_assistant(&text);
             self.note("dibatalkan — sesi tetap jalan, ketik lagi");
         }
@@ -302,15 +513,19 @@ impl App {
     }
 
     pub fn cancel_stream(&mut self) {
-        // Stop the network task first, then close out the turn while `streaming` is
-        // still true, so the partial answer and the note are kept.
         if let Some(handle) = self.stream_task.take() {
             handle.abort();
         }
-        self.on_stream_end();
+        // Retire the generation: anything the aborted task already queued is stale.
+        self.stream_gen += 1;
+        if self.streaming {
+            let text = self.streamed_text();
+            self.session.push_assistant(&text);
+            self.note("dibatalkan — sesi tetap jalan, ketik lagi");
+        }
+        self.streaming = false;
     }
 
-    /// Context usage for the status bar: estimated tokens over n_ctx.
     pub fn context_used(&self) -> usize {
         self.session.context_used_estimate()
     }
@@ -318,4 +533,19 @@ impl App {
     pub fn ctx_total(&self) -> Option<u64> {
         self.session.n_ctx()
     }
+}
+
+fn short_args(args: &serde_json::Value) -> String {
+    let s = args.to_string();
+    if s.chars().count() > 60 {
+        format!("{}…", s.chars().take(60).collect::<String>())
+    } else {
+        s
+    }
+}
+
+/// Remove the result tags for the row display.
+fn strip_result_tags(text: &str) -> String {
+    text.replace(agent::RESULT_OPEN, "")
+        .replace(agent::RESULT_CLOSE, "")
 }
