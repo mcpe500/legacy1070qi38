@@ -1,0 +1,122 @@
+name: client
+
+on:
+  push:
+    branches: [main]
+    tags: ['client-v*']
+    paths: ['client/**', '.github/workflows/client.yml']
+  pull_request:
+    paths: ['client/**', '.github/workflows/client.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client
+      - name: cargo fmt --check
+        run: cargo fmt --check --manifest-path client/Cargo.toml
+      - name: cargo clippy
+        run: cargo clippy --manifest-path client/Cargo.toml --workspace --all-targets -- -D warnings
+      - name: cargo test
+        run: cargo test --manifest-path client/Cargo.toml --workspace
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            apt: musl-tools
+          # macos-14/macos-13 labels are rejected by this repo's runner
+          # allocator ("configuration not supported"): macos-15 is the only
+          # hosted mac label it will schedule. Both mac targets build there:
+          # aarch64 natively, x86_64 as a pure-Rust cross target (no C deps).
+          - target: aarch64-apple-darwin
+            os: macos-15
+          - target: x86_64-apple-darwin
+            os: macos-15
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install musl toolchain
+        if: matrix.apt != ''
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client
+      - name: Build
+        run: cargo build --release --target ${{ matrix.target }} --manifest-path client/Cargo.toml
+
+      - name: Stage asset with target-suffixed name
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          ext=""
+          if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; fi
+          cp "client/target/${{ matrix.target }}/release/kiro-client${ext}" "dist/kiro-client-${{ matrix.target }}${ext}"
+          cd dist
+          sha256sum kiro-client-${{ matrix.target }}${ext} > SHA256SUMS
+          ls -l
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kiro-client-${{ matrix.target }}
+          if-no-files-found: error
+          path: dist/
+
+  sha256sums:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Combine checksums
+        working-directory: artifacts
+        run: |
+          cat SHA256SUMS 2>/dev/null || true
+          sha256sum kiro-client* > SHA256SUMS.all
+          mv SHA256SUMS.all SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kiro-client-SHA256SUMS
+          path: artifacts/SHA256SUMS
+          if-no-files-found: error
+
+  release:
+    needs: [build, sha256sums]
+    if: startsWith(github.ref, 'refs/tags/client-v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+      - name: Publish release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-files/kiro-client-*
+            release-files/SHA256SUMS
+          fail_on_unmatched_files: true
