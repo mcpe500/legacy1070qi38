@@ -1,12 +1,16 @@
 //! qwen38-client: terminal client for qwen38-engine.
 //!
-//! F1 adds chat, set-server, and stats. Without a subcommand the CLI opens the chat
-//! session (asking for the URL once when no server is saved yet).
+//! F2a: the default session is now a full-screen TUI (transcript, input, status bar).
+//! `--plain` keeps the F1 line-based REPL, and is what runs when stdout is not a
+//! terminal (pipes, tests, CI).
 
 mod commands;
+mod session;
+mod tui;
 mod ui;
 
 use clap::{Parser, Subcommand};
+use std::io::IsTerminal;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser, Debug)]
@@ -98,19 +102,28 @@ async fn main() {
             max_tokens,
             no_reuse,
         }) => {
-            commands::chat::run(
-                commands::chat::Options {
-                    temperature: temp,
-                    max_tokens,
-                    reuse_cache: !no_reuse,
-                },
-                None,
-            )
-            .await
+            let options = commands::chat::Options {
+                temperature: temp,
+                max_tokens,
+                reuse_cache: !no_reuse,
+            };
+            chat_entry(options, cli.plain).await
         }
         Some(Command::Stats { watch }) => commands::stats::run(watch).await,
-        None => commands::chat::run(commands::chat::Options::default(), None).await,
+        None => chat_entry(commands::chat::Options::default(), cli.plain).await,
     };
 
     std::process::exit(result);
+}
+
+/// TUI when stdout is a terminal and plain mode was not forced.
+async fn chat_entry(options: commands::chat::Options, plain: bool) -> i32 {
+    let use_tui = !plain && std::io::stdout().is_terminal();
+    if !use_tui {
+        return commands::chat::run(options, None).await;
+    }
+    match commands::chat::session_for_tui(&options).await {
+        Ok(session) => tui::run(tui::app::App::new(session)).await.unwrap_or(1),
+        Err(code) => code,
+    }
 }

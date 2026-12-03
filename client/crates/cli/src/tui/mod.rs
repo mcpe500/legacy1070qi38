@@ -1,0 +1,110 @@
+//! Full-screen TUI (ratatui): transcript, input, status bar.
+//!
+//! The stream runs in a task that pushes events into a channel; the UI loop renders and
+//! handles keys. Esc and Ctrl+C cancel the running generation without losing the session.
+
+pub mod app;
+pub mod ui;
+
+use std::time::Duration;
+
+use crossterm::cursor;
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
+use crossterm::execute;
+use crossterm::terminal::{
+    disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
+};
+use futures_util::StreamExt;
+use ratatui::backend::CrosstermBackend;
+use ratatui::Terminal;
+use tokio::sync::mpsc;
+
+use app::{App, StreamEvent};
+
+/// Run the TUI until the user quits. Returns the process exit code.
+pub async fn run(mut app: App) -> std::io::Result<i32> {
+    enable_raw_mode()?;
+    let mut stdout = std::io::stdout();
+    execute!(stdout, EnterAlternateScreen, cursor::Hide)?;
+    let backend = CrosstermBackend::new(stdout);
+    let mut terminal = Terminal::new(backend)?;
+    terminal.clear()?;
+
+    let (tx, mut rx) = mpsc::unbounded_channel::<StreamEvent>();
+    let result = loop {
+        // A submitted turn starts here: awaiting the request cannot happen in the key
+        // handler, so the flag set there is picked up next.
+        if app.pending_send {
+            app.pending_send = false;
+            match app.session.send().await {
+                Ok(stream) => {
+                    app.streaming = true;
+                    let tx = tx.clone();
+                    let handle = tokio::spawn(async move {
+                        let mut stream = stream;
+                        while let Some(event) = stream.next().await {
+                            let terminal = app::is_terminal_event(&event);
+                            if tx.send(StreamEvent::Chat(event)).is_err() {
+                                break;
+                            }
+                            if terminal {
+                                break;
+                            }
+                        }
+                        let _ = tx.send(StreamEvent::StreamEnd);
+                    });
+                    app.stream_task = Some(handle);
+                }
+                Err(e) => {
+                    app.session.pop_user();
+                    app.streaming = false;
+                    app.note(format!("permintaan gagal: {e}"));
+                    app.note(format!("langkah: {}", e.next_step()));
+                    let _ = tx.send(StreamEvent::StreamEnd);
+                }
+            }
+        }
+
+        terminal.draw(|f| ui::draw(f, &mut app))?;
+
+        tokio::select! {
+            maybe = rx.recv() => match maybe {
+                Some(StreamEvent::Submit) => {}
+                Some(StreamEvent::Chat(event)) => app.on_chat_event(event),
+                Some(StreamEvent::StreamEnd) => app.on_stream_end(),
+                None => {}
+            },
+            key = poll_key() => {
+                if let Some(k) = key? {
+                    if app.on_key(k, &tx).await? {
+                        break 0;
+                    }
+                }
+            }
+        }
+    };
+
+    disable_raw_mode()?;
+    execute!(terminal.backend_mut(), LeaveAlternateScreen, cursor::Show)?;
+    terminal.show_cursor()?;
+    Ok(result)
+}
+
+/// Poll the keyboard so a redraw can happen between keys.
+async fn poll_key() -> std::io::Result<Option<KeyEvent>> {
+    if event::poll(Duration::from_millis(50)).map_err(std::io::Error::other)? {
+        if let Event::Key(key) = event::read().map_err(std::io::Error::other)? {
+            return Ok(Some(key));
+        }
+    }
+    Ok(None)
+}
+
+pub fn is_submit(key: &KeyEvent) -> bool {
+    key.code == KeyCode::Enter && key.modifiers.is_empty()
+}
+
+pub fn is_cancel(key: &KeyEvent) -> bool {
+    matches!(key.code, KeyCode::Esc)
+        || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
+}
