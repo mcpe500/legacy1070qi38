@@ -4,8 +4,10 @@
 //! `--plain` keeps the F1 line-based REPL, and is what runs when stdout is not a
 //! terminal (pipes, tests, CI).
 
+mod agent;
 mod commands;
 mod session;
+mod tools;
 mod tui;
 mod ui;
 
@@ -123,7 +125,10 @@ async fn chat_entry(options: commands::chat::Options, plain: bool) -> i32 {
         return commands::chat::run(options, None).await;
     }
     match commands::chat::session_for_tui(&options).await {
-        Ok(session) => tui::run(tui::app::App::new(session)).await.unwrap_or(1),
+        Ok(mut session) => {
+            session.seed_system_prompt();
+            tui::run(tui::app::App::new(session)).await.unwrap_or(1)
+        }
         Err(code) => code,
     }
 }
