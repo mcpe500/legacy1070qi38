@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Getting started | legacy1070qi38</title>
+<meta name="description" content="From zero to chat: requirements, build, model, run the server.">
+<meta property="og:image" content="https://mcpe500.github.io/legacy1070qi38/assets/og-card.png">
+<meta name="theme-color" content="#0E110F">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="wrap top">
+  <a href="../" aria-label="legacy1070qi38, home"><img src="../assets/logo.svg" alt="legacy1070qi38: Old Hardware, New Intelligence" width="1000" height="256"></a>
+  <nav aria-label="Main">
+    <a href="../#start">Start</a>
+    <a href="./" aria-current="page">Docs</a>
+    <a href="https://github.com/mcpe500/legacy1070qi38">GitHub</a>
+  </nav>
+</header>
+<div class="wrap doc">
+  <aside><nav aria-label="Docs"><ul><li><a href="index.html">Overview</a></li><li><a href="getting-started.html" aria-current="page">Getting started</a></li><li><a href="api.html">Server API</a></li><li><a href="client.html">Terminal client</a></li><li><a href="benchmark.html">Benchmark</a></li></ul></nav></aside>
+  <main id="content">
+
+    <h1>Getting started</h1>
+    <p>Four steps on one machine. Rough times: ggml about 20 minutes, the engine a few minutes more, the model depends on your connection (5.99 GB).</p>
+
+    <h2 id="requirements">Requirements</h2>
+    <div class="scroll" tabindex="0" role="region" aria-label="Table"><table class="tbl"><thead><tr><th scope="col">Component</th><th scope="col">Reference version (used for every number)</th><th scope="col">Minimum</th></tr></thead><tbody><tr><td>GPU</td><td>GTX 1070 Ti 8 GB (SM 6.1)</td><td>Pascal SM 6.1 or newer. The numbers only apply to this card.</td></tr><tr><td>NVIDIA driver</td><td>580.178.04</td><td>one that supports CUDA 12.x</td></tr><tr><td>CUDA Toolkit</td><td>12.6.85 (<code>/usr/local/cuda-12.6</code>)</td><td>12.x with <code>sm_61</code> support</td></tr><tr><td>OS</td><td>Ubuntu 22.04.5 LTS</td><td>Linux x86-64</td></tr><tr><td>CPU</td><td>Ryzen 5 2400G, AVX2 and FMA</td><td>AVX2</td></tr><tr><td>RAM</td><td>16 GB</td><td>16 GB (engine budget 14.2 GB)</td></tr><tr><td>Disk</td><td>about 8 GB</td><td>about 8 GB for Bonsai 2.5 and the 1.4 GB 102K state; another 17 GB for Qwen</td></tr><tr><td>Build tools</td><td>CMake 4.4, Ninja 1.13, g++ 11.4, git 2.34</td><td>CMake 3.20, Ninja, g++ 11</td></tr><tr><td>Python</td><td>3.10 (bench and test scripts, no pip packages)</td><td>3.8</td></tr></tbody></table></div>
+    <pre tabindex="0"><code>sudo apt install build-essential cmake ninja-build git python3 curl
+# the CUDA Toolkit is installed separately: developer.nvidia.com</code></pre>
+    <p><code>scripts/setup.sh</code> checks CUDA, driver, CPU, RAM and tools, and writes a report to <code>docs/setup-report.md</code>.</p>
+
+    <h2 id="build">1. Clone and build</h2>
+    <pre tabindex="0"><code>git clone --recurse-submodules --shallow-submodules https://github.com/mcpe500/legacy1070qi38.git
+cd legacy1070qi38
+
+# a) ggml from the engine/llama.cpp submodule, once (about 20 minutes)
+cmake -S engine/llama.cpp -B engine/llama.cpp/build-iso3 \
+  -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=61 -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF \
+  -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
+cmake --build engine/llama.cpp/build-iso3 -j4
+
+# b) the engine
+cd qwen38-engine
+cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release \
+  -DLLAMA_SRC=&quot;$PWD/../engine/llama.cpp&quot; -DLLAMA_BUILD=&quot;$PWD/../engine/llama.cpp/build-iso3&quot;
+ninja -C build -j4
+scripts/sass_gate.sh</code></pre>
+    <p>Always use <code>-j4</code>; it is a project rule. <code>sass_gate.sh</code> must PASS: the IDP.4A instruction is present and there is no half-precision arithmetic. The <code>-DLLAMA_BUILD_UI=OFF</code> and <code>-DLLAMA_USE_PREBUILT_UI=OFF</code> options skip the llama.cpp WebUI asset download, which fails in a shallow clone.</p>
+
+    <h2 id="model">2. Download the model</h2>
+    <pre tabindex="0"><code>scripts/get_models.sh                   # Ternary Bonsai 2.5 27B PTQ1_0 (5.99 GB) + sha256 check
+scripts/get_models.sh bonsai25-mtp      # Bonsai 2.5 with the bundled MTP head (6.23 GB)
+scripts/get_models.sh qwen              # Qwen3.8-27B UD-Q4_K_M (16.56 GB), hybrid CPU/GPU reference model</code></pre>
+    <p>Downloads resume if interrupted. Files go to <code>~/models/...</code>; change that with <code>MODELS=</code>. Set <code>HF_TOKEN</code> if Hugging Face needs a token.</p>
+
+    <h2 id="run">3. Run the server</h2>
+    <pre tabindex="0"><code>MODEL=&quot;$HOME/models/27b-bonsai-2.5/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf&quot; \
+  scripts/serve.sh --gpu-layers auto --ctx 32768</code></pre>
+    <p><code>serve.sh</code> starts the engine under <code>taskset -c 0-3</code> and refuses to start while <code>llama-server</code> or another engine is running. Extra arguments go to the engine: <code>--ctx</code>, <code>--gpu-layers</code>, <code>--mtp-steps</code>, <code>--state-save</code>, <code>--state-load</code>, <code>--port</code>, <code>--host</code>. Change the port with <code>PORT=9000</code>.</p>
+    <p>At 102K context, peak VRAM is 7,261 MiB against a cap of 7,373 MiB (<a href="benchmark.html">benchmark</a>).</p>
+
+    <h2 id="check">4. Check it</h2>
+    <pre tabindex="0"><code>curl http://127.0.0.1:8080/health
+# {&quot;status&quot;:&quot;ok&quot;,&quot;busy&quot;:false}
+
+curl -N http://127.0.0.1:8080/v1/chat/completions \
+  -d &#x27;{&quot;messages&quot;:[{&quot;role&quot;:&quot;user&quot;,&quot;content&quot;:&quot;Explain a hash map in two sentences.&quot;}],&quot;stream&quot;:true}&#x27;</code></pre>
+    <p>Open <code>http://127.0.0.1:8080/</code> in a browser for the built-in WebUI, or use the <a href="client.html">terminal client</a>.</p>
+
+    <h2 id="network">From another machine</h2>
+    <p>The server listens on <code>127.0.0.1</code>. <code>--host 0.0.0.0</code> opens it to the network, and this version has <strong>no authentication</strong>. Use it only on a network you trust. API keys are in progress in <a href="https://github.com/mcpe500/legacy1070qi38/pull/90">PR #90</a>.</p>
+
+    <h2 id="troubleshooting">If it fails</h2>
+    <table class="tbl"><tbody>
+      <tr><th scope="row">The server will not start</th><td><code>serve.sh</code> stops when <code>llama-server</code> or another engine is running. Stop it first.</td></tr>
+      <tr><th scope="row">The reply stops at once on raw text</th><td>Bonsai 2.5 is trained for chat. Use the chat endpoint, or the ChatML template with <code>--parse-special</code>.</td></tr>
+      <tr><th scope="row"><code>context_length_exceeded</code></th><td>The prompt is longer than <code>--ctx</code>. Raise <code>--ctx</code> or shorten the prompt.</td></tr>
+      <tr><th scope="row"><code>sass_gate.sh</code> fails</th><td>The build did not target <code>sm_61</code>, or the dp4a instruction is missing. Rebuild with <code>-DCMAKE_CUDA_ARCHITECTURES=61</code>.</td></tr>
+    </tbody></table>
+
+  </main>
+</div>
+<div class="edge" aria-hidden="true"></div>
+<footer class="wrap"><p>These docs follow the code on <code>main</code>. If your server behaves differently, the code is right: <a href="https://github.com/mcpe500/legacy1070qi38/issues">open an issue</a>.</p></footer>
+</body>
+</html>

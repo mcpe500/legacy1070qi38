@@ -14,7 +14,7 @@
 
 /* hero: one statement, set large, lines pushed off a shared left edge like pins off a connector */
 .hero { padding: clamp(2rem, 6vw, 4.5rem) 0 clamp(1.5rem, 4vw, 3rem); }
-.hero h1 { font-size: clamp(2.7rem, 10.5vw, 7rem); line-height: .94; font-weight: 800; letter-spacing: -.012em; margin: 0 0 1.4rem; }
+.hero h1 { font-size: clamp(2.3rem, 8.6vw, 5.8rem); line-height: .94; font-weight: 800; letter-spacing: -.012em; margin: 0 0 1.4rem; }
 .hero h1 span { display: block; }
 .hero h1 span:nth-child(2) { padding-left: .55em; }
 .hero h1 span:nth-child(3) { padding-left: .12em; }

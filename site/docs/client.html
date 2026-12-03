@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Client terminal | legacy1070qi38</title>
-<meta name="description" content="qwen38-client: unduh, hubungkan ke server, perintah.">
+<title>Terminal client | legacy1070qi38</title>
+<meta name="description" content="qwen38-client: download, connect to a server, commands.">
 <meta property="og:image" content="https://mcpe500.github.io/legacy1070qi38/assets/og-card.png">
 <meta name="theme-color" content="#0E110F">
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
@@ -12,37 +12,37 @@
 <link rel="stylesheet" href="../site.css">
 </head>
 <body>
-<a class="skip" href="#isi">Langsung ke isi</a>
+<a class="skip" href="#content">Skip to content</a>
 <header class="wrap top">
-  <a href="../" aria-label="legacy1070qi38, beranda"><img src="../assets/logo.svg" alt="legacy1070qi38: Old Hardware, New Intelligence" width="1000" height="256"></a>
-  <nav aria-label="Utama">
-    <a href="../#mulai">Mulai</a>
-    <a href="./" aria-current="page">Dokumen</a>
+  <a href="../" aria-label="legacy1070qi38, home"><img src="../assets/logo.svg" alt="legacy1070qi38: Old Hardware, New Intelligence" width="1000" height="256"></a>
+  <nav aria-label="Main">
+    <a href="../#start">Start</a>
+    <a href="./" aria-current="page">Docs</a>
     <a href="https://github.com/mcpe500/legacy1070qi38">GitHub</a>
   </nav>
 </header>
 <div class="wrap doc">
-  <aside><nav aria-label="Dokumen"><ul><li><a href="index.html">Ringkasan</a></li><li><a href="mulai.html">Mulai</a></li><li><a href="api.html">API server</a></li><li><a href="client.html" aria-current="page">Client terminal</a></li><li><a href="benchmark.html">Benchmark</a></li></ul></nav></aside>
-  <main id="isi">
+  <aside><nav aria-label="Docs"><ul><li><a href="index.html">Overview</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="api.html">Server API</a></li><li><a href="client.html" aria-current="page">Terminal client</a></li><li><a href="benchmark.html">Benchmark</a></li></ul></nav></aside>
+  <main id="content">
 
-    <h1>Client terminal</h1>
-    <p>Satu binary, tanpa runtime, tanpa berkas konfigurasi yang harus diedit. Sumber dan daftar lengkap ada di folder <a href="https://github.com/mcpe500/legacy1070qi38/tree/main/client"><code>client/</code></a>.</p>
-    <h2 id="unduh">Unduh</h2>
-    <div class="scroll" tabindex="0" role="region" aria-label="Tabel"><table class="tbl"><thead><tr><th scope="col">Sistem</th><th scope="col">Berkas</th></tr></thead><tbody><tr><td>Windows x86_64</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-pc-windows-msvc.exe"><code>qwen38-client-x86_64-pc-windows-msvc.exe</code></a></td></tr><tr><td>Linux x86_64 (static)</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-unknown-linux-musl"><code>qwen38-client-x86_64-unknown-linux-musl</code></a></td></tr><tr><td>macOS Apple Silicon</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-aarch64-apple-darwin"><code>qwen38-client-aarch64-apple-darwin</code></a></td></tr><tr><td>macOS Intel</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-apple-darwin"><code>qwen38-client-x86_64-apple-darwin</code></a></td></tr><tr><td>Checksum</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/SHA256SUMS"><code>SHA256SUMS</code></a></td></tr></tbody></table></div>
+    <h1>Terminal client</h1>
+    <p>One binary, no runtime, no config file to edit. Source and the full reference are in the <a href="https://github.com/mcpe500/legacy1070qi38/tree/main/client"><code>client/</code></a> folder.</p>
+    <h2 id="download">Download</h2>
+    <div class="scroll" tabindex="0" role="region" aria-label="Table"><table class="tbl"><thead><tr><th scope="col">System</th><th scope="col">File</th></tr></thead><tbody><tr><td>Windows x86_64</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-pc-windows-msvc.exe"><code>qwen38-client-x86_64-pc-windows-msvc.exe</code></a></td></tr><tr><td>Linux x86_64 (static)</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-unknown-linux-musl"><code>qwen38-client-x86_64-unknown-linux-musl</code></a></td></tr><tr><td>macOS Apple Silicon</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-aarch64-apple-darwin"><code>qwen38-client-aarch64-apple-darwin</code></a></td></tr><tr><td>macOS Intel</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-apple-darwin"><code>qwen38-client-x86_64-apple-darwin</code></a></td></tr><tr><td>Checksums</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/SHA256SUMS"><code>SHA256SUMS</code></a></td></tr></tbody></table></div>
     <pre tabindex="0"><code>sha256sum -c --ignore-missing SHA256SUMS      # macOS: shasum -a 256 -c --ignore-missing SHA256SUMS</code></pre>
-    <p class="warn">Binary belum ditandatangani. Windows SmartScreen dan macOS Gatekeeper memperingatkan pada kali pertama; pilih "Run anyway" atau Open With yang sesuai. Tidak ada installer. Di Linux dan macOS jalankan <code>chmod +x</code> dulu.</p>
-    <h2 id="hubung">Hubungkan</h2>
-    <pre tabindex="0"><code>qwen38-client set-server http://127.0.0.1:8080   # tes koneksi, lalu simpan profil
-qwen38-client doctor                              # cek URL, server, key, model, konteks
-qwen38-client                                     # sesi chat</code></pre>
-    <p><code>doctor</code> keluar dengan kode 0 kalau siap, 1 untuk masalah koneksi atau konfigurasi, 2 untuk autentikasi.</p>
-    <h2 id="perintah">Perintah</h2>
-    <div class="scroll" tabindex="0" role="region" aria-label="Tabel"><table class="tbl"><thead><tr><th scope="col">Perintah</th><th scope="col">Fungsi</th></tr></thead><tbody><tr><td><code>qwen38-client</code></td><td>sesi chat; kalau belum ada server, minta URL sekali lalu simpan</td></tr><tr><td><code>qwen38-client -p "pertanyaan" [--output json]</code></td><td>satu prompt, satu jawaban, keluar; exit 0 sukses, 1 koneksi atau config, 2 auth</td></tr><tr><td><code>qwen38-client chat [--temp T] [--max-tokens N] [--no-reuse]</code></td><td>REPL streaming; Ctrl+C membatalkan generasi, sesi jalan terus</td></tr><tr><td><code>qwen38-client stats [--watch]</code></td><td>tabel <code>/v1/stats</code>; <code>--watch</code> menyegarkan tiap 2 detik</td></tr><tr><td><code>/compact</code>, <code>/context</code>, <code>/report</code>, <code>/resume</code></td><td>pangkas konteks (75% ke 35% dari <code>n_ctx</code>), rincian token, laporan sesi, lanjutkan sesi terakhir</td></tr></tbody></table></div>
-    <p>Daftar slash command, skill (<code>SKILL.md</code>) dan server MCP ada di <a href="https://github.com/mcpe500/legacy1070qi38/blob/main/client/README.md"><code>client/README.md</code></a>.</p>
+    <p class="warn">The binary is unsigned. Windows SmartScreen and macOS Gatekeeper warn the first time; choose "Run anyway" or the matching Open With option. There is no installer. On Linux and macOS run <code>chmod +x</code> first.</p>
+    <h2 id="connect">Connect</h2>
+    <pre tabindex="0"><code>qwen38-client set-server http://127.0.0.1:8080   # test the connection, then save the profile
+qwen38-client doctor                              # check URL, server, key, model, context
+qwen38-client                                     # chat session</code></pre>
+    <p><code>doctor</code> exits with 0 when ready, 1 for a connection or config problem, and 2 for an authentication problem.</p>
+    <h2 id="commands">Commands</h2>
+    <div class="scroll" tabindex="0" role="region" aria-label="Table"><table class="tbl"><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>qwen38-client</code></td><td>chat session; if no server is set, asks for the URL once and saves it</td></tr><tr><td><code>qwen38-client -p "question" [--output json]</code></td><td>one prompt, one answer, then exit; exit 0 on success, 1 for connection or config, 2 for auth</td></tr><tr><td><code>qwen38-client chat [--temp T] [--max-tokens N] [--no-reuse]</code></td><td>streaming REPL; Ctrl+C cancels the generation and the session continues</td></tr><tr><td><code>qwen38-client stats [--watch]</code></td><td>table of <code>/v1/stats</code>; <code>--watch</code> refreshes every 2 seconds</td></tr><tr><td><code>/compact</code>, <code>/context</code>, <code>/report</code>, <code>/resume</code></td><td>trim the context (75% down to 35% of <code>n_ctx</code>), token breakdown, session report, resume the last session</td></tr></tbody></table></div>
+    <p>The slash commands, skills (<code>SKILL.md</code>) and MCP servers are listed in <a href="https://github.com/mcpe500/legacy1070qi38/blob/main/client/README.md"><code>client/README.md</code></a>.</p>
 
   </main>
 </div>
 <div class="edge" aria-hidden="true"></div>
-<footer class="wrap"><p>Dokumen ini mengikuti kode di <code>main</code>. Kalau berbeda dengan perilaku server Anda, kodenya yang benar: <a href="https://github.com/mcpe500/legacy1070qi38/issues">buka issue</a>.</p></footer>
+<footer class="wrap"><p>These docs follow the code on <code>main</code>. If your server behaves differently, the code is right: <a href="https://github.com/mcpe500/legacy1070qi38/issues">open an issue</a>.</p></footer>
 </body>
 </html>
