@@ -7,7 +7,10 @@
 mod agent;
 mod commands;
 mod context;
+mod mcp;
+mod memory;
 mod session;
+mod skills;
 mod tools;
 mod tui;
 mod ui;
@@ -127,7 +130,8 @@ async fn chat_entry(options: commands::chat::Options, plain: bool) -> i32 {
     }
     match commands::chat::session_for_tui(&options).await {
         Ok(mut session) => {
-            session.seed_system_prompt();
+            session.start_mcp().await;
+            session.seed_system_prompt().await;
             tui::run(tui::app::App::new(session)).await.unwrap_or(1)
         }
         Err(code) => code,

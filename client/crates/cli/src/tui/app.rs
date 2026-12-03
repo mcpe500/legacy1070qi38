@@ -1,6 +1,5 @@
 //! TUI state: transcript rows, streaming, the permission prompt, and the tool plan.
 
-use std::path::PathBuf;
 use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -82,6 +81,11 @@ pub struct App {
     pub pending_compact: bool,
     /// set by /state save: the main loop calls the engine endpoint
     pub pending_state_save: bool,
+    /// `/mcp` asked for the server status; printed in the UI loop.
+    pub pending_mcp: bool,
+    /// `/quit` was asked: the report is on screen, the next key closes the app.
+    /// Without this the screen is torn down before the report is ever drawn.
+    pub quit_pending: bool,
     pub streaming: bool,
     pub live_tok_s: Option<f64>,
     pub prefill: Option<(u64, u64)>,
@@ -98,9 +102,14 @@ pub struct App {
 
 impl App {
     pub fn new(session: Session) -> Self {
-        let workdir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let workdir = session.workdir.clone();
         let out_dir = kiro_core::profile::config_dir().unwrap_or_else(|_| workdir.clone());
-        let ctx = Ctx { workdir, out_dir };
+        let ctx = Ctx {
+            workdir,
+            out_dir,
+            skills: session.skills.clone(),
+            mcp: Some(session.mcp.clone()),
+        };
         let agent = Agent::new(Mode::Ask, ctx);
         let mut session = session;
         session.report.start_clock();
@@ -113,6 +122,8 @@ impl App {
             pending_plan: None,
             pending_compact: false,
             pending_state_save: false,
+            pending_mcp: false,
+            quit_pending: false,
             streaming: false,
             live_tok_s: None,
             prefill: None,
@@ -136,10 +147,11 @@ impl App {
         key: KeyEvent,
         tx: &UnboundedSender<StreamEvent>,
     ) -> std::io::Result<bool> {
-        eprintln!(
-            "DBG on_key {key:?} streaming={} pending_send={}",
-            self.streaming, self.pending_send
-        );
+        // After /quit the report is on screen: any key closes, so it stays readable.
+        if self.quit_pending {
+            self.should_quit = true;
+            return Ok(true);
+        }
         // While a permission prompt is up, y/n/a answer it.
         if let Some((calls, index)) = self.pending_plan.clone() {
             if calls.get(index).is_some_and(|p| p.needs_approval) {
@@ -213,7 +225,8 @@ impl App {
         match line.as_str() {
             "/quit" | "/exit" => {
                 self.rows.push(Row::Summary(self.session.report.line()));
-                self.should_quit = true;
+                self.quit_pending = true;
+                self.note("tekan tombol apa pun untuk keluar");
                 return;
             }
             "/clear" => {
@@ -249,9 +262,30 @@ impl App {
                 self.pending_state_save = true;
                 return;
             }
+            "/mcp" => {
+                self.pending_mcp = true;
+                return;
+            }
+            "/skills" => {
+                let lines: Vec<String> = if self.session.skills.is_empty() {
+                    vec!["tidak ada skill yang terdaftar di folder ini".to_string()]
+                } else {
+                    self.session
+                        .skills
+                        .iter()
+                        .map(|skill| {
+                            let desc: String = skill.description.chars().take(90).collect();
+                            format!("{}: {desc}", skill.name)
+                        })
+                        .collect()
+                };
+                for line in lines {
+                    self.note(line);
+                }
+                return;
+            }
             _ => {}
         }
-        eprintln!("DBG submit {line:?}");
         self.rows.push(Row::User(line.clone()));
         self.session.push_user(&line);
         self.pending_send = true;
@@ -461,7 +495,7 @@ impl App {
         let agent = Agent::new(self.agent.mode, self.agent.ctx.clone());
         let tx = tx.clone();
         tokio::spawn(async move {
-            let (text, ok) = agent::run_planned(&agent, &planned);
+            let (text, ok) = agent::run_planned(&agent, &planned).await;
             let message = if ok {
                 agent::result_message(&planned.call.name, &strip_result_tags(&text))
             } else {

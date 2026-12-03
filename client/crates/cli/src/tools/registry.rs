@@ -11,6 +11,8 @@ use std::time::Instant;
 use regex::Regex;
 
 use super::protocol;
+use crate::mcp;
+use crate::skills::{self, Skill};
 use serde_json::Value;
 
 /// Limits from issue #81, "Batas per item". Absolute, they do not grow with n_ctx.
@@ -24,6 +26,10 @@ pub const HANDLE_HEAD: usize = 512;
 pub struct Ctx {
     pub workdir: PathBuf,
     pub out_dir: PathBuf,
+    /// Discovered skills, so the `skill` tool can read a body on demand.
+    pub skills: Vec<Skill>,
+    /// MCP servers started at session start; `None` when no `mcp.json` exists.
+    pub mcp: Option<std::sync::Arc<crate::mcp::McpManager>>,
 }
 
 pub struct ToolResult {
@@ -76,10 +82,38 @@ pub fn execute(name: &str, args: &Value, ctx: &Ctx) -> ToolResult {
         "run_command" => run_command(args, ctx),
         "git_status" => git_status(ctx),
         "git_diff" => git_diff(args, ctx),
+        "skill" => load_skill(args, ctx),
         _ => ToolResult::fail(format!("tool {name} tidak ada.")),
     };
     tracing::debug!("tool {name} took {:?}", started.elapsed());
     result
+}
+
+/// Run one tool, MCP or local. MCP tools are remote, so the call is awaited here;
+/// everything else stays on the synchronous path.
+pub async fn execute_with_mcp(name: &str, args: &Value, ctx: &Ctx) -> ToolResult {
+    if mcp::McpManager::is_mcp_tool(name) {
+        let Some(manager) = &ctx.mcp else {
+            return ToolResult::fail(format!(
+                "tool {name} perlu server MCP, tapi tidak ada mcp.json yang terbaca. \
+                 Setujuannya: buat mcp.json di folder kerja ini, lalu mulai sesi baru."
+            ));
+        };
+        return match manager.call(name, args).await {
+            Ok(text) => {
+                if text.starts_with("DITOLAK") {
+                    ToolResult::fail(text)
+                } else {
+                    ToolResult::ok(text)
+                }
+            }
+            Err(why) => ToolResult::fail(format!(
+                "panggilan MCP {name} gagal: {why}. Setujuannya: cek `kiro-client doctor`, \
+                 lalu ulangi tool yang sama."
+            )),
+        };
+    }
+    execute(name, args, ctx)
 }
 
 fn read_file(args: &Value, ctx: &Ctx) -> ToolResult {
@@ -247,6 +281,30 @@ pub fn diff_text(before: &str, after: &str) -> String {
         }
     }
     out
+}
+
+/// Load the body of one skill by name. The index (names plus descriptions) is already
+/// in the system prompt; only the used skill pays its tokens.
+fn load_skill(args: &Value, ctx: &Ctx) -> ToolResult {
+    let Some(name) = s(args, "name") else {
+        return ToolResult::fail("skill butuh name.");
+    };
+    match skills::find(&ctx.skills, name) {
+        Some(skill) => ToolResult::ok(format!(
+            "--- skill {} (dari {}) ---\n{}",
+            skill.name,
+            skill.path.display(),
+            skills::body(skill)
+        )),
+        None => {
+            let names: Vec<&str> = ctx.skills.iter().map(|s| s.name.as_str()).collect();
+            ToolResult::fail(format!(
+                "skill {name} tidak ada. Setujuannya: pakai salah satu dari [{}], atau /skills \
+                 untuk daftar lengkap.",
+                names.join(", ")
+            ))
+        }
+    }
 }
 
 fn glob_files(args: &Value, ctx: &Ctx) -> ToolResult {
@@ -481,6 +539,7 @@ pub fn system_prompt(workdir: &str, model: &str) -> String {
          edit_file(path, start_line, end_line, new_text) — ganti rentang baris.\n\
          run_command(command, timeout_s?) — perintah shell di folder kerja.\n\
          git_status() dan git_diff(path?) — status dan diff repo.\n\
+         skill(name) — ambil isi penuh sebuah skill sebelum mengikutinya.\n\
          \n\
          Batas: keluaran tool dipotong; isi penuh punya handle. Jangan baca berkas besar \
          sekaligus. Jangan menyentuh berkas di luar folder kerja.",
@@ -496,6 +555,8 @@ mod tests {
         Ctx {
             workdir: dir.to_path_buf(),
             out_dir: dir.join(".handles"),
+            skills: Vec::new(),
+            mcp: None,
         }
     }
 
