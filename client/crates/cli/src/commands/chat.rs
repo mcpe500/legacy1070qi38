@@ -346,6 +346,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
             }
             let (expanded, attachments, notes) =
                 attach::expand_attachments(&line, &session.workdir);
+            session.note_attachments(&attachments);
             echoed.extend(notes);
             if expanded.trim().is_empty() && attachments.is_empty() {
                 continue;

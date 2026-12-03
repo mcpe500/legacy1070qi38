@@ -23,6 +23,8 @@ pub struct Session {
     pub skills: Vec<crate::skills::Skill>,
     /// The project directory the session was opened in.
     pub workdir: PathBuf,
+    /// Attachments this session attached, newest last: `/context` shows the cost.
+    pub attachments: Vec<crate::attach::Attachment>,
     /// MCP servers started at session start.
     pub mcp: std::sync::Arc<crate::mcp::McpManager>,
 }
@@ -54,6 +56,7 @@ impl Session {
             memory: crate::memory::load(&workdir),
             skills: crate::skills::discover(&workdir),
             mcp: crate::mcp::McpManager::empty().into(),
+            attachments: Vec::new(),
             workdir,
         })
     }
@@ -286,6 +289,12 @@ impl Session {
             .sum()
     }
 
+    /// Record the attachments a just-expanded turn attached, so `/context` can
+    /// charge them against the session budget.
+    pub fn note_attachments(&mut self, items: &[crate::attach::Attachment]) {
+        self.attachments.extend(items.iter().cloned());
+    }
+
     /// One line per part of the context, for `/context`: the static prompt, the
     /// turns, and what is left. Estimated tokens, never invented numbers.
     pub fn context_breakdown(&self) -> Vec<String> {
@@ -309,6 +318,9 @@ impl Session {
             format!("cadangan jawaban {margin} token"),
             format!("dipakai {used} token"),
         ];
+        if let Some(line) = self.attachment_note() {
+            out.insert(1, line);
+        }
         match total {
             Some(total) => {
                 let left = total.saturating_sub((used + margin) as u64);
@@ -323,6 +335,34 @@ impl Session {
             None => out.push("server tidak menyebut n_ctx; anggaran memakai estimasi".to_string()),
         }
         out
+    }
+
+    /// The attachments line for `/context`: count, total bytes, and the last few
+    /// labels. None when this session attached nothing.
+    pub fn attachment_note(&self) -> Option<String> {
+        if self.attachments.is_empty() {
+            return None;
+        }
+        let bytes: usize = self.attachments.iter().map(|a| a.bytes).sum();
+        let clipped = self.attachments.iter().filter(|a| a.clipped).count();
+        let labels: Vec<String> = self
+            .attachments
+            .iter()
+            .rev()
+            .take(4)
+            .map(|a| a.label.clone())
+            .collect();
+        Some(format!(
+            "lampiran sesi: {} berkas, {}, terakhir {}{}",
+            self.attachments.len(),
+            crate::attach::fit_bytes(bytes),
+            labels.join(" "),
+            if clipped > 0 {
+                format!(" ({clipped} dipotong)")
+            } else {
+                String::new()
+            }
+        ))
     }
 
     /// The context budget for the current history.

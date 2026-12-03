@@ -512,6 +512,7 @@ impl App {
             return;
         }
         let (text, attachments, notes) = attach::expand_attachments(&line, &self.session.workdir);
+        self.session.note_attachments(&attachments);
         for note in notes {
             self.note(note);
         }
