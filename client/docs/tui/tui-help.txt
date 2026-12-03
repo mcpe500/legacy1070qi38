@@ -1,0 +1,32 @@
+qwen38-client  http://127.0.0.1:18099  Bonsai-2.5-27B  mode izin: tanya
+
+/quit, /exit — keluar, cetak laporan sesi
+
+/clear — buang riwayat giliran
+
+/context — rincian pemakaian token
+
+/compact — pangkas konteks sekarang
+
+/report — laporan sesi
+
+/state save — simpan state di engine
+
+/permission ask|auto|read-only — mode izin tool
+
+/skills — daftar skill terdaftar
+
+/mcp — status server MCP dan tool-nya
+
+/server http://ip:port — ganti server
+
+/init — buat AGENTS.md di folder ini
+
+!perintah — jalankan shell, output masuk konteks
+
+@berkas — lampirkan berkas atau folder ke prompt
+
+/ping — sapa
+
+458/126976 token · 0.4% (+2% untuk jawaban)  kv -  siap  tanya dulu  esc hentikan · ctrl+c keluar
+pesan───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
