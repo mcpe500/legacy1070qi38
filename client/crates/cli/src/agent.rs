@@ -5,7 +5,7 @@
 //! calls run now, which need the user, and which are rejected with a reason the model
 //! can read on the next turn. Both the TUI and the plain REPL drive the same plan.
 
-use kiro_core::chat::Message;
+use qwen38_core::chat::Message;
 
 use crate::tools::policy::{self, Decision, Mode};
 use crate::tools::protocol::{self, ToolCall};
@@ -66,17 +66,14 @@ impl Agent {
         let mut first_ask: Option<usize> = None;
         for call in calls {
             if !call.valid {
-                let error = call
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| "tidak sah".to_string());
+                let error = call.error.clone().unwrap_or_else(|| "invalid".to_string());
                 self.retries += 1;
                 planned.push(Planned {
                     call,
                     needs_approval: false,
                     preview: None,
                     denial: Some(format!(
-                        "{error}. Ulangi dengan satu blok tool call yang lengkap dan JSON sah."
+                        "{error}. Retry with one complete tool call block and valid JSON."
                     )),
                 });
                 continue;
@@ -168,7 +165,7 @@ fn registry_resolve(path: &str) -> std::path::PathBuf {
 /// it once, so the history carries exactly one tool_result message.
 pub async fn run_planned(agent: &Agent, planned: &Planned) -> (String, bool) {
     match &planned.denial {
-        Some(reason) => (format!("DITOLAK: {reason}"), false),
+        Some(reason) => (format!("DENIED: {reason}"), false),
         None => {
             let result =
                 registry::execute_with_mcp(&planned.call.name, &planned.call.arguments, &agent.ctx)
@@ -194,5 +191,5 @@ pub fn strip_result_tags_public(text: &str) -> String {
 
 /// Message pushed back when the model wrote a broken call.
 pub fn denial_message(reason: &str) -> Message {
-    Message::user(format!("{RESULT_OPEN}\nDITOLAK: {reason}\n{RESULT_CLOSE}"))
+    Message::user(format!("{RESULT_OPEN}\nDENIED: {reason}\n{RESULT_CLOSE}"))
 }

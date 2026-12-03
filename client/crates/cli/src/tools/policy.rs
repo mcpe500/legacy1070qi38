@@ -147,12 +147,13 @@ pub fn decide(mode: Mode, name: &str, arguments: &Value, workdir: &Path) -> Deci
             .and_then(Value::as_str)
             .unwrap_or("");
         if command.trim().is_empty() {
-            return Decision::Deny("run_command butuh isi command.".to_string());
+            return Decision::Deny("run_command needs a command.".to_string());
         }
         if let Some(pattern) = destructive_pattern(command) {
             return Decision::Deny(format!(
-                "perintah ini bisa merusak (cocok pola \"{pattern}\"). Setujuannya: jalankan \
-                 sendiri di terminal kalau memang dimaksud, lalu kirim hasilnya ke sesi."
+                "This command can be destructive (matches \"{pattern}\"). Next step: run it \
+                 yourself in the terminal if that is intended, then send the result back \
+                 to the session."
             ));
         }
         if mode == Mode::Ask {

@@ -27,9 +27,9 @@ pub fn search_dirs(workdir: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// `~/.config/kiro-client` on Linux, the OS equivalent elsewhere.
+/// `~/.config/qwen38-client` on Linux, the OS equivalent elsewhere.
 pub fn user_dir() -> Option<PathBuf> {
-    kiro_core::profile::config_dir().ok()
+    qwen38_core::profile::config_dir().ok()
 }
 
 /// Every SKILL.md under the search folders, one level deep (`<dir>/<name>/SKILL.md`).
@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn front_matter_and_body_are_split() {
-        let dir = std::env::temp_dir().join(format!("kiro-skill-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qwen38-skill-{}", std::process::id()));
         let path = dir.join("brand-design").join("SKILL.md");
         write(
             &path,
@@ -178,7 +178,7 @@ mod tests {
 
     #[test]
     fn a_folder_name_stands_in_for_a_missing_name() {
-        let dir = std::env::temp_dir().join(format!("kiro-skill2-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qwen38-skill2-{}", std::process::id()));
         let path = dir.join("antialgorithm").join("SKILL.md");
         write(
             &path,

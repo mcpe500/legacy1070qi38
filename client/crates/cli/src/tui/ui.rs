@@ -41,7 +41,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
     let server = app.session.client.base_url().to_string();
     let text = Line::from(vec![
         Span::styled(
-            "kiro-client",
+            "qwen38-client",
             Style::default().fg(GOLD).add_modifier(Modifier::BOLD),
         ),
         Span::raw("  "),

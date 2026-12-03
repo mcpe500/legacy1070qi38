@@ -7,8 +7,8 @@
 
 use std::time::Instant;
 
-use kiro_core::chat::Message;
-use kiro_core::TokenEstimator;
+use qwen38_core::chat::Message;
+use qwen38_core::TokenEstimator;
 
 /// Compact when the estimate plus the reply margin reaches this share of n_ctx.
 pub const COMPACT_AT_PCT: u64 = 75;
@@ -141,10 +141,10 @@ pub fn apply(messages: &mut Vec<Message>, plan: &Plan, summary: &str) {
 /// The summary is one user turn, tagged so the model knows what it is. The tag pieces
 /// are assembled, never written literally (the tool parser must not see them).
 pub fn summary_message(summary: &str) -> Message {
-    let open = concat!("<", "ringkasan_sesi", ">");
-    let close = concat!("</", "ringkasan_sesi", ">");
+    let open = concat!("<", "session_summary", ">");
+    let close = concat!("</", "session_summary", ">");
     Message::user(format!(
-        "{open}\nringkasan sesi sebelumnya:\n{summary}\n{close}"
+        "{open}\nsummary of the earlier session:\n{summary}\n{close}"
     ))
 }
 
@@ -153,23 +153,18 @@ pub fn summary_message(summary: &str) -> Message {
 pub fn summarizer_messages(messages: &[Message], plan: &Plan) -> Vec<Message> {
     let mut transcript = String::new();
     for m in &messages[plan.start..plan.end] {
-        let label = match m.role.as_str() {
-            "user" => "pengguna",
-            "assistant" => "asisten",
-            other => other,
-        };
-        transcript.push_str(&format!("{label}: {}\n", m.content));
+        transcript.push_str(&format!("{}: {}\n", m.role, m.content));
     }
     vec![
         Message::system(
-            "Kamu meringkas percakapan coding untuk melanjutkan sesi. Jawab dalam bahasa \
-             yang dipakai di transkrip."
+            "You summarize a coding conversation so the session can continue. \
+             Answer in the language of the transcript."
                 .to_string(),
         ),
         Message::user(format!(
-            "Ringkas transkrip berikut jadi 300 kata atau kurang. Pertahankan: tujuan \
-             pengguna, keputusan yang sudah diambil, berkas yang disentuh beserta \
-             alasannya, perintah penting, dan hal yang masih terbuka. Transkrip:\n\n\
+            "Summarize the transcript below in 300 words or fewer. Keep: the user's \
+             goal, decisions already taken, files touched and why, important \
+             commands, and what is still open. Transcript:\n\n\
              {transcript}"
         )),
     ]
@@ -331,7 +326,7 @@ mod tests {
         apply(&mut m, &plan, "pengguna memperbaiki klie");
         assert_eq!(m.len(), before - (plan.end - plan.start) + 1);
         assert_eq!(m[0].role, "system");
-        assert!(m[1].content.contains("ringkasan sesi sebelumnya"));
+        assert!(m[1].content.contains("summary of the earlier session"));
     }
 
     #[test]
@@ -343,7 +338,7 @@ mod tests {
         let msgs = summarizer_messages(&m, &plan);
         assert_eq!(msgs.len(), 2);
         assert_eq!(msgs[0].role, "system");
-        assert!(msgs[1].content.contains("pengguna: "));
+        assert!(msgs[1].content.contains("user: "));
         assert!(!msgs[1].content.contains(&m[0].content));
     }
 
