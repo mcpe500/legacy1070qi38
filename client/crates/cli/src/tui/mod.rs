@@ -6,8 +6,6 @@
 pub mod app;
 pub mod ui;
 
-use std::time::Duration;
-
 use crossterm::cursor;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
 use crossterm::execute;
@@ -31,9 +29,36 @@ pub async fn run(mut app: App) -> std::io::Result<i32> {
     terminal.clear()?;
 
     let (tx, mut rx) = mpsc::unbounded_channel::<StreamEvent>();
+    // A blocking read on its own thread: the UI loop must never wait for a key, or it
+    // falls behind the stream and the turn appears to stall.
+    let (key_tx, mut key_rx) = mpsc::unbounded_channel::<KeyEvent>();
+    std::thread::spawn(move || {
+        while let Ok(event) = event::read() {
+            if let Event::Key(key) = event {
+                if key_tx.send(key).is_err() {
+                    break;
+                }
+            }
+        }
+    });
     let result = loop {
+        // Compaction runs between turns, never while a stream is live.
+        if app.pending_compact && !app.streaming {
+            app.pending_compact = false;
+            app.run_compaction().await;
+        }
         // A submitted turn starts here: awaiting the request cannot happen in the key
         // handler, so the flag set there is picked up next.
+        if app.pending_state_save {
+            app.pending_state_save = false;
+            match app.session.client.save_state().await {
+                Ok(line) => app.note(line),
+                Err(e) => {
+                    app.note(format!("simpan state gagal: {e}"));
+                    app.note(format!("langkah: {}", e.next_step()));
+                }
+            }
+        }
         if app.pending_send {
             app.pending_send = false;
             match app.session.send().await {
@@ -87,8 +112,8 @@ pub async fn run(mut app: App) -> std::io::Result<i32> {
                 }
                 None => {}
             },
-            key = poll_key() => {
-                if let Some(k) = key? {
+            key = key_rx.recv() => {
+                if let Some(k) = key {
                     if app.on_key(k, &tx).await? {
                         break 0;
                     }
@@ -101,16 +126,6 @@ pub async fn run(mut app: App) -> std::io::Result<i32> {
     execute!(terminal.backend_mut(), LeaveAlternateScreen, cursor::Show)?;
     terminal.show_cursor()?;
     Ok(result)
-}
-
-/// Poll the keyboard so a redraw can happen between keys.
-async fn poll_key() -> std::io::Result<Option<KeyEvent>> {
-    if event::poll(Duration::from_millis(50)).map_err(std::io::Error::other)? {
-        if let Event::Key(key) = event::read().map_err(std::io::Error::other)? {
-            return Ok(Some(key));
-        }
-    }
-    Ok(None)
 }
 
 pub fn is_submit(key: &KeyEvent) -> bool {
