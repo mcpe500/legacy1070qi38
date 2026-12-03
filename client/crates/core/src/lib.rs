@@ -1,4 +1,4 @@
-//! kiro-core: HTTP+SSE client, profile storage, and connection diagnostics for
+//! qwen38-core: HTTP+SSE client, profile storage, and connection diagnostics for
 //! the qwen38-engine server. Shared with the desktop app (issue #82).
 
 pub mod chat;

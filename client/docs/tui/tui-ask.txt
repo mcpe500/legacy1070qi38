@@ -1,0 +1,32 @@
+qwen38-client  http://127.0.0.1:18099  Bonsai-2.5-27B  mode izin: tanya
+> uji mcp
+
+Aku panggil MCP sekarang.
+
+49041.9 tok/s · prefill 400 token baru dalam 0.0 s · TTFT 0.0 s · kv dipakai ulang 0% · selesai: stop
+
+  izin mcp_fake_echo {"text":"dari engine lambat"}?
+
+
+  [y] terima  [n] tolak  [a] terima semua sesi ini
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+483/126976 token · 0.4% (+2% untuk jawaban)  kv 0%  siap  tanya dulu  esc hentikan · ctrl+c keluar
+pesan───────────────────────────────────────────────────────────────────────────────────────────────────────────────────

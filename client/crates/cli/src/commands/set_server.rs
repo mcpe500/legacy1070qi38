@@ -1,7 +1,7 @@
-//! `kiro-client set-server <url> [--api-key K]`: test the connection, then save.
+//! `qwen38-client set-server <url> [--api-key K]`: test the connection, then save.
 //! Also the interactive fallback when no server is saved yet.
 
-use kiro_core::{profile, EngineClient};
+use qwen38_core::{profile, EngineClient};
 
 use crate::ui;
 

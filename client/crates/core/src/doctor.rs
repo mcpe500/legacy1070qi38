@@ -145,7 +145,7 @@ pub async fn run_with_profile(
         Ok((false, _)) => checks.push(Check::fail(
             "sambungan server",
             "/health menjawab tapi statusnya bukan ok",
-            "Restart engine, lalu ulangi `kiro-client doctor`.",
+            "Restart engine, lalu ulangi `qwen38-client doctor`.",
         )),
         Err(e) => {
             if let Error::Auth { .. } = e {
