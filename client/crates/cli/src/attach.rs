@@ -18,17 +18,24 @@ use std::process::Command;
 pub const MAX_ATTACH_BYTES: usize = 64 * 1024;
 /// How many files one folder attachment may name.
 pub const MAX_FOLDER_ENTRIES: usize = 40;
+/// How many files one wildcard `@src/**` attachment may fetch.
+pub const MAX_GLOB_MATCHES: usize = 20;
 
 /// One attachment: the label shown to the user and the text sent to the model.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Attachment {
     pub label: String,
     pub text: String,
+    /// The raw size of the attached text before clipping.
+    pub bytes: usize,
+    /// Whether the text was cut to stay inside `MAX_ATTACH_BYTES`.
+    pub clipped: bool,
 }
 
-fn clip(text: &str) -> String {
+/// Clip to the budget; the second return says whether a cut happened.
+fn clip(text: &str) -> (String, bool) {
     if text.len() <= MAX_ATTACH_BYTES {
-        return text.to_string();
+        return (text.to_string(), false);
     }
     let head: String = text.chars().take(MAX_ATTACH_BYTES / 2).collect();
     let tail: String = text
@@ -39,7 +46,10 @@ fn clip(text: &str) -> String {
         .into_iter()
         .rev()
         .collect();
-    format!("{head}\n…dipotong: lampiran melebihi {MAX_ATTACH_BYTES} byte.…\n{tail}")
+    (
+        format!("{head}\n…dipotong: lampiran melebihi {MAX_ATTACH_BYTES} byte.…\n{tail}"),
+        true,
+    )
 }
 
 /// Resolve `@token` inside a line into attachments. A token is text that starts
@@ -55,20 +65,41 @@ pub fn expand_attachments(line: &str, workdir: &Path) -> (String, Vec<Attachment
                 continue;
             }
             let full = resolve(workdir, path);
+            if path.contains('*') || path.contains('?') {
+                let (found, clipped, bytes) = glob_attachments(&full, workdir);
+                notes.push(if found.is_empty() {
+                    format!("tidak ada berkas yang cocok dengan @{path}")
+                } else {
+                    format!(
+                        "melampirkan {} berkas cocok @{path} ({}); {clipped} dipotong",
+                        found.len(),
+                        fit_bytes(bytes)
+                    )
+                });
+                attachments.extend(found);
+                continue;
+            }
             match std::fs::metadata(&full) {
                 Ok(meta) if meta.is_dir() => {
                     let listing = folder_listing(&full);
+                    let text = format!("Isi folder {}:\n{listing}", full.display());
+                    let (text, clipped) = clip(&text);
                     attachments.push(Attachment {
+                        bytes: text.len(),
                         label: format!("@{path}"),
-                        text: format!("Isi folder {}:\n{listing}", full.display()),
+                        clipped,
+                        text,
                     });
                     notes.push(format!("melampirkan folder {path}"));
                 }
                 Ok(_) => match std::fs::read_to_string(&full) {
                     Ok(text) => {
+                        let (body, clipped) = clip(&text);
                         attachments.push(Attachment {
+                            bytes: text.len(),
                             label: format!("@{path}"),
-                            text: format!("--- {} ---\n{}", full.display(), clip(&text)),
+                            clipped,
+                            text: format!("--- {} ---\n{body}", full.display()),
                         });
                         notes.push(format!("melampirkan berkas {path}"));
                     }
@@ -108,6 +139,62 @@ fn folder_listing(dir: &Path) -> String {
     out
 }
 
+/// Every file matching a wildcard `@token`, sorted, capped, each clipped like a
+/// plain `@file`. A matched folder comes back as its listing, one attachment.
+fn glob_attachments(pattern: &Path, workdir: &Path) -> (Vec<Attachment>, usize, usize) {
+    let mut paths: Vec<PathBuf> = glob::glob(&pattern.to_string_lossy())
+        .map(|it| it.filter_map(Result::ok).collect())
+        .unwrap_or_default();
+    paths.sort();
+    let mut out = Vec::new();
+    let mut clipped = 0usize;
+    let mut bytes = 0usize;
+    for full in paths.iter().take(MAX_GLOB_MATCHES) {
+        let rel = full
+            .strip_prefix(workdir)
+            .unwrap_or(full)
+            .to_string_lossy()
+            .to_string();
+        let raw: usize;
+        let text = if full.is_dir() {
+            let listing = folder_listing(full);
+            raw = listing.len();
+            format!("Isi folder {}:\n{listing}", full.display())
+        } else {
+            match std::fs::read_to_string(full) {
+                Ok(t) => {
+                    raw = t.len();
+                    format!("--- {} ---\n{t}", full.display())
+                }
+                Err(_) => continue,
+            }
+        };
+        let (text, was_clipped) = clip(&text);
+        bytes += raw;
+        if was_clipped {
+            clipped += 1;
+        }
+        out.push(Attachment {
+            bytes: raw,
+            label: format!("@{rel}"),
+            clipped: was_clipped,
+            text,
+        });
+    }
+    (out, clipped, bytes)
+}
+
+/// `1.2 KB` style, for the note line. Kept coarse: context is precious.
+pub fn fit_bytes(n: usize) -> String {
+    if n < 1024 {
+        format!("{n} B")
+    } else if n < 1024 * 1024 {
+        format!("{:.1} KB", n as f64 / 1024.0)
+    } else {
+        format!("{:.1} MB", n as f64 / (1024.0 * 1024.0))
+    }
+}
+
 fn resolve(workdir: &Path, path: &str) -> PathBuf {
     let p = Path::new(path);
     if p.is_absolute() {
@@ -141,7 +228,8 @@ pub fn run_shell(command: &str, workdir: &Path) -> (String, bool) {
                 "$ {command}\n(keluar {} dalam {took:.1}s)\n",
                 out.status.code().unwrap_or(-1)
             );
-            (format!("{header}{}", clip(&text)), out.status.success())
+            let (body, _) = clip(&text);
+            (format!("{header}{body}"), out.status.success())
         }
         Err(e) => (
             format!("$ {command}\nperintah tidak bisa dijalankan: {e}"),
@@ -308,6 +396,66 @@ mod tests {
             "{:?}",
             attachments
         );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_wildcard_attaches_matching_files_sorted() {
+        let d = dir("glob");
+        std::fs::write(d.join("a.rs"), "AAA").unwrap();
+        std::fs::write(d.join("b.rs"), "BBB").unwrap();
+        std::fs::write(d.join("c.md"), "CCC").unwrap();
+        let (text, attachments, notes) = expand_attachments("lihat @*.rs", &d);
+        assert_eq!(text, "lihat");
+        assert_eq!(attachments.len(), 2, "{attachments:?}");
+        assert!(attachments[0].text.contains("AAA"), "{attachments:?}");
+        assert!(attachments[1].text.contains("BBB"), "{attachments:?}");
+        assert_eq!(attachments[0].bytes, 3);
+        assert!(!attachments[0].clipped);
+        assert!(notes[0].contains("2 berkas cocok"), "{notes:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_wildcard_without_matches_is_a_note_not_a_panic() {
+        let d = dir("globmiss");
+        std::fs::write(d.join("x.md"), "x").unwrap();
+        let (_, attachments, notes) = expand_attachments("lihat @*.rs", &d);
+        assert!(attachments.is_empty());
+        assert!(
+            notes[0].contains("tidak ada berkas yang cocok"),
+            "{notes:?}"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_wildcard_stops_at_the_cap() {
+        let d = dir("globcap");
+        for i in 0..(MAX_GLOB_MATCHES + 5) {
+            std::fs::write(d.join(format!("f{i}.md")), "x").unwrap();
+        }
+        let (_, attachments, notes) = expand_attachments("lihat @*.md", &d);
+        assert_eq!(attachments.len(), MAX_GLOB_MATCHES);
+        assert!(
+            notes[0].contains(&MAX_GLOB_MATCHES.to_string()),
+            "{notes:?}"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_clipped_flag_is_set_only_when_text_was_cut() {
+        let d = dir("clipflag");
+        std::fs::write(d.join("big.txt"), "z".repeat(MAX_ATTACH_BYTES * 2)).unwrap();
+        std::fs::write(d.join("ok.txt"), "kecil").unwrap();
+        let (_, a, _) = expand_attachments("baca @big.txt @ok.txt", &d);
+        assert_eq!(a.len(), 2);
+        let big = a.iter().find(|x| x.label == "@big.txt").unwrap();
+        let ok = a.iter().find(|x| x.label == "@ok.txt").unwrap();
+        assert!(big.clipped);
+        assert_eq!(big.bytes, MAX_ATTACH_BYTES * 2);
+        assert!(!ok.clipped);
         let _ = std::fs::remove_dir_all(&d);
     }
 
