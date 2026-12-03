@@ -39,19 +39,21 @@ pub async fn run(mut app: App) -> std::io::Result<i32> {
             match app.session.send().await {
                 Ok(stream) => {
                     app.streaming = true;
+                    app.stream_gen += 1;
+                    let gen = app.stream_gen;
                     let tx = tx.clone();
                     let handle = tokio::spawn(async move {
                         let mut stream = stream;
                         while let Some(event) = stream.next().await {
                             let terminal = app::is_terminal_event(&event);
-                            if tx.send(StreamEvent::Chat(event)).is_err() {
+                            if tx.send(StreamEvent::Chat { gen, event }).is_err() {
                                 break;
                             }
                             if terminal {
                                 break;
                             }
                         }
-                        let _ = tx.send(StreamEvent::StreamEnd);
+                        let _ = tx.send(StreamEvent::StreamEnd { gen });
                     });
                     app.stream_task = Some(handle);
                 }
@@ -60,7 +62,8 @@ pub async fn run(mut app: App) -> std::io::Result<i32> {
                     app.streaming = false;
                     app.note(format!("permintaan gagal: {e}"));
                     app.note(format!("langkah: {}", e.next_step()));
-                    let _ = tx.send(StreamEvent::StreamEnd);
+                    let gen = app.stream_gen;
+                    let _ = tx.send(StreamEvent::StreamEnd { gen });
                 }
             }
         }
@@ -69,9 +72,19 @@ pub async fn run(mut app: App) -> std::io::Result<i32> {
 
         tokio::select! {
             maybe = rx.recv() => match maybe {
-                Some(StreamEvent::Submit) => {}
-                Some(StreamEvent::Chat(event)) => app.on_chat_event(event),
-                Some(StreamEvent::StreamEnd) => app.on_stream_end(),
+                Some(StreamEvent::Chat { gen, event }) => {
+                    if gen == app.stream_gen {
+                        app.on_chat_event(event);
+                        app.resume_plan(&tx).await;
+                    }
+                }
+                Some(StreamEvent::StreamEnd { gen }) => app.on_stream_end(gen),
+                Some(StreamEvent::ToolDone { gen, name, ok, message, index }) => {
+                    let _ = index;
+                    if gen == app.stream_gen {
+                        app.on_tool_done(name, ok, message, &tx).await;
+                    }
+                }
                 None => {}
             },
             key = poll_key() => {

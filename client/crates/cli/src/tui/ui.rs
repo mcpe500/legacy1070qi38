@@ -10,14 +10,13 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use ratatui::Frame;
 
-use super::app::{App, Row};
+use super::app::{App, Row, ToolStatus};
 
 const SILK: Color = Color::Rgb(0xE6, 0xE8, 0xDE);
 const SILK_DIM: Color = Color::Rgb(0x9D, 0xA3, 0x99);
 const GOLD: Color = Color::Rgb(0xCF, 0xA4, 0x4C);
 const AMBER: Color = Color::Rgb(0xE8, 0x86, 0x3A);
-/// Errors only; used by the diagnostics row F2b adds.
-#[expect(dead_code, reason = "used by the error row once tool failures render")]
+/// Errors only.
 const FAULT: Color = Color::Rgb(0xE4, 0x54, 0x4B);
 
 pub fn draw(f: &mut Frame, app: &mut App) {
@@ -92,6 +91,50 @@ fn draw_transcript(f: &mut Frame, app: &mut App, area: Rect) {
                 text.clone(),
                 Style::default().fg(SILK_DIM),
             ))),
+            Row::Tool {
+                name,
+                args,
+                status,
+                duration_s,
+            } => {
+                let mark = match status {
+                    ToolStatus::Running => "…".to_string(),
+                    ToolStatus::Ok => "ok".to_string(),
+                    ToolStatus::Failed => "gagal".to_string(),
+                };
+                let color = match status {
+                    ToolStatus::Running => SILK_DIM,
+                    ToolStatus::Ok => SILK,
+                    ToolStatus::Failed => FAULT,
+                };
+                lines.push(Line::from(Span::styled(
+                    format!("  tool {name} {args}  [{mark} {duration_s:.1}s]"),
+                    Style::default().fg(color),
+                )));
+            }
+            Row::Prompt {
+                name,
+                args,
+                preview,
+            } => {
+                lines.push(Line::from(Span::styled(
+                    format!("  izin {name} {args}?"),
+                    Style::default().fg(GOLD),
+                )));
+                for l in text_wrap(preview, area.width.saturating_sub(4) as usize)
+                    .into_iter()
+                    .take(12)
+                {
+                    lines.push(Line::from(Span::styled(
+                        format!("    {l}"),
+                        Style::default().fg(SILK_DIM),
+                    )));
+                }
+                lines.push(Line::from(Span::styled(
+                    "  [y] terima  [n] tolak  [a] terima semua sesi ini",
+                    Style::default().fg(GOLD),
+                )));
+            }
             Row::Summary(text) => lines.push(Line::from(Span::styled(
                 text.clone(),
                 Style::default().fg(AMBER),
@@ -104,11 +147,7 @@ fn draw_transcript(f: &mut Frame, app: &mut App, area: Rect) {
 
     let height = area.height as usize;
     let visible = lines.len().saturating_sub(height);
-    let offset = if app.scroll_to_end {
-        visible as u16
-    } else {
-        app.scroll_offset.min(visible as u16)
-    };
+    let offset = visible as u16;
     let paragraph = Paragraph::new(Text::from(lines))
         .block(Block::default().borders(Borders::NONE))
         .wrap(Wrap { trim: false })

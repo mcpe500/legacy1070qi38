@@ -1,16 +1,18 @@
-//! `kiro-client chat`: streaming REPL against the engine.
-//!
-//! One line in, the answer streams out token by token, then one summary line with the
-//! measured numbers. History is append-only (issue #81, context management). Multi-line
-//! input and diff rendering arrive in F5.
+//! `kiro-client chat`: the line-based REPL, used with `--plain` and whenever stdout is
+//! not a terminal. Same session and agent rules as the TUI; the only difference is the
+//! renderer and how a permission prompt is answered.
 
+use std::io::Write;
 use std::time::Instant;
 
 use futures_util::StreamExt;
-use kiro_core::chat::{chat_stream, ChatEvent, ChatParams, Message, Usage};
-use kiro_core::{profile, tokens::TokenEstimator, EngineClient};
+use kiro_core::chat::{ChatEvent, ChatParams, Usage};
+use kiro_core::{profile, Error};
 
+use crate::agent::{self, Agent, Plan, Planned};
 use crate::session::Session;
+use crate::tools::policy::Mode;
+use crate::tools::registry::Ctx;
 use crate::ui;
 
 pub struct Options {
@@ -30,45 +32,47 @@ impl Default for Options {
 }
 
 struct TurnSummary {
+    usage: Usage,
     tok_s: f64,
     fresh_tokens: u32,
     reused_tokens: u32,
     prefill_s: f64,
     ttft_ms: f64,
-    estimate_bytes: usize,
     finish_reason: String,
 }
 
 /// Build the session for the TUI: saved profile, or ask for the URL once.
 pub async fn session_for_tui(options: &Options) -> Result<Session, i32> {
     match Session::from_saved_profile().await {
-        Ok(s) => Ok(s),
+        Ok(mut session) => {
+            apply_options(&mut session, options);
+            Ok(session)
+        }
         Err(_) => {
             let url = ask_url_plain().await;
             match Session::connect(&url, None).await {
-                Ok(mut s) => {
+                Ok(mut session) => {
                     let _ = profile::save(&profile::Profile::new(&url, None));
-                    s.params = ChatParams {
-                        max_tokens: Some(options.max_tokens),
-                        temperature: options.temperature,
-                        cache_prompt: Some(options.reuse_cache),
-                        enable_thinking: None,
-                        reasoning_effort: None,
-                        mtp_steps: None,
-                    };
-                    Ok(s)
+                    apply_options(&mut session, options);
+                    Ok(session)
                 }
-                Err(e) => {
-                    println!("{}", ui::fault(&format!("permintaan gagal: {e}")));
-                    println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
-                    Err(e.exit_code())
-                }
+                Err(e) => Err(fail(&format!("URL tidak dipakai: {e}"), &e.next_step())),
             }
         }
     }
 }
 
-/// Ask for the URL in plain mode (the TUI asks inside its own input box).
+fn apply_options(session: &mut Session, options: &Options) {
+    session.params = ChatParams {
+        max_tokens: Some(options.max_tokens),
+        temperature: options.temperature,
+        cache_prompt: Some(options.reuse_cache),
+        enable_thinking: None,
+        reasoning_effort: None,
+        mtp_steps: None,
+    };
+}
+
 async fn ask_url_plain() -> String {
     println!(
         "{}",
@@ -83,74 +87,61 @@ async fn ask_url_plain() -> String {
 
 /// Enter the REPL. Returns the process exit code.
 pub async fn run(options: Options, first_url: Option<String>) -> i32 {
-    // EASY TO SETUP: no saved server, ask for the URL once, then start chatting.
-    let client = match first_url {
-        Some(url) => match EngineClient::new(&url, None) {
-            Ok(c) => c,
+    let mut session = match first_url {
+        Some(url) => match Session::connect(&url, None).await {
+            Ok(s) => s,
             Err(e) => return fail(&format!("URL tidak dipakai: {e}"), &e.next_step()),
         },
-        None => {
-            match profile::load() {
-                Ok(Some(p)) => match EngineClient::new(p.base_url, p.api_key) {
-                    Ok(c) => c,
-                    Err(e) => return fail(&format!("profil rusak: {e}"), &e.next_step()),
-                },
-                Ok(None) => {
-                    println!("{}", ui::silk_dim("Belum ada server. Tempel URL engine (contoh http://192.168.1.10:8080):"));
-                    let mut line_editor = reedline::Reedline::create();
-                    let url = match line_editor.read_line(&reedline::DefaultPrompt::default()) {
-                        Ok(reedline::Signal::Success(line)) => line.trim().to_string(),
-                        _ => return 130,
-                    };
-                    if url.is_empty() {
-                        return fail(
-                            "URL kosong",
-                            "Tempel URL engine saat diminta, contoh http://192.168.1.10:8080.",
-                        );
-                    }
-                    match EngineClient::new(&url, None) {
-                        Ok(c) => {
-                            let path = match profile::save(&profile::Profile::new(&url, None)) {
-                                Ok(p) => p,
-                                Err(e) => return fail(&e.to_string(), &e.next_step()),
-                            };
-                            println!(
-                                "{}",
-                                ui::silk_dim(&format!("server disimpan di {}", path.display()))
-                            );
-                            c
-                        }
-                        Err(e) => return fail(&format!("URL tidak dipakai: {e}"), &e.next_step()),
-                    }
+        None => match Session::from_saved_profile().await {
+            Ok(s) => s,
+            Err(_) => {
+                let url = ask_url_plain().await;
+                if url.is_empty() {
+                    return fail(
+                        "URL kosong",
+                        "Tempel URL engine saat diminta, contoh http://192.168.1.10:8080.",
+                    );
                 }
-                Err(e) => return fail(&format!("profil rusak: {e}"), &e.next_step()),
+                match Session::connect(&url, None).await {
+                    Ok(s) => {
+                        let path = match profile::save(&profile::Profile::new(&url, None)) {
+                            Ok(p) => p,
+                            Err(e) => return fail(&e.to_string(), &e.next_step()),
+                        };
+                        println!(
+                            "{}",
+                            ui::silk_dim(&format!("server disimpan di {}", path.display()))
+                        );
+                        s
+                    }
+                    Err(e) => return fail(&format!("URL tidak dipakai: {e}"), &e.next_step()),
+                }
             }
-        }
+        },
     };
+    apply_options(&mut session, &options);
+    session.seed_system_prompt();
 
-    let info = client
-        .probe()
-        .await
-        .unwrap_or_else(|_| kiro_core::EngineInfo {
-            base_url: client.base_url().to_string(),
-            healthy: false,
-            busy: false,
-            model: None,
-            n_ctx: None,
-        });
-    print_header(&info);
+    let info = session.info.clone();
+    println!(
+        "{}",
+        ui::silk_dim(&format!(
+            "server {} · model {} · konteks {} token · /quit keluar · /permission ask|auto|read-only",
+            session.client.base_url(),
+            info.model.clone().unwrap_or_else(|| "-".to_string()),
+            info.n_ctx.map(|n| n.to_string()).unwrap_or_else(|| "?".to_string())
+        ))
+    );
 
-    let mut messages: Vec<Message> = Vec::new();
-    let mut estimator = TokenEstimator::new();
+    let mut agent = Agent::new(
+        Mode::Ask,
+        Ctx {
+            workdir: std::env::current_dir().unwrap_or_else(|_| ".".into()),
+            out_dir: kiro_core::profile::config_dir().unwrap_or_else(|_| ".".into()),
+        },
+    );
     let mut line_editor = reedline::Reedline::create();
-    let params = ChatParams {
-        max_tokens: Some(options.max_tokens),
-        temperature: options.temperature,
-        cache_prompt: Some(options.reuse_cache),
-        enable_thinking: None,
-        reasoning_effort: None,
-        mtp_steps: None,
-    };
+    let mut approve_all = false;
 
     loop {
         let input = match line_editor.read_line(&reedline::DefaultPrompt::default()) {
@@ -166,36 +157,40 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
             break;
         }
         if input == "/clear" {
-            messages.clear();
+            session.clear();
+            session.seed_system_prompt();
             println!("{}", ui::silk_dim("riwayat dibuang"));
             continue;
         }
+        if let Some(mode) = permission_command(input) {
+            agent.mode = mode;
+            println!("{}", ui::silk_dim(&format!("mode izin: {}", mode.label())));
+            continue;
+        }
 
-        messages.push(Message::user(input.to_string()));
-        let estimate_bytes: usize = messages.iter().map(|m| m.content.len()).sum();
-
-        let mut stream = match chat_stream(&client, &messages, &params).await {
-            Ok(s) => s,
-            Err(e) => {
-                messages.pop();
-                return fail(&format!("permintaan gagal: {e}"), &e.next_step());
-            }
-        };
-
-        let started = Instant::now();
+        session.push_user(input);
         let mut answer = String::new();
         let mut reasoning = String::new();
         let mut summary: Option<TurnSummary> = None;
-        let mut stream_error: Option<String> = None;
-        let mut cancelled = false;
         let mut first_token: Option<Instant> = None;
+        let mut filter = VisibleFilter::new();
 
+        let mut stream = match session.send().await {
+            Ok(s) => s,
+            Err(e) => {
+                session.pop_user();
+                println!("{}", ui::fault(&format!("permintaan gagal: {e}")));
+                println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+                continue;
+            }
+        };
+
+        let mut cancelled = false;
         loop {
             tokio::select! {
                 biased;
                 _ = tokio::signal::ctrl_c() => {
                     cancelled = true;
-                    clear_status();
                     println!();
                     println!("{}", ui::silk_dim("dibatalkan — sesi tetap jalan, ketik lagi"));
                     break;
@@ -203,74 +198,59 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
                 event = stream.next() => match event {
                     None => break,
                     Some(ChatEvent::Content(text)) => {
-                        clear_status();
-                        print!("{text}");
-                        flush();
+                        let printable = filter.visible(&text);
+                        if !printable.is_empty() {
+                            clear_status();
+                            print!("{printable}");
+                            flush();
+                        }
                         answer.push_str(&text);
                         if first_token.is_none() {
                             first_token = Some(Instant::now());
                         }
                     }
                     Some(ChatEvent::Reasoning(text)) => {
-                        clear_status();
                         print!("{}", ui::silk_dim(&text));
-                        flush();
+                        let _ = std::io::stdout().flush();
                         reasoning.push_str(&text);
                     }
                     Some(ChatEvent::Prefill { done, total }) => {
                         println!(
                             "{}",
-                            ui::silk_dim(&format!(
-                                "prefill {done}/{total} token ({:.0} s)",
-                                started.elapsed().as_secs_f64()
-                            ))
+                            ui::silk_dim(&format!("prefill {done}/{total} token"))
                         );
                     }
                     Some(ChatEvent::Live { tok_s, .. }) => {
                         print!("\r\x1b[2K{}", ui::amber(format!("{tok_s:.1} tok/s")));
                         flush();
                     }
-                    Some(ChatEvent::Done { finish_reason, mut usage }) => {
+                    Some(ChatEvent::Done { finish_reason, usage }) => {
                         clear_status();
-                        // The engine does not report decode_s; measure it here instead.
-                        if let Some(first) = first_token {
-                            usage.decode_s = first.elapsed().as_secs_f64();
-                        }
-                        summary = Some(summarize(usage, finish_reason.clone(), estimate_bytes));
+                        flush();
+                        let decode_s = first_token.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
+                        summary = Some(summarize(usage, finish_reason.clone(), decode_s));
                         break;
                     }
                     Some(ChatEvent::Error(msg)) => {
-                        clear_status();
-                        stream_error = Some(msg);
+                        println!();
+                        println!("{}", ui::fault(&format!("server: {msg}")));
+                        println!("{}", ui::silk_dim("langkah: periksa panjang konteks (kiro-client doctor), lalu ulangi."));
                         break;
                     }
                 }
             }
         }
 
-        if let Some(msg) = stream_error {
-            println!("{}", ui::fault(&format!("server: {msg}")));
-            println!(
-                "{}",
-                ui::silk_dim("langkah: periksa panjang konteks (kiro-client doctor), lalu ulangi.")
-            );
-            continue;
-        }
         if cancelled {
-            // Keep the partial answer so the next turn builds on it.
             if !answer.is_empty() {
-                messages.push(Message::assistant(answer.clone()));
+                session.push_assistant(&answer);
             }
             continue;
         }
 
         println!();
         if let Some(s) = &summary {
-            let reuse = if s.fresh_tokens + s.reused_tokens > 0 {
-                100.0 * s.reused_tokens as f64 / (s.fresh_tokens + s.reused_tokens) as f64
-            } else {
-                0.0
-            };
+            let reuse = reuse_pct(s);
             let tail = format!(
                 "{:.1} tok/s · prefill {:.0} token baru dalam {:.1} s · TTFT {:.1} s · kv dipakai ulang {reuse:.0}% · selesai: {}",
                 s.tok_s,
@@ -280,80 +260,326 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
                 s.finish_reason
             );
             println!("{}", ui::amber(&tail));
-            if let Some(text) = estimator_hint(&mut estimator, s) {
-                println!("{}", ui::silk_dim(&text));
-            }
         }
         println!();
 
-        // The engine applies its own stop filter, so the answer is what the model emitted.
-        let assistant_text = if reasoning.is_empty() {
+        let mut assistant_text = if reasoning.is_empty() {
             answer.clone()
         } else {
             format!("\n{reasoning}\n\n{answer}")
         };
-        messages.push(Message::assistant(assistant_text));
+        session.push_assistant_raw(&assistant_text);
+        if let Some(s) = &summary {
+            session.calibrate(&s.usage);
+        }
+
+        // Tool loop: plan, run (asking when needed), then one more turn with the results.
+        let mut guard = 0;
+        loop {
+            guard += 1;
+            if guard > 12 {
+                println!("{}", ui::silk_dim("terlalu banyak langkah tool — berhenti"));
+                break;
+            }
+            let finish = summary
+                .as_ref()
+                .map(|s| s.finish_reason.clone())
+                .unwrap_or_else(|| "stop".to_string());
+            let plan = agent.plan(&finish, &assistant_text);
+            match plan {
+                Plan::Finished => break,
+                Plan::Run(calls) => {
+                    if let Err(e) = run_plain_calls_from(
+                        &mut session,
+                        &agent,
+                        calls,
+                        0,
+                        &mut approve_all,
+                        &mut line_editor,
+                    ) {
+                        fail(&e.to_string(), &e.next_step());
+                        break;
+                    }
+                }
+                Plan::Ask { calls, index } => {
+                    if let Err(e) = run_plain_calls_from(
+                        &mut session,
+                        &agent,
+                        calls,
+                        index,
+                        &mut approve_all,
+                        &mut line_editor,
+                    ) {
+                        fail(&e.to_string(), &e.next_step());
+                        break;
+                    }
+                }
+            }
+            match continue_after_tools(&mut session).await {
+                Ok((text, sum)) => {
+                    assistant_text = text;
+                    summary = Some(sum);
+                    println!();
+                }
+                Err(code) => return code,
+            }
+        }
     }
 
     0
 }
 
-fn print_header(info: &kiro_core::EngineInfo) {
-    let model = info.model.clone().unwrap_or_else(|| "-".to_string());
-    let ctx = info
-        .n_ctx
-        .map(|n| n.to_string())
-        .unwrap_or_else(|| "?".to_string());
-    println!(
-        "{}",
-        ui::silk_dim(&format!(
-            "server {} · model {model} · konteks {ctx} token · /quit keluar",
-            info.base_url
-        ))
-    );
+/// Hides tool-call blocks from the terminal as the tokens arrive, so the JSON never
+/// shows. The raw text still goes to the engine unchanged, KV prefix intact.
+struct VisibleFilter {
+    in_call: bool,
+    carry: String,
 }
 
-fn summarize(usage: Usage, finish_reason: String, estimate_bytes: usize) -> TurnSummary {
-    let tok_s = if usage.decode_s > 0.0 {
-        usage.completion_tokens as f64 / usage.decode_s
+impl VisibleFilter {
+    fn new() -> Self {
+        VisibleFilter {
+            in_call: false,
+            carry: String::new(),
+        }
+    }
+
+    fn visible(&mut self, text: &str) -> String {
+        let open = crate::tools::protocol::OPEN;
+        let close = crate::tools::protocol::CLOSE;
+        let mut buf = std::mem::take(&mut self.carry);
+        buf.push_str(text);
+        let mut out = String::new();
+        loop {
+            let (tag, found) = if self.in_call {
+                (close, buf.find(close))
+            } else {
+                (open, buf.find(open))
+            };
+            match found {
+                Some(at) => {
+                    if self.in_call {
+                        buf.drain(..at + tag.len());
+                        self.in_call = false;
+                    } else {
+                        out.push_str(&buf[..at]);
+                        buf.drain(..at + tag.len());
+                        self.in_call = true;
+                    }
+                }
+                None => {
+                    // Flush everything, except a tail that really starts the next tag.
+                    let mut hold = 0;
+                    for k in (1..tag.len()).rev() {
+                        if buf.ends_with(&tag[..k]) {
+                            hold = k;
+                            break;
+                        }
+                    }
+                    let cut = buf.len() - hold;
+                    if !self.in_call {
+                        out.push_str(&buf[..cut]);
+                    }
+                    buf.drain(..cut);
+                    break;
+                }
+            }
+        }
+        self.carry = buf;
+        out
+    }
+}
+
+/// Ask for the calls from `index` on, then keep going until the plan ends.
+fn run_plain_calls_from(
+    session: &mut Session,
+    agent: &Agent,
+    calls: Vec<Planned>,
+    mut index: usize,
+    approve_all: &mut bool,
+    line_editor: &mut reedline::Reedline,
+) -> Result<(), Error> {
+    while index < calls.len() {
+        let planned = &calls[index];
+        if planned.needs_approval && !*approve_all {
+            println!(
+                "{}",
+                ui::gold(&format!(
+                    "izin {} {} ?",
+                    planned.call.name,
+                    short_args(&planned.call.arguments)
+                ))
+            );
+            if let Some(preview) = &planned.preview {
+                for line in preview.lines().take(12) {
+                    println!("{}", ui::silk_dim(&format!("    {line}")));
+                }
+            }
+            println!(
+                "{}",
+                ui::silk_dim("[y] terima  [n] tolak  [a] terima semua sesi ini")
+            );
+            let answer = match line_editor.read_line(&reedline::DefaultPrompt::default()) {
+                Ok(reedline::Signal::Success(line)) => line.trim().to_lowercase(),
+                _ => "n".to_string(),
+            };
+            match answer.as_str() {
+                "y" | "ya" => {}
+                "a" | "semua" => *approve_all = true,
+                _ => {
+                    session.push_tool_result(agent::denial_message("ditolak oleh pengguna"));
+                    println!("{}", ui::silk_dim("ditolak"));
+                    index += 1;
+                    continue;
+                }
+            }
+        }
+        let (text, ok) = agent::run_planned(agent, planned);
+        if ok {
+            session.push_tool_result(agent::result_message(
+                &planned.call.name,
+                &strip_result_tags(&text),
+            ));
+        } else {
+            session.push_tool_result(agent::denial_message(&strip_result_tags(&text)));
+        }
+        println!(
+            "{}",
+            ui::silk_dim(&format!(
+                "tool {} selesai ({})",
+                planned.call.name,
+                if ok { "ok" } else { "gagal" }
+            ))
+        );
+        index += 1;
+    }
+    Ok(())
+}
+
+/// One more turn after tool results. Returns the assistant text and the summary.
+async fn continue_after_tools(session: &mut Session) -> Result<(String, TurnSummary), i32> {
+    let mut stream = match session.send().await {
+        Ok(s) => s,
+        Err(e) => {
+            println!("{}", ui::fault(&format!("permintaan gagal: {e}")));
+            println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+            return Err(e.exit_code());
+        }
+    };
+    let mut answer = String::new();
+    let mut summary: Option<TurnSummary> = None;
+    let mut filter = VisibleFilter::new();
+    let mut first_token: Option<Instant> = None;
+    while let Some(event) = stream.next().await {
+        match event {
+            ChatEvent::Content(text) => {
+                let printable = filter.visible(&text);
+                if !printable.is_empty() {
+                    clear_status();
+                    print!("{printable}");
+                    flush();
+                }
+                answer.push_str(&text);
+                if first_token.is_none() {
+                    first_token = Some(Instant::now());
+                }
+            }
+            ChatEvent::Reasoning(text) => {
+                print!("{}", ui::silk_dim(&text));
+                let _ = std::io::stdout().flush();
+            }
+            ChatEvent::Prefill { done, total } => {
+                println!("{}", ui::silk_dim(&format!("prefill {done}/{total} token")));
+            }
+            ChatEvent::Live { tok_s, .. } => {
+                println!("{}", ui::amber(format!("{tok_s:.1} tok/s")));
+            }
+            ChatEvent::Done {
+                finish_reason,
+                usage,
+            } => {
+                clear_status();
+                flush();
+                let decode_s = first_token
+                    .map(|t| t.elapsed().as_secs_f64())
+                    .unwrap_or(0.0);
+                summary = Some(summarize(usage, finish_reason.clone(), decode_s));
+                break;
+            }
+            ChatEvent::Error(msg) => {
+                println!("{}", ui::fault(&format!("server: {msg}")));
+                break;
+            }
+        }
+    }
+    match summary {
+        Some(s) => {
+            let reuse = reuse_pct(&s);
+            println!();
+            println!(
+                "{}",
+                ui::amber(format!(
+                    "{:.1} tok/s · prefill {:.0} token baru dalam {:.1} s · TTFT {:.1} s · kv dipakai ulang {reuse:.0}% · selesai: {}",
+                    s.tok_s, s.fresh_tokens, s.prefill_s, s.ttft_ms / 1000.0, s.finish_reason
+                ))
+            );
+            Ok((answer, s))
+        }
+        None => Ok((
+            answer,
+            TurnSummary {
+                usage: Usage::default(),
+                tok_s: 0.0,
+                fresh_tokens: 0,
+                reused_tokens: 0,
+                prefill_s: 0.0,
+                ttft_ms: 0.0,
+                finish_reason: "stop".to_string(),
+            },
+        )),
+    }
+}
+
+fn permission_command(input: &str) -> Option<Mode> {
+    match input {
+        "/permission ask" | "/permission tanya" => Some(Mode::Ask),
+        "/permission auto" => Some(Mode::Auto),
+        "/permission read-only" | "/permission baca-saja" => Some(Mode::ReadOnly),
+        _ => None,
+    }
+}
+
+fn summarize(usage: Usage, finish_reason: String, decode_s: f64) -> TurnSummary {
+    let tok_s = if decode_s > 0.0 {
+        usage.completion_tokens as f64 / decode_s
     } else {
         0.0
     };
+    let fresh_tokens = usage.fresh_prompt_tokens();
+    let reused_tokens = usage.reused_tokens;
+    let prefill_s = usage.prefill_s;
+    let ttft_ms = usage.ttft_ms;
     TurnSummary {
+        usage,
         tok_s,
-        fresh_tokens: usage.fresh_prompt_tokens(),
-        reused_tokens: usage.reused_tokens,
-        prefill_s: usage.prefill_s,
-        ttft_ms: usage.ttft_ms,
-        estimate_bytes,
+        fresh_tokens,
+        reused_tokens,
+        prefill_s,
+        ttft_ms,
         finish_reason,
     }
 }
 
-fn estimator_hint(estimator: &mut TokenEstimator, s: &TurnSummary) -> Option<String> {
-    let actual = s.fresh_tokens + s.reused_tokens;
-    if actual == 0 {
-        return None;
+fn reuse_pct(s: &TurnSummary) -> f64 {
+    let total = s.reused_tokens + s.fresh_tokens;
+    if total > 0 {
+        100.0 * s.reused_tokens as f64 / total as f64
+    } else {
+        0.0
     }
-    let before = estimator.estimate("");
-    let _ = before;
-    let estimated = (s.estimate_bytes as f64 / 4.0).ceil() as usize;
-    estimator.observe(s.estimate_bytes, actual as usize);
-    if estimator.observations() <= 1 {
-        return None;
-    }
-    let diff = estimated as i64 - actual as i64;
-    if diff.abs() < 64 {
-        return None;
-    }
-    Some(format!(
-        "estimasi token {estimated}, aktual {actual} (selisih {diff:+}, garis kalibrasi {:.1} byte/token)",
-        (s.estimate_bytes as f64) / (actual as f64)
-    ))
 }
 
 fn flush() {
-    use std::io::Write;
     let _ = std::io::stdout().flush();
 }
 
@@ -366,4 +592,49 @@ fn fail(problem: &str, next_step: &str) -> i32 {
     println!("{}", ui::fault(problem));
     println!("{}", ui::silk_dim(&format!("langkah: {next_step}")));
     1
+}
+
+fn short_args(args: &serde_json::Value) -> String {
+    let s = args.to_string();
+    if s.chars().count() > 60 {
+        format!("{}…", s.chars().take(60).collect::<String>())
+    } else {
+        s
+    }
+}
+
+/// Remove the result tags for display.
+fn strip_result_tags(text: &str) -> String {
+    text.replace(agent::RESULT_OPEN, "")
+        .replace(agent::RESULT_CLOSE, "")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_filter_hides_blocks_split_across_chunks() {
+        let open = crate::tools::protocol::OPEN;
+        let close = crate::tools::protocol::CLOSE;
+        let call = format!("{open}{{\"name\":\"glob\",\"arguments\":{{}}}}{close}");
+        // One character at a time, the worst case for a tag split across chunks.
+        let mut filter = VisibleFilter::new();
+        let mut shown = String::new();
+        for ch in format!("sebelum {call} sesudah").chars() {
+            shown.push_str(&filter.visible(&ch.to_string()));
+        }
+        assert_eq!(shown, "sebelum  sesudah");
+    }
+
+    #[test]
+    fn the_filter_keeps_an_unterminated_block_hidden() {
+        let open = crate::tools::protocol::OPEN;
+        let mut filter = VisibleFilter::new();
+        assert_eq!(
+            filter.visible(&format!("mulai {open}{{\"name\":\"run")),
+            "mulai "
+        );
+        assert_eq!(filter.visible("_command"), "");
+    }
 }
