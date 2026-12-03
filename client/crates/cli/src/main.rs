@@ -5,6 +5,7 @@
 //! terminal (pipes, tests, CI).
 
 mod agent;
+mod attach;
 mod commands;
 mod context;
 mod mcp;

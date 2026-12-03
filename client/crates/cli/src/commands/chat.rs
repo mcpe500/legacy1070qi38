@@ -10,6 +10,7 @@ use kiro_core::chat::{ChatEvent, ChatParams, Usage};
 use kiro_core::{profile, Error};
 
 use crate::agent::{self, Agent, Plan, Planned};
+use crate::attach;
 use crate::session::Session;
 use crate::tools::policy::Mode;
 use crate::tools::registry::Ctx;
@@ -221,6 +222,44 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
             println!("{}", ui::silk_dim(&session.report.line()));
             continue;
         }
+        if input == "/help" {
+            for line in help_lines() {
+                println!("{}", ui::silk_dim(&line));
+            }
+            continue;
+        }
+        if input == "/context" {
+            for line in session.context_breakdown() {
+                println!("{}", ui::silk_dim(&line));
+            }
+            continue;
+        }
+        if input == "/init" {
+            let path = session.workdir.join("AGENTS.md");
+            if path.exists() {
+                println!(
+                    "{}",
+                    ui::silk_dim(&format!("{} sudah ada; tidak ditimpa", path.display()))
+                );
+                continue;
+            }
+            let template = "# Instruksi proyek\n\nTulis aturan untuk agen coding di folder ini:                 gaya kode, cara menjalankan tes, dan apa yang tidak boleh disentuh.\n";
+            match std::fs::write(&path, template) {
+                Ok(()) => {
+                    session.memory = crate::memory::load(&session.workdir);
+                    session.seed_system_prompt().await;
+                    println!(
+                        "{}",
+                        ui::silk_dim(&format!("{} dibuat dan sudah masuk prompt", path.display()))
+                    );
+                }
+                Err(e) => println!(
+                    "{}",
+                    ui::fault(&format!("tidak bisa menulis {}: {e}", path.display()))
+                ),
+            }
+            continue;
+        }
         if input == "/state save" {
             match session.client.save_state().await {
                 Ok(line) => println!("{}", ui::silk_dim(&line)),
@@ -237,7 +276,61 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
             continue;
         }
 
-        session.push_user(input);
+        // What actually goes to the model: a shell escape, a custom command body, or the
+        // typed line with its `@` attachments folded in.
+        let mut message: String;
+        let mut echoed: Vec<String> = Vec::new();
+        if let Some(command) = input.strip_prefix('!') {
+            let command = command.trim();
+            if command.is_empty() {
+                println!(
+                    "{}",
+                    ui::silk_dim("! butuh perintah shell, misalnya !git status")
+                );
+                continue;
+            }
+            let (text, ok) = attach::run_shell(command, &session.workdir);
+            echoed = text.lines().take(30).map(str::to_string).collect();
+            if !ok {
+                for line in &echoed {
+                    println!("{}", ui::silk_dim(line));
+                }
+                println!(
+                    "{}",
+                    ui::silk_dim("perintah keluar bukan nol; tidak dikirim ke model")
+                );
+                continue;
+            }
+            message = text;
+        } else {
+            let commands = attach::discover_commands(&session.workdir);
+            let mut line: String = input.to_string();
+            if let Some(rest) = line.strip_prefix('/') {
+                let (name, args) = match rest.split_once(char::is_whitespace) {
+                    Some((name, args)) => (name, args.trim()),
+                    None => (rest, ""),
+                };
+                if let Some(command) = commands.iter().find(|c| c.name == name) {
+                    echoed.push(format!("perintah /{name} dari {}", command.path.display()));
+                    line = attach::render(command, args);
+                }
+            }
+            let (expanded, attachments, notes) =
+                attach::expand_attachments(&line, &session.workdir);
+            echoed.extend(notes);
+            if expanded.trim().is_empty() && attachments.is_empty() {
+                continue;
+            }
+            message = expanded.clone();
+            for a in &attachments {
+                message.push_str(&format!("\n\n{}", a.text));
+            }
+        }
+        for line in echoed {
+            println!("{}", ui::silk_dim(&line));
+        }
+
+        session.push_user(&message);
         let mut answer = String::new();
         let mut reasoning = String::new();
         let mut summary: Option<TurnSummary> = None;
@@ -543,6 +636,27 @@ async fn run_plain_calls_from(
         index += 1;
     }
     Ok(())
+}
+
+/// The `/help` text of the plain REPL.
+fn help_lines() -> Vec<String> {
+    vec![
+        "/help — daftar perintah ini".to_string(),
+        "/quit, /exit — keluar, cetak laporan sesi".to_string(),
+        "/clear — buang riwayat giliran".to_string(),
+        "/context — rincian pemakaian token".to_string(),
+        "/compact — pangkas konteks sekarang".to_string(),
+        "/report — laporan sesi".to_string(),
+        "/state save — simpan state di engine".to_string(),
+        "/permission ask|auto|read-only — mode izin tool".to_string(),
+        "/skills — daftar skill terdaftar".to_string(),
+        "/mcp — status server MCP dan tool-nya".to_string(),
+        "/server http://ip:port — ganti server (jalankan kiro-client set-server)".to_string(),
+        "/init — buat AGENTS.md di folder ini".to_string(),
+        "!perintah — jalankan shell, output masuk konteks".to_string(),
+        "@berkas — lampirkan berkas atau folder ke prompt".to_string(),
+        "tidak ada slash command kustom? taruh .md di .agents/commands/".to_string(),
+    ]
 }
 
 /// One more turn after tool results. Returns the assistant text and the summary.
