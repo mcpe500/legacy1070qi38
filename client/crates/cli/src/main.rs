@@ -1,7 +1,7 @@
 //! kiro-client: terminal client for qwen38-engine.
 //!
-//! F0 (this phase) delivers the scaffold, the CI matrix, and `doctor`.
-//! `chat`, `set-server`, and `stats` arrive in the next phase.
+//! F1 adds chat, set-server, and stats. Without a subcommand the CLI opens the chat
+//! session (asking for the URL once when no server is saved yet).
 
 mod commands;
 mod ui;
@@ -14,7 +14,7 @@ use tracing_subscriber::EnvFilter;
     name = "kiro-client",
     version,
     about = "Klien terminal untuk qwen38-engine",
-    after_help = "Tanpa argumen: sesi chat (fase berikutnya). Dokumen: client/README.md"
+    after_help = "Tanpa argumen: sesi chat. Dokumen: client/README.md"
 )]
 struct Cli {
     /// Tanpa warna sama sekali (dihormati juga oleh NO_COLOR).
@@ -40,6 +40,38 @@ enum Command {
         #[arg(long)]
         api_key: Option<String>,
     },
+
+    /// Tes koneksi lalu simpan server sebagai default.
+    SetServer {
+        /// URL engine, contoh http://192.168.1.10:8080.
+        base_url: String,
+
+        /// API key; kalau server belum memakai auth, kosongkan.
+        #[arg(long)]
+        api_key: Option<String>,
+    },
+
+    /// REPL chat streaming ke terminal.
+    Chat {
+        /// Suhu sampling.
+        #[arg(long, default_value_t = 0.7)]
+        temp: f32,
+
+        /// Batas token jawaban.
+        #[arg(long, default_value_t = 4096)]
+        max_tokens: u32,
+
+        /// Nonaktifkan pemakaian-ulang KV server (cache_prompt=false).
+        #[arg(long)]
+        no_reuse: bool,
+    },
+
+    /// Tabel dari /v1/stats; --watch menyegarkan tiap 2 detik.
+    Stats {
+        /// Segarkan terus sampai Ctrl+C.
+        #[arg(long)]
+        watch: bool,
+    },
 }
 
 #[tokio::main]
@@ -58,7 +90,26 @@ async fn main() {
         Some(Command::Doctor { base_url, api_key }) => {
             commands::doctor::run(base_url, api_key).await
         }
-        None => commands::doctor::run(None, None).await,
+        Some(Command::SetServer { base_url, api_key }) => {
+            commands::set_server::run(&base_url, api_key).await.0
+        }
+        Some(Command::Chat {
+            temp,
+            max_tokens,
+            no_reuse,
+        }) => {
+            commands::chat::run(
+                commands::chat::Options {
+                    temperature: temp,
+                    max_tokens,
+                    reuse_cache: !no_reuse,
+                },
+                None,
+            )
+            .await
+        }
+        Some(Command::Stats { watch }) => commands::stats::run(watch).await,
+        None => commands::chat::run(commands::chat::Options::default(), None).await,
     };
 
     std::process::exit(result);
