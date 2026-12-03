@@ -3,6 +3,7 @@
 //! red for errors. Markdown rendering arrives with the tool blocks (F2b).
 
 pub mod input;
+pub mod markdown;
 
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -12,10 +13,10 @@ use ratatui::Frame;
 
 use super::app::{App, Row, ToolStatus};
 
-const SILK: Color = Color::Rgb(0xE6, 0xE8, 0xDE);
-const SILK_DIM: Color = Color::Rgb(0x9D, 0xA3, 0x99);
-const GOLD: Color = Color::Rgb(0xCF, 0xA4, 0x4C);
-const AMBER: Color = Color::Rgb(0xE8, 0x86, 0x3A);
+pub(crate) const SILK: Color = Color::Rgb(0xE6, 0xE8, 0xDE);
+pub(crate) const SILK_DIM: Color = Color::Rgb(0x9D, 0xA3, 0x99);
+pub(crate) const GOLD: Color = Color::Rgb(0xCF, 0xA4, 0x4C);
+pub(crate) const AMBER: Color = Color::Rgb(0xE8, 0x86, 0x3A);
 /// Errors only.
 const FAULT: Color = Color::Rgb(0xE4, 0x54, 0x4B);
 
@@ -64,16 +65,10 @@ fn draw_transcript(f: &mut Frame, app: &mut App, area: Rect) {
                 ]));
             }
             Row::Assistant(text) => {
-                for (i, l) in text_wrap(text, area.width.saturating_sub(2) as usize)
-                    .into_iter()
-                    .enumerate()
-                {
-                    let prefix = if i == 0 { "" } else { "  " };
-                    lines.push(Line::from(Span::styled(
-                        format!("{prefix}{l}"),
-                        Style::default().fg(SILK),
-                    )));
-                }
+                lines.extend(markdown::render(
+                    text,
+                    area.width.saturating_sub(2) as usize,
+                ));
             }
             Row::Reasoning(text) => {
                 for (i, l) in text_wrap(text, area.width.saturating_sub(2) as usize)

@@ -8,6 +8,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
 
 use crate::agent::{self, Agent, Plan, Planned};
+use crate::attach;
 use crate::session::Session;
 use crate::tools::policy::Mode;
 use crate::tools::registry::Ctx;
@@ -86,6 +87,10 @@ pub struct App {
     /// `/quit` was asked: the report is on screen, the next key closes the app.
     /// Without this the screen is torn down before the report is ever drawn.
     pub quit_pending: bool,
+    /// `/server <url>` was asked: the main loop reconnects with it.
+    pub pending_server: Option<String>,
+    /// Custom slash commands of this folder, for `/help` and the submit path.
+    pub commands: Vec<attach::CustomCommand>,
     pub streaming: bool,
     pub live_tok_s: Option<f64>,
     pub prefill: Option<(u64, u64)>,
@@ -111,6 +116,7 @@ impl App {
             mcp: Some(session.mcp.clone()),
         };
         let agent = Agent::new(Mode::Ask, ctx);
+        let session_workdir = session.workdir.clone();
         let mut session = session;
         session.report.start_clock();
         App {
@@ -124,6 +130,8 @@ impl App {
             pending_state_save: false,
             pending_mcp: false,
             quit_pending: false,
+            pending_server: None,
+            commands: crate::attach::discover_commands(&session_workdir),
             streaming: false,
             live_tok_s: None,
             prefill: None,
@@ -266,6 +274,37 @@ impl App {
                 self.pending_mcp = true;
                 return;
             }
+            "/help" => {
+                for line in self.help_lines() {
+                    self.note(line);
+                }
+                return;
+            }
+            "/context" => {
+                for line in self.session.context_breakdown() {
+                    self.note(line);
+                }
+                return;
+            }
+            "/init" => {
+                let path = self.session.workdir.join("AGENTS.md");
+                if path.exists() {
+                    self.note(format!("{} sudah ada; tidak ditimpa", path.display()));
+                    return;
+                }
+                let template = "# Instruksi proyek\n\n                    Tulis aturan untuk agen coding di folder ini: gaya kode, cara menjalankan                     tes, dan apa yang tidak boleh disentuh.\n";
+                match std::fs::write(&path, template) {
+                    Ok(()) => {
+                        self.session.memory = crate::memory::load(&self.session.workdir);
+                        self.note(format!(
+                            "{} dibuat; muat ulang sesi untuk memakainya",
+                            path.display()
+                        ));
+                    }
+                    Err(e) => self.note(format!("tidak bisa menulis {}: {e}", path.display())),
+                }
+                return;
+            }
             "/skills" => {
                 let lines: Vec<String> = if self.session.skills.is_empty() {
                     vec!["tidak ada skill yang terdaftar di folder ini".to_string()]
@@ -286,8 +325,88 @@ impl App {
             }
             _ => {}
         }
+        if let Some(url) = line.strip_prefix("/server ") {
+            let url = url.trim().to_string();
+            if url.starts_with("http://") || url.starts_with("https://") {
+                self.pending_server = Some(url);
+            } else {
+                self.note("pakai format /server http://ip:port");
+            }
+            return;
+        }
+        // A custom slash command replaces the line with the body of its markdown file.
+        if let Some(rest) = line.strip_prefix('/') {
+            let (name, args) = match rest.split_once(char::is_whitespace) {
+                Some((name, args)) => (name, args.trim()),
+                None => (rest, ""),
+            };
+            if let Some(command) = self.commands.iter().find(|c| c.name == name) {
+                let expanded = attach::render(command, args);
+                self.note(format!("perintah /{name} dari {}", command.path.display()));
+                self.send_expanded(expanded);
+                return;
+            }
+        }
+        self.send_expanded(line);
+    }
+
+    /// The `/help` text, including this project's custom commands.
+    fn help_lines(&self) -> Vec<String> {
+        let mut out = vec![
+            "/help — daftar perintah ini".to_string(),
+            "/quit, /exit — keluar, cetak laporan sesi".to_string(),
+            "/clear — buang riwayat giliran".to_string(),
+            "/context — rincian pemakaian token".to_string(),
+            "/compact — pangkas konteks sekarang".to_string(),
+            "/report — laporan sesi".to_string(),
+            "/state save — simpan state di engine".to_string(),
+            "/permission ask|auto|read-only — mode izin tool".to_string(),
+            "/skills — daftar skill terdaftar".to_string(),
+            "/mcp — status server MCP dan tool-nya".to_string(),
+            "/server http://ip:port — ganti server".to_string(),
+            "/init — buat AGENTS.md di folder ini".to_string(),
+            "!perintah — jalankan shell, output masuk konteks".to_string(),
+            "@berkas — lampirkan berkas atau folder ke prompt".to_string(),
+        ];
+        for command in &self.commands {
+            out.push(attach::help_line(command));
+        }
+        if self.commands.is_empty() {
+            out.push("tidak ada slash command kustom (.agents/commands/*.md)".to_string());
+        }
+        out
+    }
+
+    /// Shell escapes, `@` attachments, then send. The user sees the notes, the
+    /// model sees the same text the terminal showed.
+    fn send_expanded(&mut self, line: String) {
+        if let Some(command) = line.strip_prefix('!') {
+            let command = command.trim();
+            if command.is_empty() {
+                self.note("! butuh perintah shell, misalnya !git status");
+                return;
+            }
+            let (text, ok) = attach::run_shell(command, &self.session.workdir);
+            for l in text.lines().take(30) {
+                self.note(l.to_string());
+            }
+            self.session.push_user(&text);
+            if ok {
+                self.pending_send = true;
+                self.agent.reset_retries();
+            }
+            return;
+        }
+        let (text, attachments, notes) = attach::expand_attachments(&line, &self.session.workdir);
+        for note in notes {
+            self.note(note);
+        }
+        let mut message = text.clone();
+        for a in &attachments {
+            message.push_str(&format!("\n\n{}", a.text));
+        }
         self.rows.push(Row::User(line.clone()));
-        self.session.push_user(&line);
+        self.session.push_user(&message);
         self.pending_send = true;
         self.agent.reset_retries();
     }

@@ -42,6 +42,10 @@ Slash di REPL dan TUI:
 | `/permission ask` / `/permission auto` / `/permission read-only` | mode izin tool |
 | `/compact` | pangkas konteks sekarang (75% → 35% dari `n_ctx`) |
 | `/report` | laporan sesi: giliran, token, reuse KV, tool, kompaksi, detik |
+| `/help` | daftar perintah, termasuk perintah kustom folder ini |
+| `/context` | rincian pemakaian token: prompt sistem, riwayat, cadangan jawaban, sisa |
+| `/init` | buat `AGENTS.md` di folder kerja kalau belum ada |
+| `/server http://ip:port` | ganti server tanpa keluar sesi |
 | `/state save` | `POST /v1/state/save` di engine (butuh `--state-save`) |
 | `/skills` | daftar skill yang terdaftar (nama + keterangan) |
 | `/mcp` | status server MCP dan daftar tool `mcp_<server>_<tool>` |
