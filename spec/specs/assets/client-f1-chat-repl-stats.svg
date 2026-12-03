@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="640" viewBox="0 0 1100 640" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <rect width="1100" height="640" fill="#0d1117"/>
+  <text x="48" y="52" fill="#e6edf3" font-size="26" font-weight="700">F1 — chat streaming + REPL + stats (#93)</text>
+  <text x="48" y="80" fill="#8b949e" font-size="15">Token mengalir via SSE, profil tersimpan sekali, Ctrl-C aman: jawaban parsial tetap dipakai.</text>
+
+  <rect x="48" y="104" width="1004" height="440" rx="12" fill="#010409" stroke="#30363d"/>
+  <rect x="48" y="104" width="1004" height="36" rx="12" fill="#161b22" stroke="#30363d"/>
+  <circle cx="72" cy="122" r="6" fill="#f85149"/><circle cx="92" cy="122" r="6" fill="#f0883e"/><circle cx="112" cy="122" r="6" fill="#3fb950"/>
+  <text x="550" y="127" fill="#8b949e" font-size="12" text-anchor="middle">bash — sesi REPL kiro-client</text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">
+    <text x="72" y="168" fill="#8b949e">$ <tspan fill="#e6edf3">kiro-client set-server http://192.168.1.10:8080 --api-key ****</tspan></text>
+    <text x="72" y="190" fill="#f0883e" font-weight="700">SIAP — Bonsai 2.5, konteks 32768 token</text>
+    <text x="72" y="212" fill="#8b949e" font-size="12">  profil tersimpan di ~/.config/kiro-client/profile.json — berikutnya tidak perlu set lagi</text>
+
+    <text x="72" y="246" fill="#8b949e">$ <tspan fill="#e6edf3">kiro-client chat</tspan></text>
+    <text x="72" y="268" fill="#2dd4bf">Anda ›</text>
+    <text x="140" y="268" fill="#c9d1d9">ringkas PR #69 jadi dua poin</text>
+    <text x="72" y="290" fill="#bc8cff">AI  ›</text>
+    <text x="140" y="290" fill="#c9d1d9">1) Bonsai 2.5 lebih cepat: 27.7 tok/s di ctx 4096.▍</text>
+    <text x="72" y="312" fill="#f0883e">34.1 tok/s</text>
+    <text x="170" y="312" fill="#8b949e" font-size="12">prefill 128 token baru dalam 0.4 s · TTFT 0.2 s · kv dipakai 512/32768</text>
+
+    <text x="72" y="340" fill="#f85149">^C</text>
+    <text x="110" y="340" fill="#8b949e">dibatalkan — sesi tetap jalan, ketik lagi</text>
+    <text x="72" y="362" fill="#8b949e">/clear</text>
+    <text x="140" y="362" fill="#8b949e">riwayat dibuang</text>
+
+    <text x="72" y="396" fill="#8b949e">$ <tspan fill="#e6edf3">kiro-client stats --watch</tspan></text>
+    <text x="72" y="418" fill="#8b949e">  model            <tspan fill="#c9d1d9">Bonsai 2.5</tspan></text>
+    <text x="72" y="440" fill="#8b949e">  vram             <tspan fill="#f0883e">7103 MiB / budget 7373</tspan></text>
+    <text x="72" y="462" fill="#8b949e">  kv terpakai      <tspan fill="#f0883e">512 / 32768 token</tspan></text>
+  </g>
+
+  <!-- CI fix story -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">
+    <rect x="72" y="486" width="956" height="42" rx="8" fill="#10161d" stroke="#30363d"/>
+    <text x="88" y="503" fill="#f85149">✗ CI: cargo fmt --check</text>
+    <text x="290" y="503" fill="#8b949e">Diff in client/crates/core/tests/common/mod.rs:8 → attr &gt;100 kolom</text>
+    <text x="88" y="520" fill="#3fb950">✓ fix f182866</text>
+    <text x="290" y="520" fill="#8b949e">style(client): wrap test Mode allow attribute for rustfmt → 4 job hijau</text>
+  </g>
+
+  <rect x="48" y="568" width="1004" height="48" rx="10" fill="#10161d" stroke="#30363d"/>
+  <text x="72" y="590" fill="#e6edf3" font-size="13" font-weight="700">Prinsip</text>
+  <text x="150" y="590" fill="#8b949e" font-size="13">angka hidup amber · Ctrl-C tidak mematikan sesi · footer statistik satu baris: tok/s · prefill · TTFT · kv</text>
+</svg>

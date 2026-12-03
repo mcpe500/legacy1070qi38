@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="640" viewBox="0 0 1100 640" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <rect width="1100" height="640" fill="#0d1117"/>
+  <text x="48" y="52" fill="#e6edf3" font-size="26" font-weight="700">F0 — doctor exit 0 / 1 / 2 (#92)</text>
+  <text x="48" y="80" fill="#8b949e" font-size="15">Satu binary per OS. doctor menjawab "siap atau tidak" dalam satu perintah, exit code untuk skrip CI.</text>
+
+  <rect x="48" y="104" width="1004" height="392" rx="12" fill="#010409" stroke="#30363d"/>
+  <rect x="48" y="104" width="1004" height="36" rx="12" fill="#161b22" stroke="#30363d"/>
+  <circle cx="72" cy="122" r="6" fill="#f85149"/><circle cx="92" cy="122" r="6" fill="#f0883e"/><circle cx="112" cy="122" r="6" fill="#3fb950"/>
+  <text x="550" y="127" fill="#8b949e" font-size="12" text-anchor="middle">bash — kiro-client (musl, satu file)</text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">
+    <text x="72" y="164" fill="#8b949e">$ <tspan fill="#e6edf3">kiro-client doctor</tspan></text>
+    <text x="72" y="185" fill="#8b949e">  server   http://192.168.1.10:8080</text>
+    <text x="72" y="206" fill="#3fb950">  ok    /health      200 dalam 12 ms</text>
+    <text x="72" y="227" fill="#3fb950">  ok    /v1/models   Bonsai 2.5</text>
+    <text x="72" y="248" fill="#f0883e" font-weight="700">SIAP — Bonsai 2.5, konteks 32768 token</text>
+    <text x="72" y="269" fill="#8b949e">$ <tspan fill="#e6edf3">echo $?</tspan>   <tspan fill="#3fb950">0  ← sehat</tspan></text>
+
+    <text x="72" y="304" fill="#8b949e">$ <tspan fill="#e6edf3">kiro-client doctor</tspan>   <tspan fill="#8b949e"># engine mati</tspan></text>
+    <text x="72" y="325" fill="#f85149">  gagal /health      sambungan ditolak</text>
+    <text x="72" y="346" fill="#f85149">belum siap</text>
+    <text x="72" y="367" fill="#8b949e">langkah: jalankan qwen38-engine --server di mesin GPU</text>
+    <text x="72" y="388" fill="#8b949e">$ <tspan fill="#e6edf3">echo $?</tspan>   <tspan fill="#f85149">1  ← sambungan/konfigurasi</tspan></text>
+
+    <text x="72" y="418" fill="#8b949e">$ <tspan fill="#e6edf3">kiro-client doctor</tspan>   <tspan fill="#8b949e"># API key salah</tspan></text>
+    <text x="72" y="439" fill="#f85149">  gagal /v1/models   401 Unauthorized</text>
+    <text x="72" y="460" fill="#8b949e">langkah: buat API key baru di /admin, lalu set-server … --api-key …</text>
+    <text x="72" y="481" fill="#8b949e">$ <tspan fill="#e6edf3">echo $?</tspan>   <tspan fill="#f85149">2  ← auth</tspan></text>
+  </g>
+
+  <!-- CI matrix chips -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">
+    <rect x="48" y="512" width="240" height="44" rx="8" fill="#10161d" stroke="#1a7f37"/>
+    <text x="64" y="530" fill="#3fb950">✓ x86_64-pc-windows-msvc</text>
+    <text x="64" y="546" fill="#8b949e">build + test, artifact .exe</text>
+    <rect x="304" y="512" width="240" height="44" rx="8" fill="#10161d" stroke="#1a7f37"/>
+    <text x="320" y="530" fill="#3fb950">✓ x86_64-unknown-linux-musl</text>
+    <text x="320" y="546" fill="#8b949e">static, jalan di mana saja</text>
+    <rect x="560" y="512" width="240" height="44" rx="8" fill="#10161d" stroke="#1a7f37"/>
+    <text x="576" y="530" fill="#3fb950">✓ aarch64-apple-darwin</text>
+    <text x="576" y="546" fill="#8b949e">Apple Silicon</text>
+    <rect x="816" y="512" width="236" height="44" rx="8" fill="#10161d" stroke="#1a7f37"/>
+    <text x="832" y="530" fill="#3fb950">✓ x86_64-apple-darwin</text>
+    <text x="832" y="546" fill="#8b949e">Intel Mac · SHA256SUMS</text>
+  </g>
+
+  <rect x="48" y="576" width="1004" height="44" rx="10" fill="#10161d" stroke="#30363d"/>
+  <text x="72" y="596" fill="#e6edf3" font-size="13" font-weight="700">Prinsip</text>
+  <text x="150" y="596" fill="#8b949e" font-size="13">0 sehat · 1 sambungan/konfigurasi · 2 auth — tiap gagal punya baris "langkah:" supaya tahu cara memperbaiki</text>
+</svg>

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="640" viewBox="0 0 1100 640" font-family="-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <rect width="1100" height="640" fill="#0d1117"/>
+  <text x="48" y="52" fill="#e6edf3" font-size="26" font-weight="700">F2b — coding tools, mode izin, agent loop (#95)</text>
+  <text x="48" y="80" fill="#8b949e" font-size="15">Agen boleh menjalankan alat hanya setelah izin. Tiap langkah terlihat di terminal: perintah, keluaran, patch.</text>
+
+  <rect x="48" y="104" width="1004" height="440" rx="12" fill="#010409" stroke="#30363d"/>
+  <rect x="48" y="104" width="1004" height="36" rx="12" fill="#161b22" stroke="#30363d"/>
+  <circle cx="72" cy="122" r="6" fill="#f85149"/><circle cx="92" cy="122" r="6" fill="#f0883e"/><circle cx="112" cy="122" r="6" fill="#3fb950"/>
+  <text x="550" y="127" fill="#8b949e" font-size="12" text-anchor="middle">bash — kiro-client agent · mode izin: ask</text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">
+    <text x="72" y="168" fill="#2dd4bf">Anda ›</text>
+    <text x="140" y="168" fill="#c9d1d9">perbaiki test chat_retry yang gagal di crates/core</text>
+
+    <text x="72" y="196" fill="#bc8cff">agen ›</text>
+    <text x="140" y="196" fill="#e6edf3">jalankan: <tspan fill="#8b949e">cargo test -p kiro-core chat_retry</tspan></text>
+    <rect x="130" y="208" width="890" height="22" rx="6" fill="#25140f" stroke="#f85149" stroke-opacity="0.4"/>
+    <text x="146" y="224" fill="#f85149" font-size="12">test chat_retry … FAILED · assert_eq!(2, retries) left 2, right 1</text>
+
+    <text x="72" y="252" fill="#f0883e">izin perintah?</text>
+    <text x="220" y="252" fill="#8b949e">[a] selalu  [y] sekali  [n] tolak ›</text>
+    <text x="480" y="252" fill="#3fb950">y</text>
+    <text x="496" y="252" fill="#3fb950">✓ dijalankan · exit 1 · 4.2 s</text>
+
+    <text x="72" y="282" fill="#bc8cff">agen ›</text>
+    <text x="140" y="282" fill="#e6edf3">usul patch <tspan fill="#8b949e">crates/core/src/chat.rs</tspan> <tspan fill="#3fb950">+12</tspan> <tspan fill="#f85149">−3</tspan> — retry menghitung backoff pertama</text>
+    <rect x="130" y="294" width="890" height="60" rx="6" fill="#10161d" stroke="#30363d"/>
+    <text x="146" y="314" fill="#f85149" font-size="12">−  if !attempted { retried += 1; }</text>
+    <text x="146" y="332" fill="#3fb950" font-size="12">+  retried += 1;   // setiap backoff dihitung satu percobaan</text>
+    <text x="146" y="350" fill="#8b949e" font-size="12">  match backoff.delay(attempt) { … }</text>
+
+    <text x="72" y="380" fill="#f0883e">izin patch?</text>
+    <text x="190" y="380" fill="#8b949e">[a] selalu  [y] sekali  [n] tolak ›</text>
+    <text x="450" y="380" fill="#3fb950">a</text>
+    <text x="466" y="380" fill="#3fb950">✓ patch diterapkan · mode izin → otomatis untuk sesi ini</text>
+
+    <text x="72" y="408" fill="#bc8cff">agen ›</text>
+    <text x="140" y="408" fill="#e6edf3">jalankan: <tspan fill="#8b949e">cargo test -p kiro-core</tspan></text>
+    <rect x="130" y="420" width="890" height="22" rx="6" fill="#0f1d14" stroke="#1a7f37"/>
+    <text x="146" y="436" fill="#3fb950" font-size="12">test result: ok. 42 passed · 0 failed · chat_retry ✓</text>
+
+    <text x="72" y="466" fill="#f0883e" font-weight="700">selesai</text>
+    <text x="150" y="466" fill="#8b949e">2 perintah · 1 patch · loop berhenti karena test hijau</text>
+    <text x="72" y="494" fill="#8b949e">/permissions   <tspan fill="#e6edf3">ask | auto | readonly</tspan>   <tspan fill="#8b949e">(readonly: baca file saja, tanpa eksekusi)</tspan></text>
+  </g>
+
+  <rect x="48" y="568" width="1004" height="48" rx="10" fill="#10161d" stroke="#30363d"/>
+  <text x="72" y="590" fill="#e6edf3" font-size="13" font-weight="700">Prinsip</text>
+  <text x="150" y="590" fill="#8b949e" font-size="13">tanpa izin tidak ada eksekusi · [a] hanya untuk sesi ini, tidak ditulis ke disk · loop berhenti saat test hijau atau kuota habis</text>
+</svg>
