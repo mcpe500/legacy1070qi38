@@ -78,6 +78,10 @@ pub struct App {
     pub pending_send: bool,
     /// tool work waiting to start, with the next index to run
     pub pending_plan: Option<(Vec<Planned>, usize)>,
+    /// set when the history grew past the compaction threshold
+    pub pending_compact: bool,
+    /// set by /state save: the main loop calls the engine endpoint
+    pub pending_state_save: bool,
     pub streaming: bool,
     pub live_tok_s: Option<f64>,
     pub prefill: Option<(u64, u64)>,
@@ -98,6 +102,8 @@ impl App {
         let out_dir = kiro_core::profile::config_dir().unwrap_or_else(|_| workdir.clone());
         let ctx = Ctx { workdir, out_dir };
         let agent = Agent::new(Mode::Ask, ctx);
+        let mut session = session;
+        session.report.start_clock();
         App {
             session,
             agent,
@@ -105,6 +111,8 @@ impl App {
             input: Input::new(),
             pending_send: false,
             pending_plan: None,
+            pending_compact: false,
+            pending_state_save: false,
             streaming: false,
             live_tok_s: None,
             prefill: None,
@@ -128,6 +136,10 @@ impl App {
         key: KeyEvent,
         tx: &UnboundedSender<StreamEvent>,
     ) -> std::io::Result<bool> {
+        eprintln!(
+            "DBG on_key {key:?} streaming={} pending_send={}",
+            self.streaming, self.pending_send
+        );
         // While a permission prompt is up, y/n/a answer it.
         if let Some((calls, index)) = self.pending_plan.clone() {
             if calls.get(index).is_some_and(|p| p.needs_approval) {
@@ -200,6 +212,7 @@ impl App {
         }
         match line.as_str() {
             "/quit" | "/exit" => {
+                self.rows.push(Row::Summary(self.session.report.line()));
                 self.should_quit = true;
                 return;
             }
@@ -224,8 +237,21 @@ impl App {
                 self.note("mode izin: baca-saja");
                 return;
             }
+            "/compact" => {
+                self.pending_compact = true;
+                return;
+            }
+            "/report" => {
+                self.rows.push(Row::Summary(self.session.report.line()));
+                return;
+            }
+            "/state save" => {
+                self.pending_state_save = true;
+                return;
+            }
             _ => {}
         }
+        eprintln!("DBG submit {line:?}");
         self.rows.push(Row::User(line.clone()));
         self.session.push_user(&line);
         self.pending_send = true;
@@ -328,11 +354,38 @@ impl App {
         self.last_usage = Some(usage);
 
         let plan = self.agent.plan(&finish_reason, &text);
+        let idle = matches!(plan, Plan::Finished);
         match plan {
             Plan::Finished => {}
             Plan::Run(calls) => self.start_plan(calls, 0),
             Plan::Ask { calls, index } => self.start_plan(calls, index),
         }
+        // No tool work pending and the context is full: summarize before the next turn.
+        if idle && self.session.budget().should_compact() {
+            self.pending_compact = true;
+        }
+    }
+
+    /// Run the compaction the main loop scheduled, and report what it dropped.
+    pub async fn run_compaction(&mut self) {
+        let budget = self.session.budget();
+        let before = budget.used;
+        let kept = crate::context::plan(&self.session.messages, &self.session.estimator, &budget)
+            .map(|p| p.kept_tokens)
+            .unwrap_or(before);
+        match self.session.compact_now().await {
+            Ok(Some(dropped)) => {
+                let after = self.session.context_used_estimate();
+                self.note(format!(
+                    "konteks diringkas: {before} → {after} token ({kept} token terakhir \
+                     dipertahankan, {dropped} token lama jadi satu ringkasan). Prefix \
+                     berubah, jadi giliran berikutnya memuat ulang KV dari awal."
+                ));
+            }
+            Ok(None) => self.note("tidak ada yang perlu diringkas (sesi terlalu pendek)"),
+            Err(e) => self.note(format!("ringkasan gagal: {e}")),
+        }
+        self.pending_compact = false;
     }
 
     fn start_plan(&mut self, calls: Vec<Planned>, index: usize) {
@@ -456,6 +509,7 @@ impl App {
             }
         }
         self.session.push_tool_result(message);
+        self.session.report.note_tool(ok);
         let index = self.pending_plan.as_ref().map(|(_, i)| *i + 1).unwrap_or(0);
         self.advance_plan(index, tx).await;
     }
@@ -476,6 +530,7 @@ impl App {
     async fn deny_current(&mut self, index: usize, tx: &UnboundedSender<StreamEvent>) {
         self.session
             .push_tool_result(agent::denial_message("ditolak oleh pengguna"));
+        self.session.report.note_denial();
         self.note("ditolak — permintaan tool dibatalkan");
         self.advance_plan(index + 1, tx).await;
     }

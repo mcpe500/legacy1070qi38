@@ -4,7 +4,8 @@
 
 use std::path::PathBuf;
 
-use kiro_core::chat::{chat_stream, ChatParams, ChatStream, Message, Usage};
+use futures_util::StreamExt;
+use kiro_core::chat::{chat_stream, ChatEvent, ChatParams, ChatStream, Message, Usage};
 use kiro_core::{profile, EngineClient, EngineInfo, Error, TokenEstimator};
 
 pub struct Session {
@@ -13,6 +14,8 @@ pub struct Session {
     pub messages: Vec<Message>,
     pub estimator: TokenEstimator,
     pub params: ChatParams,
+    /// Session counters for the report printed at exit.
+    pub report: crate::context::Report,
 }
 
 impl Session {
@@ -37,6 +40,7 @@ impl Session {
                 reasoning_effort: None,
                 mtp_steps: None,
             },
+            report: crate::context::Report::default(),
         })
     }
 
@@ -122,6 +126,11 @@ impl Session {
             .map(|m| m.content.len())
             .sum();
         self.estimator.observe(bytes.max(1), actual);
+        self.report.note_turn(
+            usage.prompt_tokens as u64,
+            usage.completion_tokens as u64,
+            usage.reused_tokens as u64,
+        );
     }
 
     /// Rough context usage for the status bar, in tokens.
@@ -130,5 +139,41 @@ impl Session {
             .iter()
             .map(|m| self.estimator.estimate(&m.content))
             .sum()
+    }
+
+    /// The context budget for the current history.
+    pub fn budget(&self) -> crate::context::Budget {
+        crate::context::Budget::new(self.context_used_estimate(), self.info.n_ctx)
+    }
+
+    /// Summarize the oldest turns into one message. Returns the tokens dropped, or
+    /// None when nothing was worth compacting. The prefix changes, so the next turn
+    /// prefills from scratch: that is the cost, and it is paid on purpose.
+    pub async fn compact_now(&mut self) -> Result<Option<usize>, Error> {
+        let plan = match crate::context::plan(&self.messages, &self.estimator, &self.budget()) {
+            Some(p) => p,
+            None => return Ok(None),
+        };
+        let summarizer = crate::context::summarizer_messages(&self.messages, &plan);
+        let mut summary = String::new();
+        let mut stream = chat_stream(&self.client, &summarizer, &self.params).await?;
+        while let Some(event) = stream.next().await {
+            if let ChatEvent::Content(text) = event {
+                summary.push_str(&text);
+            }
+        }
+        if summary.trim().is_empty() {
+            return Ok(None);
+        }
+        let dropped = plan.dropped_tokens;
+        self.report.note_compaction();
+        crate::context::apply(&mut self.messages, &plan, &summary);
+        self.estimator = TokenEstimator::new();
+        // Re-anchor the estimator on the real counts of this turn.
+        let used = self.context_used_estimate();
+        let actual = used;
+        let bytes: usize = self.messages.iter().map(|m| m.content.len()).sum();
+        self.estimator.observe(bytes.max(1), actual.max(1));
+        Ok(Some(dropped))
     }
 }

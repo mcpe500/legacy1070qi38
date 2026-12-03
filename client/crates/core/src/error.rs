@@ -63,8 +63,13 @@ impl Error {
                 "Ambil API key dari dashboard http://<ip>:8080/admin, lalu `kiro-client set-server <url> --api-key <key>`."
                     .to_string()
             }
-            Error::Status { path, .. } => {
-                format!("Buka {path} di browser untuk melihat jawaban server; kalau 404, engine-nya terlalu lama.")
+            Error::Status { path, status, .. } => {
+                if path == "/v1/state/save" && *status == 400 {
+                    "Nyalakan engine dengan `--state-save <path>` (state-save sekarang mati), lalu ulangi."
+                        .to_string()
+                } else {
+                    format!("Buka {path} di browser untuk melihat jawaban server; kalau 404, engine-nya terlalu lama.")
+                }
             }
             Error::Json { .. } => {
                 "Pastikan url menunjuk ke engine, bukan ke halaman lain (contoh: bukan IP kamera atau router).".to_string()
@@ -111,6 +116,11 @@ mod tests {
                 status: 500,
                 path: "/v1/stats".into(),
                 body: "boom".into(),
+            },
+            Error::Status {
+                status: 400,
+                path: "/v1/state/save".into(),
+                body: "no --state-save".into(),
             },
             Error::Json {
                 path: "/v1/models".into(),

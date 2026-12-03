@@ -157,16 +157,22 @@ fn draw_transcript(f: &mut Frame, app: &mut App, area: Rect) {
 
 fn draw_status(f: &mut Frame, app: &App, area: Rect) {
     let used = app.context_used();
-    let ctx = app.ctx_total();
-    let ctx_text = match ctx {
+    let budget = app.session.budget();
+    let ctx_text = match app.ctx_total() {
         Some(total) => {
-            let frac = used as f64 / total as f64 * 100.0;
+            let frac = budget.pct();
+            let with_reply = budget.pct_with_reply();
             let pct = if frac < 10.0 {
                 format!("{frac:.1}")
             } else {
                 format!("{frac:.0}")
             };
-            format!("{used}/{total} token · {pct}%")
+            let reply = if with_reply - frac >= 1.0 {
+                format!(" (+{:.0}% untuk jawaban)", with_reply - frac)
+            } else {
+                String::new()
+            };
+            format!("{used}/{total} token · {pct}%{reply}")
         }
         None => format!("{used} token"),
     };

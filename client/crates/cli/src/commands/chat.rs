@@ -121,6 +121,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
     };
     apply_options(&mut session, &options);
     session.seed_system_prompt();
+    session.report.start_clock();
 
     let info = session.info.clone();
     println!(
@@ -160,6 +161,37 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
             session.clear();
             session.seed_system_prompt();
             println!("{}", ui::silk_dim("riwayat dibuang"));
+            continue;
+        }
+        if input == "/compact" {
+            match session.compact_now().await {
+                Ok(Some(dropped)) => println!(
+                    "{}",
+                    ui::silk_dim(&format!(
+                        "konteks diringkas ({dropped} token jadi satu ringkasan); giliran \
+                         berikutnya memuat ulang KV dari awal"
+                    ))
+                ),
+                Ok(None) => println!("{}", ui::silk_dim("tidak ada yang perlu diringkas")),
+                Err(e) => {
+                    println!("{}", ui::fault(&format!("ringkasan gagal: {e}")));
+                    println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+                }
+            }
+            continue;
+        }
+        if input == "/report" {
+            println!("{}", ui::silk_dim(&session.report.line()));
+            continue;
+        }
+        if input == "/state save" {
+            match session.client.save_state().await {
+                Ok(line) => println!("{}", ui::silk_dim(&line)),
+                Err(e) => {
+                    println!("{}", ui::fault(&format!("simpan state gagal: {e}")));
+                    println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+                }
+            }
             continue;
         }
         if let Some(mode) = permission_command(input) {
@@ -324,8 +356,22 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
                 Err(code) => return code,
             }
         }
+        if session.budget().should_compact() {
+            match session.compact_now().await {
+                Ok(Some(dropped)) => println!(
+                    "{}",
+                    ui::silk_dim(&format!(
+                        "konteks diringkas ({dropped} token jadi satu ringkasan); giliran \
+                         berikutnya memuat ulang KV dari awal"
+                    ))
+                ),
+                Ok(None) => {}
+                Err(e) => println!("{}", ui::silk_dim(&format!("ringkasan dilewati: {e}"))),
+            }
+        }
     }
 
+    println!("{}", ui::silk_dim(&session.report.line()));
     0
 }
 

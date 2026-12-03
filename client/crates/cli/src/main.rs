@@ -6,6 +6,7 @@
 
 mod agent;
 mod commands;
+mod context;
 mod session;
 mod tools;
 mod tui;
