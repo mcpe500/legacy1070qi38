@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API server | legacy1070qi38</title>
+<meta name="description" content="Endpoint server qwen38-engine: chat completions, statistik, state.">
+<meta property="og:image" content="https://mcpe500.github.io/legacy1070qi38/assets/og-card.png">
+<meta name="theme-color" content="#0E110F">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+<header class="wrap top">
+  <a href="../" aria-label="legacy1070qi38, beranda"><img src="../assets/logo.svg" alt="legacy1070qi38: Old Hardware, New Intelligence" width="1000" height="256"></a>
+  <nav aria-label="Utama">
+    <a href="../#mulai">Mulai</a>
+    <a href="./" aria-current="page">Dokumen</a>
+    <a href="https://github.com/mcpe500/legacy1070qi38">GitHub</a>
+  </nav>
+</header>
+<div class="wrap doc">
+  <aside><nav aria-label="Dokumen"><ul><li><a href="index.html">Ringkasan</a></li><li><a href="mulai.html">Mulai</a></li><li><a href="api.html" aria-current="page">API server</a></li><li><a href="client.html">Client terminal</a></li><li><a href="benchmark.html">Benchmark</a></li></ul></nav></aside>
+  <main id="isi">
+
+    <h1>API server</h1>
+    <p>Kompatibel dengan format OpenAI untuk chat. Ditulis dari <code>src/engine/server.cpp</code> di <code>main</code>. Tidak ada autentikasi di versi ini.</p>
+    <h2 id="endpoint">Endpoint</h2>
+    <div class="scroll" tabindex="0" role="region" aria-label="Tabel"><table class="tbl"><thead><tr><th scope="col">Metode</th><th scope="col">Path</th><th scope="col">Fungsi</th></tr></thead><tbody><tr><td>GET</td><td><code>/</code></td><td>WebUI bawaan</td></tr><tr><td>GET</td><td><code>/health</code></td><td>status dan <code>busy</code></td></tr><tr><td>GET</td><td><code>/v1/models</code></td><td>satu model; <code>meta.n_ctx</code> dan <code>meta.n_vocab</code></td></tr><tr><td>GET</td><td><code>/v1/stats</code></td><td>VRAM, RSS, token di cache, konteks, KV, MTP, uptime, jumlah request</td></tr><tr><td>POST</td><td><code>/v1/chat/completions</code></td><td>chat, dengan atau tanpa streaming SSE</td></tr><tr><td>POST</td><td><code>/v1/cache/clear</code></td><td>buang cache prompt</td></tr><tr><td>POST</td><td><code>/v1/state/save</code></td><td>simpan state model ke jalur <code>--state-save</code>; 400 kalau server start tanpa opsi itu</td></tr></tbody></table></div>
+    <p class="note">Engine memakai satu kunci untuk generasi, jadi request chat diproses bergantian.</p>
+
+    <h2 id="chat">Chat</h2>
+    <pre tabindex="0"><code>curl -N http://127.0.0.1:8080/v1/chat/completions -d &#x27;{
+  &quot;messages&quot;: [{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;Halo&quot;}],
+  &quot;max_tokens&quot;: 256,
+  &quot;temperature&quot;: 0.7,
+  &quot;stream&quot;: true
+}&#x27;</code></pre>
+    <p><code>messages</code> wajib berisi minimal satu pesan, dan pesan terakhir harus dari <code>user</code>. Parameter yang dikenali, dengan nilai bawaan:</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Tabel"><table class="tbl"><thead><tr><th scope="col">Parameter</th><th scope="col">Bawaan</th><th scope="col">Catatan</th></tr></thead><tbody><tr><td><code>stream</code></td><td>false</td><td>true: SSE, diakhiri <code>data: [DONE]</code></td></tr><tr><td><code>max_tokens</code></td><td>512</td><td>alias <code>max_completion_tokens</code>; minimal 1</td></tr><tr><td><code>temperature</code></td><td>0,7</td><td>0 atau lebih</td></tr><tr><td><code>top_k</code>, <code>top_p</code>, <code>min_p</code></td><td>20, 0,95, 0</td><td><code>top_p</code> di (0, 1], <code>min_p</code> di [0, 1]</td></tr><tr><td><code>repeat_penalty</code>, <code>presence_penalty</code>, <code>repeat_last_n</code></td><td>1, 0, 64</td><td><code>repeat_penalty</code> harus lebih dari 0</td></tr><tr><td><code>seed</code></td><td>acak</td><td>bilangan bulat</td></tr><tr><td><code>stop</code></td><td>tidak ada</td><td>string, atau array sampai 4 string, tiap string 1 sampai 128 byte</td></tr><tr><td><code>cache_prompt</code></td><td>true</td><td>false mematikan pemakaian ulang prefix prompt</td></tr><tr><td><code>enable_thinking</code></td><td>true</td><td>false mematikan blok <code>&lt;think&gt;</code></td></tr><tr><td><code>reasoning_effort</code></td><td>kosong</td><td>string, diteruskan ke template</td></tr><tr><td><code>mtp_steps</code></td><td>nilai server</td><td>0 sampai 3 (butuh head MTP)</td></tr><tr><td><code>mtp_adaptive</code></td><td>true</td><td>false memakai <code>mtp_steps</code> tetap</td></tr><tr><td><code>pld</code>, <code>pld_max</code></td><td>false, 4</td><td><code>pld_max</code> 1 sampai 16; aktif hanya kalau ada head MTP</td></tr></tbody></table></div>
+    <p>Respons membawa <code>x_stats</code> dengan <code>prompt_tokens</code>, <code>reused_tokens</code>, <code>tg_tok_s</code>, <code>ttft_ms</code> dan hitungan draft MTP.</p>
+
+    <h2 id="error">Error</h2>
+    <p>Status 400 dengan JSON <code>error</code> untuk JSON rusak, <code>messages</code> kosong, pesan tanpa <code>role</code>, pesan terakhir dari <code>assistant</code>, dan parameter di luar rentang. Prompt yang melebihi konteks mengembalikan jenis <code>context_length_exceeded</code>. Kegagalan di sisi server memakai status 500 dan jenis <code>server_error</code>.</p>
+
+  </main>
+</div>
+<div class="edge" aria-hidden="true"></div>
+<footer class="wrap"><p>Dokumen ini mengikuti kode di <code>main</code>. Kalau berbeda dengan perilaku server Anda, kodenya yang benar: <a href="https://github.com/mcpe500/legacy1070qi38/issues">buka issue</a>.</p></footer>
+</body>
+</html>

@@ -1,0 +1,94 @@
+/* Landing page and docs. Tokens and base components come from assets/theme.css (copy of branding/theme.css).
+   This file only lays things out: it adds no colour of its own. No build step, no external fonts. */
+
+.skip { position: absolute; left: -999px; top: 0; background: var(--gold); color: var(--mask); padding: .6em 1em; z-index: 10; }
+.skip:focus { left: 8px; top: 8px; }
+
+.wrap { width: min(1080px, 100% - 2.5rem); margin-inline: auto; }
+
+/* top bar: the logo is the only decoration, the links are plain */
+.top { flex-wrap: wrap; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.1rem 0; border-bottom: 1px solid var(--mask-edge); }
+.top img { display: block; height: 68px; width: auto; max-width: 62vw; }
+.top nav { display: flex; gap: 1.4rem; font: .95rem var(--font-silk); }
+.top nav a[aria-current="page"] { color: var(--gold); }
+
+/* hero: one statement, set large, lines pushed off a shared left edge like pins off a connector */
+.hero { padding: clamp(2rem, 6vw, 4.5rem) 0 clamp(1.5rem, 4vw, 3rem); }
+.hero h1 { font-size: clamp(2.7rem, 10.5vw, 7rem); line-height: .94; font-weight: 800; letter-spacing: -.012em; margin: 0 0 1.4rem; }
+.hero h1 span { display: block; }
+.hero h1 span:nth-child(2) { padding-left: .55em; }
+.hero h1 span:nth-child(3) { padding-left: .12em; }
+.hero .lede { max-width: 38rem; font-size: 1.1rem; color: var(--silk); }
+.hero .lede + .lede { color: var(--silk-dim); font-size: 1rem; }
+.hero .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.6rem; margin-top: 1.6rem; }
+
+/* depth: the answer to "how fast is it" is a curve over context length, so it is drawn as bars over context length */
+.depth { margin: 1.5rem 0 0; padding: 0; list-style: none; max-width: 44rem; }
+.depth li { display: grid; grid-template-columns: 3.4rem 1fr 6.2rem; align-items: center; gap: .9rem; padding: .35rem 0; }
+.depth .ctx { font: .9rem var(--font-silk); color: var(--silk-dim); }
+.depth .track { height: 1.1rem; background: var(--die); border-radius: 2px; }
+.depth .fill { display: block; height: 100%; background: var(--amber); border-radius: 2px; }
+.depth .num { font: 700 1.5rem/1 var(--font-silk); color: var(--amber); text-align: right; }
+.depth-note { color: var(--silk-dim); font-size: .92rem; max-width: 44rem; margin-top: .8rem; }
+
+.edge { margin: 0; }
+
+/* sections */
+section { padding: clamp(1.6rem, 4vw, 2.8rem) 0; }
+section > .wrap > h2, .doc h2 { font-size: clamp(1.4rem, 3vw, 1.9rem); margin-bottom: .6em; }
+.rule { border: 0; border-top: 1px solid var(--mask-edge); margin: 0; }
+
+/* lane: the three steps hang off one trace, like pins off a lane */
+.lane { margin: 0; padding: 0 0 0 clamp(2.6rem, 6vw, 4rem); list-style: none; position: relative; counter-reset: pin; }
+.lane::before { content: ""; position: absolute; left: calc(clamp(2.6rem, 6vw, 4rem) / 2 - 1px); top: .8rem; bottom: .8rem; width: 2px; background: var(--silk-dim); }
+.lane > li { position: relative; padding: 0 0 2.2rem; counter-increment: pin; }
+.lane > li:last-child { padding-bottom: 0; }
+.lane > li::before {
+  content: counter(pin);
+  position: absolute; left: calc(-1 * clamp(2.6rem, 6vw, 4rem)); top: 0;
+  width: clamp(2.2rem, 5vw, 2.9rem); aspect-ratio: 1; display: grid; place-items: center;
+  background: var(--mask); border: 2px solid var(--silk); border-radius: var(--pad);
+  font: 700 1.2rem var(--font-silk); color: var(--silk);
+}
+.lane h3 { font-size: 1.35rem; margin: 0 0 .45em; padding-top: .25em; }
+.lane p { max-width: 44rem; }
+.row { display: flex; flex-wrap: wrap; gap: .7rem; margin: .8rem 0; }
+.note { color: var(--silk-dim); font-size: .92rem; }
+.warn { border-left: 3px solid var(--gold); padding: .1rem 0 .1rem .9rem; color: var(--silk); max-width: 44rem; }
+
+/* tables */
+.tbl { width: 100%; border-collapse: collapse; font-size: .96rem; }
+.tbl th, .tbl td { text-align: left; padding: .55rem .8rem .55rem 0; border-bottom: 1px solid var(--mask-edge); vertical-align: top; }
+.tbl th { vertical-align: baseline; font: .78rem var(--font-silk); text-transform: uppercase; letter-spacing: .14em; color: var(--silk-dim); font-weight: 400; }
+.tbl td.n { font-family: var(--font-silk); text-align: right; white-space: nowrap; padding-right: 1rem; }
+.scroll { overflow-x: auto; }
+.scroll:focus-visible { outline: 2px solid var(--gold); }
+
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1.4rem 2.4rem; }
+.links { list-style: none; margin: 0; padding: 0; columns: 2 16rem; column-gap: 2.4rem; }
+.links li { padding: .3rem 0; break-inside: avoid; }
+
+footer { padding: 1.4rem 0 3rem; color: var(--silk-dim); font-size: .9rem; }
+
+/* docs */
+.doc { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 2.4rem; padding: 2rem 0 3rem; }
+.doc aside { font: .92rem var(--font-silk); }
+.doc aside ul { list-style: none; margin: 0; padding: 0; position: sticky; top: 1rem; }
+.doc aside li { padding: .3rem 0; }
+.doc aside a[aria-current="page"] { color: var(--gold); }
+.doc main { max-width: 46rem; min-width: 0; }
+.doc main h1 { font-size: clamp(1.8rem, 5vw, 2.6rem); }
+.doc main h2 { margin-top: 2rem; }
+.doc main h3 { margin-top: 1.4rem; font-size: 1.1rem; }
+
+@media (max-width: 760px) {
+  .doc { grid-template-columns: 1fr; gap: 1rem; }
+  .doc aside ul { position: static; display: flex; flex-wrap: wrap; gap: .2rem 1.2rem; }
+  .depth li { grid-template-columns: 3rem 1fr 4.9rem; gap: .6rem; }
+  .depth .num { font-size: 1.2rem; }
+  .top img { height: 52px; max-width: 100%; }
+  .top nav { gap: .9rem; font-size: .88rem; }
+  .hero h1 span:nth-child(2) { padding-left: .3em; }
+}
+
+.tbl code, p code, li code { overflow-wrap: anywhere; }
