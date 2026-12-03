@@ -12,6 +12,7 @@ import urllib.parse
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INDEX_HTML = open(os.path.join(ROOT, "webui", "index.html"), encoding="utf-8").read()
 ADMIN_HTML = open(os.path.join(ROOT, "webui", "admin.html"), encoding="utf-8").read()
+TEMML_JS = open(os.path.join(ROOT, "webui", "temml.min.js"), encoding="utf-8").read()
 API_KEY = "test-secret-key-1234"
 
 
@@ -53,6 +54,8 @@ class MockHandler(http.server.BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(parsed.query)
         if parsed.path == "/":
             return self._send(200, "text/html; charset=utf-8", INDEX_HTML)
+        if parsed.path == "/assets/temml.js":
+            return self._send(200, "application/javascript; charset=utf-8", TEMML_JS)
         if parsed.path == "/health":
             return self._send(200, "application/json", json.dumps({"status": "ok", "busy": False}))
         if parsed.path == "/v1/models":
@@ -62,7 +65,7 @@ class MockHandler(http.server.BaseHTTPRequestHandler):
                 return self._send(401, "application/json", json.dumps({"error": {"message": "invalid or missing API key", "type": "unauthorized"}}))
             return self._send(200, "application/json", json.dumps({
                 "vram_mib": 7100.0, "rss_mib": 9200.0, "busy": False, "cached_tokens": 128,
-                "ctx": 4096, "gpu_layers": 40, "kv": "iso3", "mtp_available": True,
+                "ctx": 4096, "gpu_layers": 40, "kv": "iso3", "mtp_available": True, "tg_tok_s": 27.21,
                 "api_key_set": bool(self.expected_key), "lan_ips": ["192.168.1.42"], "requests": 1,
             }))
         if parsed.path == "/admin":
@@ -116,12 +119,14 @@ def main():
     try:
         st, _, b = req(port, "GET", "/")
         check("GET / serves index.html", st == 200 and b == INDEX_HTML)
+        st_t, ct_t, b_t = req(port, "GET", "/assets/temml.js")
+        check("GET /assets/temml.js serves temml", st_t == 200 and "application/javascript" in ct_t and b_t == TEMML_JS)
         check("GET /health open without key", req(port, "GET", "/health")[0] == 200)
         check("GET /v1/models open without key", req(port, "GET", "/v1/models")[0] == 200)
         check("GET /v1/stats without key -> 401", req(port, "GET", "/v1/stats")[0] == 401)
         check("GET /v1/stats wrong key -> 401", req(port, "GET", "/v1/stats", {"Authorization": "Bearer wrong"})[0] == 401)
         st, _, sb = req(port, "GET", "/v1/stats", {"Authorization": "Bearer " + API_KEY})
-        check("GET /v1/stats valid key -> 200 + lan_ips", st == 200 and "192.168.1.42" in sb)
+        check("GET /v1/stats valid key -> 200 + lan_ips + tg_tok_s", st == 200 and "192.168.1.42" in sb and "27.21" in sb)
         check("POST /v1/cache/clear without key -> 401", req(port, "POST", "/v1/cache/clear")[0] == 401)
         check("POST /v1/cache/clear valid key -> 200", req(port, "POST", "/v1/cache/clear", {"Authorization": "Bearer " + API_KEY})[0] == 200)
         check("POST /v1/state/save without key -> 401", req(port, "POST", "/v1/state/save")[0] == 401)
