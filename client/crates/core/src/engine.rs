@@ -108,6 +108,17 @@ impl EngineClient {
         })
     }
 
+    /// POST builder with the bearer key already applied when a key is set.
+    pub fn post(&self, url: &str) -> reqwest::RequestBuilder {
+        let mut req = self.http.post(url);
+        if let Some(key) = &self.api_key {
+            if !key.is_empty() {
+                req = req.bearer_auth(key);
+            }
+        }
+        req
+    }
+
     async fn get(&self, path: &str) -> Result<Response, Error> {
         let url = format!("{}{}", self.base_url, path);
         let mut req = self.http.get(&url);

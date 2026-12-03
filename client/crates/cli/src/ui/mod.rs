@@ -28,9 +28,8 @@ pub fn paint(hex: &str, text: &str) -> String {
 }
 
 /// F1: answer text streams through this.
-#[expect(dead_code, reason = "used by the streaming chat renderer in F1")]
-pub fn silk(text: &str) -> String {
-    paint("#E6E8DE", text)
+pub fn silk(text: impl AsRef<str>) -> String {
+    paint("#E6E8DE", text.as_ref())
 }
 
 pub fn silk_dim(text: &str) -> String {
@@ -38,9 +37,8 @@ pub fn silk_dim(text: &str) -> String {
 }
 
 /// Live, measured numbers only: tok/s, context in use.
-#[expect(dead_code, reason = "used by stats and the status bar in F1")]
-pub fn amber(text: &str) -> String {
-    paint("#E8863A", text)
+pub fn amber(text: impl AsRef<str>) -> String {
+    paint("#E8863A", text.as_ref())
 }
 
 /// The one primary action on this screen.

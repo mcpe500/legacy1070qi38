@@ -13,7 +13,9 @@ path = "src/main.rs"
 [dependencies]
 clap = { workspace = true }
 directories = { workspace = true }
+futures-util = "0.3"
 kiro-core = { path = "../core" }
+reedline = "0.42"
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
