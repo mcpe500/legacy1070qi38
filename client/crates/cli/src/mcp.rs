@@ -157,7 +157,7 @@ pub fn load_config(workdir: &Path) -> Config {
     let mut schema_tokens = DEFAULT_SCHEMA_TOKENS;
 
     let mut files: Vec<PathBuf> = vec![workdir.join("mcp.json"), workdir.join(".mcp.json")];
-    if let Ok(dir) = kiro_core::profile::config_dir() {
+    if let Ok(dir) = qwen38_core::profile::config_dir() {
         files.push(dir.join("mcp.json"));
     }
     for path in files {
@@ -413,7 +413,7 @@ async fn start_one(server: &Server) -> Runtime {
             json!({
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {},
-                "clientInfo": {"name": "kiro-client", "version": env!("CARGO_PKG_VERSION")},
+                "clientInfo": {"name": "qwen38-client", "version": env!("CARGO_PKG_VERSION")},
             }),
         )
         .await
@@ -645,14 +645,16 @@ fn unwrap_jsonrpc(reply: Value, method: &str) -> Result<Value, String> {
         let message = error
             .get("message")
             .and_then(Value::as_str)
-            .unwrap_or("tanpa keterangan");
+            .unwrap_or("no detail");
         let code = error.get("code").and_then(Value::as_i64).unwrap_or(0);
-        return Err(format!("{method} ditolak server (kode {code}): {message}"));
+        return Err(format!(
+            "{method} rejected by server (code {code}): {message}"
+        ));
     }
     reply
         .get("result")
         .cloned()
-        .ok_or_else(|| format!("jawaban {method} tanpa result"))
+        .ok_or_else(|| format!("{method} reply without result"))
 }
 
 /// `tools/call` result → one text block for the tool result message.
@@ -674,7 +676,7 @@ fn render_call_result(value: &Value) -> String {
                     if !out.is_empty() {
                         out.push('\n');
                     }
-                    out.push_str(&format!("[konten {kind} tidak ditampilkan]"));
+                    out.push_str(&format!("[{kind} content not shown]"));
                 }
                 None => {}
             }
@@ -684,10 +686,10 @@ fn render_call_result(value: &Value) -> String {
             .and_then(Value::as_bool)
             .unwrap_or(false);
         if out.is_empty() {
-            out.push_str("(server MCP menjawab tanpa teks)");
+            out.push_str("(MCP server replied without text)");
         }
         if failed {
-            return format!("DITOLAK server MCP:\n{out}");
+            return format!("DENIED by MCP server:\n{out}");
         }
         return out;
     }
@@ -725,7 +727,7 @@ mod tests {
 
     #[test]
     fn stdio_and_http_servers_parse_from_one_file() {
-        let dir = std::env::temp_dir().join(format!("kiro-mcp-cfg-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qwen38-mcp-cfg-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         std::fs::write(
             dir.join("mcp.json"),
@@ -747,7 +749,7 @@ mod tests {
 
     #[test]
     fn a_broken_file_is_reported_not_fatal() {
-        let dir = std::env::temp_dir().join(format!("kiro-mcp-bad-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qwen38-mcp-bad-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         std::fs::write(dir.join("mcp.json"), "{not json").unwrap();
         let config = load_config(&dir);
@@ -758,7 +760,7 @@ mod tests {
 
     #[test]
     fn a_server_without_command_or_url_is_dropped() {
-        let dir = std::env::temp_dir().join(format!("kiro-mcp-none-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qwen38-mcp-none-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         std::fs::write(dir.join("mcp.json"), r#"{"mcpServers":{"x":{}}}"#).unwrap();
         let config = load_config(&dir);

@@ -1,4 +1,4 @@
-//! Project memory: `AGENTS.md`, `CLAUDE.md`, and `.kiro/steering/*.md`.
+//! Project memory: `AGENTS.md`, `CLAUDE.md`, and `.agents/steering/*.md`.
 //!
 //! Read once at session start and frozen: the prefix must not change during a
 //! session (issue #81). The whole set has a budget; what does not fit is cut with
@@ -52,7 +52,7 @@ pub fn load(workdir: &Path) -> Memory {
             files.push(path);
         }
     }
-    let steering = workdir.join(".kiro").join("steering");
+    let steering = workdir.join(".agents").join("steering");
     if steering.is_dir() {
         if let Ok(entries) = std::fs::read_dir(&steering) {
             let mut more: Vec<PathBuf> = entries
@@ -110,9 +110,9 @@ mod tests {
 
     #[test]
     fn reads_agents_and_claude_and_steering() {
-        let dir = std::env::temp_dir().join(format!("kiro-mem-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qwen38-mem-{}", std::process::id()));
         write(&dir.join("AGENTS.md"), "aturan proyek\n");
-        write(&dir.join(".kiro/steering/style.md"), "gaya\n");
+        write(&dir.join(".agents/steering/style.md"), "gaya\n");
         let mem = load(&dir);
         assert_eq!(mem.files.len(), 2);
         assert!(mem.text.contains("aturan proyek"));
@@ -123,7 +123,7 @@ mod tests {
 
     #[test]
     fn a_huge_file_is_cut_with_a_note() {
-        let dir = std::env::temp_dir().join(format!("kiro-mem2-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qwen38-mem2-{}", std::process::id()));
         write(
             &dir.join("AGENTS.md"),
             &"x".repeat(MEMORY_BUDGET_TOKENS * 12),
@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn an_empty_project_has_no_memory() {
-        let dir = std::env::temp_dir().join(format!("kiro-mem3-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qwen38-mem3-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let mem = load(&dir);
         assert!(mem.is_empty());

@@ -5,8 +5,8 @@
 use std::path::PathBuf;
 
 use futures_util::StreamExt;
-use kiro_core::chat::{chat_stream, ChatEvent, ChatParams, ChatStream, Message, Usage};
-use kiro_core::{profile, EngineClient, EngineInfo, Error, TokenEstimator};
+use qwen38_core::chat::{chat_stream, ChatEvent, ChatParams, ChatStream, Message, Usage};
+use qwen38_core::{profile, EngineClient, EngineInfo, Error, TokenEstimator};
 
 pub struct Session {
     pub client: EngineClient,
@@ -16,7 +16,7 @@ pub struct Session {
     pub params: ChatParams,
     /// Session counters for the report printed at exit.
     pub report: crate::context::Report,
-    /// Project memory (`AGENTS.md`, `CLAUDE.md`, `.kiro/steering/*.md`), read once
+    /// Project memory (`AGENTS.md`, `CLAUDE.md`, `.agents/steering/*.md`), read once
     /// at session start and frozen: the prefix must not change mid-session.
     pub memory: crate::memory::Memory,
     /// Skills discovered at session start; only the index enters the prompt.

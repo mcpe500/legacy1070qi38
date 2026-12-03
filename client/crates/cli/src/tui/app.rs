@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use kiro_core::chat::{ChatEvent, Message, Usage};
+use qwen38_core::chat::{ChatEvent, Message, Usage};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
 
@@ -110,7 +110,7 @@ pub struct App {
 impl App {
     pub fn new(session: Session) -> Self {
         let workdir = session.workdir.clone();
-        let out_dir = kiro_core::profile::config_dir().unwrap_or_else(|_| workdir.clone());
+        let out_dir = qwen38_core::profile::config_dir().unwrap_or_else(|_| workdir.clone());
         let ctx = Ctx {
             workdir,
             out_dir,
@@ -217,7 +217,7 @@ impl App {
                 }
             }
             self.session.push_tool_result(agent::denial_message(
-                "dibatalkan oleh pengguna (esc) sebelum selesai",
+                "cancelled by the user (esc) before it finished",
             ));
             self.session.report.note_denial();
             self.note("tool dibatalkan — hasil parsial tidak dikirim ke model");
@@ -343,7 +343,7 @@ impl App {
                     self.note(format!("{} sudah ada; tidak ditimpa", path.display()));
                     return;
                 }
-                let template = "# Instruksi proyek\n\n                    Tulis aturan untuk agen coding di folder ini: gaya kode, cara menjalankan                     tes, dan apa yang tidak boleh disentuh.\n";
+                let template = "# Project instructions\n\nWrite the rules for the coding agent in this folder: code style, how to run tests, and what must not be touched.\n";
                 match std::fs::write(&path, template) {
                     Ok(()) => {
                         self.session.memory = crate::memory::load(&self.session.workdir);
@@ -548,7 +548,7 @@ impl App {
             } => self.finish_turn(finish_reason, usage),
             ChatEvent::Error(msg) => {
                 self.note(format!("server: {msg}"));
-                self.note("langkah: periksa panjang konteks (kiro-client doctor), lalu ulangi.");
+                self.note("langkah: periksa panjang konteks (qwen38-client doctor), lalu ulangi.");
                 self.streaming = false;
             }
         }
@@ -798,7 +798,7 @@ impl App {
 
     async fn deny_current(&mut self, index: usize, tx: &UnboundedSender<StreamEvent>) {
         self.session
-            .push_tool_result(agent::denial_message("ditolak oleh pengguna"));
+            .push_tool_result(agent::denial_message("denied by the user"));
         self.session.report.note_denial();
         self.note("ditolak — permintaan tool dibatalkan");
         self.advance_plan(index + 1, tx).await;

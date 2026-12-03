@@ -1,4 +1,4 @@
-//! `kiro-client chat`: the line-based REPL, used with `--plain` and whenever stdout is
+//! `qwen38-client chat`: the line-based REPL, used with `--plain` and whenever stdout is
 //! not a terminal. Same session and agent rules as the TUI; the only difference is the
 //! renderer and how a permission prompt is answered.
 
@@ -6,8 +6,8 @@ use std::io::Write;
 use std::time::Instant;
 
 use futures_util::StreamExt;
-use kiro_core::chat::{ChatEvent, ChatParams, Usage};
-use kiro_core::{profile, Error};
+use qwen38_core::chat::{ChatEvent, ChatParams, Usage};
+use qwen38_core::{profile, Error};
 
 use crate::agent::{self, Agent, Plan, Planned};
 use crate::attach;
@@ -140,7 +140,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
     let mut agent = Agent::new(
         Mode::Ask,
         Ctx {
-            out_dir: kiro_core::profile::config_dir().unwrap_or_else(|_| ".".into()),
+            out_dir: qwen38_core::profile::config_dir().unwrap_or_else(|_| ".".into()),
             skills: session.skills.clone(),
             mcp: Some(session.mcp.clone()),
             workdir,
@@ -426,7 +426,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
                     Some(ChatEvent::Error(msg)) => {
                         println!();
                         println!("{}", ui::fault(&format!("server: {msg}")));
-                        println!("{}", ui::silk_dim("langkah: periksa panjang konteks (kiro-client doctor), lalu ulangi."));
+                        println!("{}", ui::silk_dim("langkah: periksa panjang konteks (qwen38-client doctor), lalu ulangi."));
                         break;
                     }
                 }
@@ -637,7 +637,7 @@ async fn run_plain_calls_from(
                 "y" | "ya" => {}
                 "a" | "semua" => *approve_all = true,
                 _ => {
-                    session.push_tool_result(agent::denial_message("ditolak oleh pengguna"));
+                    session.push_tool_result(agent::denial_message("denied by the user"));
                     session.report.note_denial();
                     println!("{}", ui::silk_dim("ditolak"));
                     index += 1;
@@ -681,7 +681,7 @@ fn help_lines() -> Vec<String> {
         "/permission ask|auto|read-only — mode izin tool".to_string(),
         "/skills — daftar skill terdaftar".to_string(),
         "/mcp — status server MCP dan tool-nya".to_string(),
-        "/server http://ip:port — ganti server (jalankan kiro-client set-server)".to_string(),
+        "/server http://ip:port — ganti server (jalankan qwen38-client set-server)".to_string(),
         "/init — buat AGENTS.md di folder ini".to_string(),
         "!perintah — jalankan shell, output masuk konteks".to_string(),
         "@berkas — lampirkan berkas atau folder ke prompt".to_string(),

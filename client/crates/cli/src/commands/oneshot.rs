@@ -1,4 +1,4 @@
-//! `kiro-client -p "<prompt>"`: one prompt, one answer, exit (issue #81 F6).
+//! `qwen38-client -p "<prompt>"`: one prompt, one answer, exit (issue #81 F6).
 //!
 //! Same session and agent rules as the interactive session: project memory,
 //! skills, MCP, and the tool loop all apply. Permission prompts cannot happen,
@@ -9,7 +9,7 @@
 use std::time::Instant;
 
 use futures_util::StreamExt;
-use kiro_core::chat::{ChatEvent, ChatParams};
+use qwen38_core::chat::{ChatEvent, ChatParams};
 
 use crate::agent::{self, Agent, Plan};
 use crate::attach;
@@ -66,7 +66,7 @@ pub async fn run(prompt: &str, options: &Options) -> i32 {
     let mut agent = Agent::new(
         Mode::Auto,
         Ctx {
-            out_dir: kiro_core::profile::config_dir().unwrap_or_else(|_| ".".into()),
+            out_dir: qwen38_core::profile::config_dir().unwrap_or_else(|_| ".".into()),
             skills: session.skills.clone(),
             mcp: Some(session.mcp.clone()),
             workdir,
@@ -89,7 +89,7 @@ pub async fn run(prompt: &str, options: &Options) -> i32 {
     let (expanded, attachments, notes) = attach::expand_attachments(&line, &session.workdir);
     session.note_attachments(&attachments);
     if expanded.trim().is_empty() && attachments.is_empty() {
-        return fail(&kiro_core::Error::Io {
+        return fail(&qwen38_core::Error::Io {
             action: "menyiapkan prompt".to_string(),
             path: "-".to_string(),
             cause: "prompt kosong setelah ekspansi @berkas".to_string(),
@@ -111,7 +111,7 @@ pub async fn run(prompt: &str, options: &Options) -> i32 {
     let mut tool_failed = 0usize;
     let mut tool_denied = 0usize;
     let mut rounds = 0usize;
-    let mut fatal: Option<kiro_core::Error> = None;
+    let mut fatal: Option<qwen38_core::Error> = None;
     let mut denied_note = false;
 
     loop {
@@ -144,9 +144,9 @@ pub async fn run(prompt: &str, options: &Options) -> i32 {
                         tool_denied += 1;
                         denied_note = true;
                         results.push(agent::denial_message(
-                            "mode non-interaktif (-p) tidak bisa meminta izin; call \
-                             yang butuh persetujuan dilewati. Jalankan tanpa -p untuk \
-                             menyetujui satu per satu.",
+                            "non-interactive mode (-p) cannot ask for permission; a call that needs \
+                             approval is skipped. Run without -p to approve calls one by \
+                             one.",
                         ));
                         continue;
                     }
@@ -241,7 +241,7 @@ fn apply_options(session: &mut Session, options: &Options) {
     };
 }
 
-fn fail(e: &kiro_core::Error) -> i32 {
+fn fail(e: &qwen38_core::Error) -> i32 {
     if !ui::plain() {
         println!("{}", ui::fault(&e.to_string()));
         println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
@@ -254,11 +254,11 @@ fn fail(e: &kiro_core::Error) -> i32 {
 
 /// One streamed turn, collected whole. Streaming matters for the interactive
 /// UIs; here it only bounds memory.
-async fn one_turn(session: &mut Session) -> Result<TurnOutcome, kiro_core::Error> {
+async fn one_turn(session: &mut Session) -> Result<TurnOutcome, qwen38_core::Error> {
     let mut stream = session.send().await?;
     let mut answer = String::new();
     let mut finish_reason = String::from("stop");
-    let mut usage: Option<kiro_core::chat::Usage> = None;
+    let mut usage: Option<qwen38_core::chat::Usage> = None;
     while let Some(event) = stream.next().await {
         match event {
             ChatEvent::Content(text) => answer.push_str(&text),
@@ -273,7 +273,7 @@ async fn one_turn(session: &mut Session) -> Result<TurnOutcome, kiro_core::Error
                 usage = Some(u);
             }
             ChatEvent::Error(msg) => {
-                return Err(kiro_core::Error::Io {
+                return Err(qwen38_core::Error::Io {
                     action: "menerima jawaban".to_string(),
                     path: session.client.base_url().to_string(),
                     cause: msg,

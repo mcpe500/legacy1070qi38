@@ -9,9 +9,9 @@ use std::net::TcpListener;
 use std::thread;
 
 use futures_util::StreamExt;
-use kiro_core::chat::{chat_stream, ChatParams, Message};
-use kiro_core::error::Error;
-use kiro_core::EngineClient;
+use qwen38_core::chat::{chat_stream, ChatParams, Message};
+use qwen38_core::error::Error;
+use qwen38_core::EngineClient;
 
 /// Serve one canned HTTP response, then close. Returns the local port.
 fn serve_once(response: &'static str) -> u16 {
@@ -89,12 +89,12 @@ async fn collect(port: u16, messages: &[Message]) -> Result<(String, Option<Stri
     let mut finish = None;
     while let Some(event) = stream.next().await {
         match event {
-            kiro_core::chat::ChatEvent::Content(t) => text.push_str(&t),
-            kiro_core::chat::ChatEvent::Done {
+            qwen38_core::chat::ChatEvent::Content(t) => text.push_str(&t),
+            qwen38_core::chat::ChatEvent::Done {
                 finish_reason,
                 usage: _,
             } => finish = Some(finish_reason),
-            kiro_core::chat::ChatEvent::Error(e) => {
+            qwen38_core::chat::ChatEvent::Error(e) => {
                 return Err(Error::Io {
                     action: "uji".to_string(),
                     path: format!("{port}"),

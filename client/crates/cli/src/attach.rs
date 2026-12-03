@@ -249,11 +249,8 @@ pub struct CustomCommand {
 
 /// Folders searched for custom slash commands, project first.
 pub fn command_dirs(workdir: &Path) -> Vec<PathBuf> {
-    let mut dirs = vec![
-        workdir.join(".agents").join("commands"),
-        workdir.join(".kiro").join("commands"),
-    ];
-    if let Ok(dir) = kiro_core::profile::config_dir() {
+    let mut dirs = vec![workdir.join(".agents").join("commands")];
+    if let Ok(dir) = qwen38_core::profile::config_dir() {
         dirs.push(dir.join("commands"));
     }
     dirs.retain(|d| d.is_dir());
@@ -342,7 +339,7 @@ mod tests {
     use super::*;
 
     fn dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("kiro-attach-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qwen38-attach-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::create_dir_all(&dir);
         dir
@@ -494,8 +491,8 @@ mod tests {
     #[test]
     fn a_command_without_front_matter_still_works() {
         let d = dir("cmd2");
-        std::fs::create_dir_all(d.join(".kiro/commands")).unwrap();
-        std::fs::write(d.join(".kiro/commands/notes.md"), "Tulis catatan.\n").unwrap();
+        std::fs::create_dir_all(d.join(".agents/commands")).unwrap();
+        std::fs::write(d.join(".agents/commands/notes.md"), "Tulis catatan.\n").unwrap();
         let commands = discover_commands(&d);
         assert_eq!(commands.len(), 1);
         assert_eq!(render(&commands[0], ""), "Tulis catatan.");

@@ -101,14 +101,14 @@ pub async fn execute_with_mcp(name: &str, args: &Value, ctx: &Ctx) -> ToolResult
         };
         return match manager.call(name, args).await {
             Ok(text) => {
-                if text.starts_with("DITOLAK") {
+                if text.starts_with("DENIED") {
                     ToolResult::fail(text)
                 } else {
                     ToolResult::ok(text)
                 }
             }
             Err(why) => ToolResult::fail(format!(
-                "panggilan MCP {name} gagal: {why}. Setujuannya: cek `kiro-client doctor`, \
+                "panggilan MCP {name} gagal: {why}. Setujuannya: cek `qwen38-client doctor`, \
                  lalu ulangi tool yang sama."
             )),
         };
@@ -520,29 +520,32 @@ pub fn system_prompt(workdir: &str, model: &str) -> String {
     let open = protocol::OPEN;
     let close = protocol::CLOSE;
     format!(
-        "Kamu kiro-client, agen coding di terminal. Server: engine qwen38, model {model}. \
-         Folder kerja: {workdir}. Jawab singkat dalam bahasa yang dipakai pengguna.\n\
+        "You are qwen38-client, a coding agent in the terminal. Server: qwen38-engine, \
+         model {model}. Working folder: {workdir}. Reply briefly, in the language the \
+         user writes in.\n\
          \n\
-         Aturan main:\n\
-         - Satu jawaban bisa berisi beberapa tool call setelah kalimat rencana singkat.\n\
-         - Setiap tool call persis satu blok: {open}{{\"name\":\"<tool>\",\"arguments\":{{...}}}}{close}\n\
-         - Argumen selalu JSON objek. Setelah tool dijalankan, hasilnya datang sebagai \
-           pesan pengguna ber-tag tool_result; lanjutkan dari situ.\n\
-         - Jangan menulis hasil tool sebagai teks biasa; pakai blok di atas.\n\
-         - Sebelum menebak sebuah nama fungsi atau berkas, cari dulu.\n\
+         Main rules:\n\
+         - One answer may hold several tool calls after a short plan sentence.\n\
+         - Each tool call is exactly one block: {open}{{\"name\":\"<tool>\",\
+           \"arguments\":{{...}}}}{close}\n\
+         - Arguments are always a JSON object. After a tool runs, its result arrives as \
+           a user message tagged tool_result; continue from there.\n\
+         - Never write tool results as plain text; use the block above.\n\
+         - Before guessing a function or file name, search first.\n\
          \n\
-         Tool yang ada:\n\
-         read_file(path, offset?, limit?<=300) — teks bernomor baris, rentang per halaman.\n\
-         glob(pattern) — daftar berkas, misalnya \"src/**/*.rs\".\n\
-         grep(pattern, path?, glob?) — baris yang cocok, mis. \"fn main\".\n\
-         write_file(path, content) — tulis berkas utuh.\n\
-         edit_file(path, start_line, end_line, new_text) — ganti rentang baris.\n\
-         run_command(command, timeout_s?) — perintah shell di folder kerja.\n\
-         git_status() dan git_diff(path?) — status dan diff repo.\n\
-         skill(name) — ambil isi penuh sebuah skill sebelum mengikutinya.\n\
+         Available tools:\n\
+         read_file(path, offset?, limit?<=300) — text with line numbers, one page per \
+         range.\n\
+         glob(pattern) — list files, for example \"src/**/*.rs\".\n\
+         grep(pattern, path?, glob?) — matching lines, for example \"fn main\".\n\
+         write_file(path, content) — write a whole file.\n\
+         edit_file(path, start_line, end_line, new_text) — replace a line range.\n\
+         run_command(command, timeout_s?) — shell command in the working folder.\n\
+         git_status() and git_diff(path?) — repository status and diff.\n\
+         skill(name) — load the full text of a skill before following it.\n\
          \n\
-         Batas: keluaran tool dipotong; isi penuh punya handle. Jangan baca berkas besar \
-         sekaligus. Jangan menyentuh berkas di luar folder kerja.",
+         Limits: tool output is clipped; the full text has a handle. Do not read large \
+         files all at once. Do not touch files outside the working folder.",
     )
 }
 
@@ -562,7 +565,7 @@ mod tests {
 
     #[test]
     fn read_file_numbers_lines_and_pages() {
-        let dir = std::env::temp_dir().join(format!("kiro-tool-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qwen38-tool-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         std::fs::write(dir.join("a.rs"), "satu\ndua\ntiga\n").unwrap();
         let c = ctx(&dir);
@@ -582,7 +585,7 @@ mod tests {
 
     #[test]
     fn write_then_read_round_trips() {
-        let dir = std::env::temp_dir().join(format!("kiro-tool-w-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qwen38-tool-w-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let c = ctx(&dir);
         let w = execute(
@@ -598,7 +601,7 @@ mod tests {
 
     #[test]
     fn edit_file_replaces_a_line_range() {
-        let dir = std::env::temp_dir().join(format!("kiro-tool-e-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qwen38-tool-e-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         std::fs::write(dir.join("m.rs"), "a\nb\nc\nd\n").unwrap();
         let c = ctx(&dir);
@@ -621,7 +624,7 @@ mod tests {
 
     #[test]
     fn glob_and_grep_find_things() {
-        let dir = std::env::temp_dir().join(format!("kiro-tool-g-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qwen38-tool-g-{}", std::process::id()));
         let _ = std::fs::create_dir_all(dir.join("src"));
         std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
         let c = ctx(&dir);
@@ -634,7 +637,7 @@ mod tests {
 
     #[test]
     fn run_command_reports_the_code() {
-        let dir = std::env::temp_dir().join(format!("kiro-tool-c-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qwen38-tool-c-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let c = ctx(&dir);
         let ok = execute("run_command", &json!({"command":"echo hai"}), &c);
@@ -646,7 +649,7 @@ mod tests {
 
     #[test]
     fn unknown_tool_fails_loudly() {
-        let dir = std::env::temp_dir().join(format!("kiro-tool-u-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qwen38-tool-u-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let out = execute("nope", &json!({}), &ctx(&dir));
         assert!(!out.ok);
@@ -655,7 +658,7 @@ mod tests {
 
     #[test]
     fn long_output_is_capped_with_a_handle() {
-        let dir = std::env::temp_dir().join(format!("kiro-tool-cap-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("qwen38-tool-cap-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let big = "x".repeat(MAX_SHELL_OUTPUT_BYTES * 4);
         let (kept, handle) = cap_output(&big, &dir.join(".handles"), MAX_SHELL_OUTPUT_BYTES);
