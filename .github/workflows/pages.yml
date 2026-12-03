@@ -1,0 +1,55 @@
+name: pages
+
+# Landing page and docs (site/) on GitHub Pages: https://mcpe500.github.io/legacy1070qi38/
+# Needs Settings > Pages > Source = "GitHub Actions" (one-time, by a repo admin).
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "branding/**", ".github/workflows/pages.yml"]
+  pull_request:
+    paths: ["site/**", "branding/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy brand files into site/assets
+        run: site/sync-assets.sh
+      - name: Link check (internal, anchors, external)
+        run: python3 site/check_links.py --external
+
+  deploy:
+    needs: check
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: "Build the artifact folder (copy only, no build step)"
+        run: |
+          site/sync-assets.sh
+          mkdir _site
+          cp -r site/. _site/
+          rm -f _site/check_links.py _site/sync-assets.sh
+          rm -rf _site/preview
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

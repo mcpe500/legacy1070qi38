@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benchmark | legacy1070qi38</title>
+<meta name="description" content="Angka decode, prefill dan VRAM Ternary Bonsai 2.5 27B di GTX 1070 Ti, dengan sumbernya.">
+<meta property="og:image" content="https://mcpe500.github.io/legacy1070qi38/assets/og-card.png">
+<meta name="theme-color" content="#0E110F">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/theme.css">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#isi">Langsung ke isi</a>
+<header class="wrap top">
+  <a href="../" aria-label="legacy1070qi38, beranda"><img src="../assets/logo.svg" alt="legacy1070qi38: Old Hardware, New Intelligence" width="1000" height="256"></a>
+  <nav aria-label="Utama">
+    <a href="../#mulai">Mulai</a>
+    <a href="./" aria-current="page">Dokumen</a>
+    <a href="https://github.com/mcpe500/legacy1070qi38">GitHub</a>
+  </nav>
+</header>
+<div class="wrap doc">
+  <aside><nav aria-label="Dokumen"><ul><li><a href="index.html">Ringkasan</a></li><li><a href="mulai.html">Mulai</a></li><li><a href="api.html">API server</a></li><li><a href="client.html">Client terminal</a></li><li><a href="benchmark.html" aria-current="page">Benchmark</a></li></ul></nav></aside>
+  <main id="isi">
+
+    <h1>Benchmark</h1>
+    <p>Semua angka diambil dari <a href="https://github.com/mcpe500/legacy1070qi38/blob/main/qwen38-engine/bench/max_tps/RESULTS.md"><code>bench/max_tps/RESULTS.md</code></a>, yang membaca berkas <code>.json</code> di <code>bench/max_tps/results/</code>. Satu mesin, satu kartu, satu job GPU sekali jalan, <code>taskset -c 0-3</code>, temperature 0, seed 42. Selisih antar-ulang satu konfigurasi 0,1 sampai 0,3%. Baris tunggal (kedalaman, MTP, prefill) sekitar 0,5%, prefill 3%.</p>
+    <h2 id="decode">Decode dan prefill</h2>
+    <div class="scroll" tabindex="0" role="region" aria-label="Tabel"><table class="tbl"><thead><tr><th scope="col">Konfigurasi</th><th scope="col">Sebelum (bd1a69b)</th><th scope="col">Sesudah (build akhir)</th><th scope="col">VRAM puncak</th></tr></thead><tbody><tr><td>decode 4K, tanpa MTP</td><td class="n">28,02</td><td class="n">30,35</td><td class="n">6.037 MiB</td></tr><tr><td>decode kedalaman 32K</td><td class="n">21,97</td><td class="n">24,62</td><td class="n">6.395 MiB</td></tr><tr><td>decode kedalaman 102K</td><td class="n">16,36</td><td class="n">18,76</td><td class="n">7.261 MiB</td></tr><tr><td>MTP 2, prompt p512</td><td class="n">48,92</td><td class="n">57,28</td><td class="n">6.499 MiB</td></tr><tr><td>MTP 2, prompt kode</td><td class="n">47,70</td><td class="n">55,79</td><td class="n">6.499 MiB</td></tr><tr><td>MTP 2, prompt Indonesia</td><td class="n">40,12</td><td class="n">47,04</td><td class="n">6.499 MiB</td></tr><tr><td>prefill 4K</td><td class="n">110,05</td><td class="n">115,75</td><td class="n">6.037 MiB</td></tr><tr><td>prefill 32K</td><td class="n">87,83</td><td class="n">90,30</td><td class="n">6.395 MiB</td></tr></tbody></table></div>
+    <p class="note">Token per detik. Batas VRAM kartu yang dipakai 7.373 MiB.</p>
+    <h2 id="102k">Konteks 102K</h2>
+    <p>Prefill 102K dilakukan sekali ke berkas state dan makan sekitar 31 menit. Sesudah itu tiga konfigurasi decode diukur dari state yang sama. Ketiganya menghasilkan 256 token yang identik dengan acuan.</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Tabel"><table class="tbl"><thead><tr><th scope="col">Konfigurasi</th><th scope="col">Decode (tok/s)</th><th scope="col">Token vs acuan</th></tr></thead><tbody><tr><td><code>fp32_ref</code></td><td class="n">18,55</td><td>identik 256/256</td></tr><tr><td><code>default</code></td><td class="n">19,39</td><td>identik 256/256</td></tr><tr><td><code>int8</code> (<code>QWEN_ATTN_I8=1</code>)</td><td class="n">19,20</td><td>identik 256/256</td></tr></tbody></table></div>
+    <h2 id="ulang">Mengulang pengukuran</h2>
+    <pre tabindex="0"><code>bench/repro/repro_102k.sh               # prefill 102K sekali (sekitar 31 menit), lalu 3 konfigurasi decode
+KLD=1 bench/repro/repro_102k.sh         # ditambah KLD attention int8 terhadap lantai noise FP32</code></pre>
+    <p>Prompt yang dipakai ikut di repo (<code>bench/repro/prompt102k_*.txt</code>, dicek sha256), begitu juga token keluaran acuan (<code>expected_ids_102k.json</code>). Log mentah ada di rilis <a href="https://github.com/mcpe500/legacy1070qi38/releases/tag/evidence-2026-11-30"><code>evidence-2026-11-30</code></a>.</p>
+    <h2 id="batas">Batas angka ini</h2>
+    <p>Hanya berlaku untuk GTX 1070 Ti di PCIe 3.0 x1 dengan CPU dan RAM di atas. Kartu lain, riser lain, atau driver lain memberi angka lain. Decode melambat saat konteks panjang, dan prefill 102K adalah bagian yang paling lama.</p>
+
+  </main>
+</div>
+<div class="edge" aria-hidden="true"></div>
+<footer class="wrap"><p>Dokumen ini mengikuti kode di <code>main</code>. Kalau berbeda dengan perilaku server Anda, kodenya yang benar: <a href="https://github.com/mcpe500/legacy1070qi38/issues">buka issue</a>.</p></footer>
+</body>
+</html>
