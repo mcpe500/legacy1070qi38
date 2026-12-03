@@ -119,6 +119,56 @@ impl EngineClient {
         req
     }
 
+    /// POST `/v1/state/save`. A state save can take tens of seconds on a big context,
+    /// so this one call gets its own longer timeout. The engine answers 400 when the
+    /// server was started without `--state-save`.
+    pub async fn save_state(&self) -> Result<String, Error> {
+        let url = format!("{}/v1/state/save", self.base_url);
+        let resp = self
+            .post(&url)
+            .timeout(Duration::from_secs(600))
+            .send()
+            .await
+            .map_err(|e| self.transport_error(&url, e))?;
+        match resp.status() {
+            StatusCode::UNAUTHORIZED => {
+                return Err(Error::Auth {
+                    path: "/v1/state/save".to_string(),
+                })
+            }
+            StatusCode::BAD_REQUEST => {
+                let body = resp.text().await.unwrap_or_default();
+                return Err(Error::Status {
+                    status: 400,
+                    path: "/v1/state/save".to_string(),
+                    body,
+                });
+            }
+            s if !s.is_success() => {
+                return Err(Error::Status {
+                    status: s.as_u16(),
+                    path: "/v1/state/save".to_string(),
+                    body: resp.text().await.unwrap_or_default(),
+                })
+            }
+            _ => {}
+        }
+        let v: Value = resp.json().await.map_err(|e| Error::Json {
+            path: "/v1/state/save".to_string(),
+            cause: e.to_string(),
+        })?;
+        let tokens = v.pointer("/tokens").and_then(Value::as_u64).unwrap_or(0);
+        let mib = v.pointer("/bytes").and_then(Value::as_u64).unwrap_or(0) as f64 / 1048576.0;
+        let path = v
+            .pointer("/path")
+            .and_then(Value::as_str)
+            .unwrap_or("(server path)")
+            .to_string();
+        Ok(format!(
+            "state disimpan: {tokens} token, {mib:.1} MiB → {path}"
+        ))
+    }
+
     async fn get(&self, path: &str) -> Result<Response, Error> {
         let url = format!("{}{}", self.base_url, path);
         let mut req = self.http.get(&url);
