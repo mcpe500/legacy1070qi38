@@ -1,9 +1,9 @@
 //! Profile round-trip on a temp path; the real config directory is never touched.
 
-use kiro_core::profile::{self, Profile};
+use qwen38_core::profile::{self, Profile};
 
 fn tmp_path(tag: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("kiro-test-{}-{tag}.toml", std::process::id()))
+    std::env::temp_dir().join(format!("qwen38-test-{}-{tag}.toml", std::process::id()))
 }
 
 #[test]

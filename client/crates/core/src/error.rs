@@ -54,13 +54,13 @@ impl Error {
     pub fn next_step(&self) -> String {
         match self {
             Error::Connection { .. } => {
-                "Nyalakan engine (scripts/serve.sh) atau periksa ip dan port; lalu `kiro-client doctor`.".to_string()
+                "Nyalakan engine (scripts/serve.sh) atau periksa ip dan port; lalu `qwen38-client doctor`.".to_string()
             }
             Error::Dns { .. } => {
                 "Pakai ip langsung (contoh http://192.168.1.10:8080), bukan nama.".to_string()
             }
             Error::Auth { .. } => {
-                "Ambil API key dari dashboard http://<ip>:8080/admin, lalu `kiro-client set-server <url> --api-key <key>`."
+                "Ambil API key dari dashboard http://<ip>:8080/admin, lalu `qwen38-client set-server <url> --api-key <key>`."
                     .to_string()
             }
             Error::Status { path, .. } => {
@@ -72,7 +72,7 @@ impl Error {
             Error::BadUrl { .. } => "Ulangi dengan format http://<ip>:8080.".to_string(),
             Error::Io { .. } => "Periksa izin folder konfigurasi, lalu jalankan perintah yang sama lagi.".to_string(),
             Error::NoProfile => {
-                "Jalankan `kiro-client set-server http://<ip>:8080`, atau `kiro-client` tanpa argumen lalu tempel URL."
+                "Jalankan `qwen38-client set-server http://<ip>:8080`, atau `qwen38-client` tanpa argumen lalu tempel URL."
                     .to_string()
             }
             Error::MissingField { field, .. } => {

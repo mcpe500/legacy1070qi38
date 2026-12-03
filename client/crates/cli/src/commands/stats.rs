@@ -1,7 +1,7 @@
-//! `kiro-client stats [--watch]`: the `/v1/stats` table, once or refreshed.
+//! `qwen38-client stats [--watch]`: the `/v1/stats` table, once or refreshed.
 //! Live numbers are amber; nothing else is.
 
-use kiro_core::{profile, EngineClient};
+use qwen38_core::{profile, EngineClient};
 use std::time::Duration;
 
 use crate::ui;
@@ -72,7 +72,7 @@ pub async fn run(watch: bool) -> i32 {
             println!("{}", ui::fault("belum ada server tersimpan"));
             println!(
                 "{}",
-                ui::silk_dim("langkah: kiro-client set-server http://<ip>:8080")
+                ui::silk_dim("langkah: qwen38-client set-server http://<ip>:8080")
             );
             return 1;
         }

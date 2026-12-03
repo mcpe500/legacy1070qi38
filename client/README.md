@@ -1,4 +1,4 @@
-# kiro-client
+# qwen38-client
 
 Terminal client for `qwen38-engine` (Bonsai 2.5 27B on a GTX 1070 Ti). One binary, no
 runtime, no config file to edit.
@@ -11,14 +11,14 @@ runtime, no config file to edit.
 
    | OS | Asset |
    |---|---|
-   | Windows x86_64 | `kiro-client-x86_64-pc-windows-msvc.exe` |
-   | Linux x86_64 (static) | `kiro-client-x86_64-unknown-linux-musl` |
-   | macOS Apple Silicon | `kiro-client-aarch64-apple-darwin` |
-   | macOS Intel | `kiro-client-x86_64-apple-darwin` |
+   | Windows x86_64 | `qwen38-client-x86_64-pc-windows-msvc.exe` |
+   | Linux x86_64 (static) | `qwen38-client-x86_64-unknown-linux-musl` |
+   | macOS Apple Silicon | `qwen38-client-aarch64-apple-darwin` |
+   | macOS Intel | `qwen38-client-x86_64-apple-darwin` |
 
    Cek dengan `SHA256SUMS` di rilis.
 
-3. `kiro-client` — tempel URL server saat diminta, lalu chat.
+3. `qwen38-client` — tempel URL server saat diminta, lalu chat.
 
 Binary belum ditandatangan: Windows SmartScreen dan macOS Gatekeeper akan memperingatkan
 pada kali pertama. Pilih "Run anyway" / Open With yang sesuai. Tidak ada installer.
@@ -27,11 +27,11 @@ pada kali pertama. Pilih "Run anyway" / Open With yang sesuai. Tidak ada install
 
 | Perintah | Fungsi |
 |---|---|
-| `kiro-client` | sesi chat; kalau belum ada server, minta URL sekali lalu simpan |
-| `kiro-client chat [--temp T] [--max-tokens N] [--no-reuse]` | REPL streaming; Ctrl+C batalkan generasi, sesi jalan terus |
-| `kiro-client set-server URL [--api-key K]` | tes koneksi lalu simpan profil |
-| `kiro-client stats [--watch]` | tabel `/v1/stats`; `--watch` segarkan tiap 2 detik, Ctrl+C berhenti |
-| `kiro-client doctor [URL] [--api-key K]` | cek URL, server, key, model, konteks; exit 0 SIAP, 1 koneksi/config, 2 auth |
+| `qwen38-client` | sesi chat; kalau belum ada server, minta URL sekali lalu simpan |
+| `qwen38-client chat [--temp T] [--max-tokens N] [--no-reuse]` | REPL streaming; Ctrl+C batalkan generasi, sesi jalan terus |
+| `qwen38-client set-server URL [--api-key K]` | tes koneksi lalu simpan profil |
+| `qwen38-client stats [--watch]` | tabel `/v1/stats`; `--watch` segarkan tiap 2 detik, Ctrl+C berhenti |
+| `qwen38-client doctor [URL] [--api-key K]` | cek URL, server, key, model, konteks; exit 0 SIAP, 1 koneksi/config, 2 auth |
 
 Slash dalam REPL: `/quit`, `/clear`. `/context`, `/compact`, `/resume`, dan alat coding
 datang di fase berikutnya.
@@ -40,8 +40,8 @@ Di REPL: prefill tampil sebagai `prefill done/total token (s)`, angka tok/s live
 amber di ujung barisan jawaban, lalu satu baris ringkasan per turn (tok/s terukur,
 token prefill baru, TTFT, persen KV dipakai ulang, alasan berhenti).
 
-Profil disimpan di lokasi standar OS: `~/.config/kiro-client/` (Linux),
-`%APPDATA%\kiro-client\` (Windows), `~/Library/Application Support/kiro-client/` (macOS).
+Profil disimpan di lokasi standar OS: `~/.config/qwen38-client/` (Linux),
+`%APPDATA%\qwen38-client\` (Windows), `~/Library/Application Support/qwen38-client/` (macOS).
 Mode 0600, tanpa daemon.
 
 Warna mengikuti `branding/BRAND.md`: teks silkscreen, gold untuk aksi utama, amber hanya

@@ -1,4 +1,4 @@
-//! `kiro-client chat`: streaming REPL against the engine.
+//! `qwen38-client chat`: streaming REPL against the engine.
 //!
 //! One line in, the answer streams out token by token, then one summary line with the
 //! measured numbers. History is append-only (issue #81, context management). Multi-line
@@ -7,8 +7,8 @@
 use std::time::Instant;
 
 use futures_util::StreamExt;
-use kiro_core::chat::{chat_stream, ChatEvent, ChatParams, Message, Usage};
-use kiro_core::{profile, tokens::TokenEstimator, EngineClient};
+use qwen38_core::chat::{chat_stream, ChatEvent, ChatParams, Message, Usage};
+use qwen38_core::{profile, tokens::TokenEstimator, EngineClient};
 
 use crate::ui;
 
@@ -88,7 +88,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
     let info = client
         .probe()
         .await
-        .unwrap_or_else(|_| kiro_core::EngineInfo {
+        .unwrap_or_else(|_| qwen38_core::EngineInfo {
             base_url: client.base_url().to_string(),
             healthy: false,
             busy: false,
@@ -209,7 +209,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
             println!("{}", ui::fault(&format!("server: {msg}")));
             println!(
                 "{}",
-                ui::silk_dim("langkah: periksa panjang konteks (kiro-client doctor), lalu ulangi.")
+                ui::silk_dim("langkah: periksa panjang konteks (qwen38-client doctor), lalu ulangi.")
             );
             continue;
         }
@@ -255,7 +255,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
     0
 }
 
-fn print_header(info: &kiro_core::EngineInfo) {
+fn print_header(info: &qwen38_core::EngineInfo) {
     let model = info.model.clone().unwrap_or_else(|| "-".to_string());
     let ctx = info
         .n_ctx
