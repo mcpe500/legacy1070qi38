@@ -3,3 +3,4 @@ __pycache__/
 client/target/
 qwen38-engine/bench/looped_bonsai25/results/*.err
 qwen38-engine/bench/looped_bonsai25/results/inv_server*.out
+site/assets/
