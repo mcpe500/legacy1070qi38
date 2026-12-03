@@ -27,8 +27,20 @@ dan cocokkan dengan `SHA256SUMS` yang ikut terbit:
 ```bash
 chmod +x qwen38-client-x86_64-unknown-linux-musl
 mv qwen38-client-x86_64-unknown-linux-musl ~/.local/bin/qwen38-client
-qwen38-client            # tempel URL engine sekali → chat
+qwen38-client            # interaktif: tempel URL engine sekali → chat
 ```
+
+**Install lewat git (butuh Rust 1.100+)** — build dari source, satu lingkungan:
+
+```bash
+git clone --depth 1 https://github.com/mcpe500/legacy1070qi38.git
+cd legacy1070qi38
+cargo install --path client/crates/cli --bin qwen38-client   # → ~/.cargo/bin/qwen38-client
+```
+
+Perintah ini sudah diuji: clone dangkal cukup (tidak perlu submodule engine), hasil biner sama dengan aset rilis.
+Distribusi gaya `npm i -g` (paket npm yang mengunduh biner per platform) belum ada — dicatat sebagai opsi kalau
+pemilik repo mau jalur itu; rilis biner + git adalah jalur yang hidup sekarang.
 
 **Engine + model.** Butuh CUDA Toolkit 12.x (`sm_61`), driver NVIDIA, CMake ≥ 3.20, Ninja, g++ ≥ 11, Python 3.8+
 (tabel versi acuan: [`qwen38-engine/README.md`](qwen38-engine/README.md#prasyarat)):
@@ -55,7 +67,7 @@ scripts/get_models.sh                   # Bonsai 2.5 (5,99 GB) + sha256
 | Komponen | Status |
 |---|---|
 | `qwen38-engine` (server) | Stage 1–5 selesai: loader GGUF sendiri, kernel CUDA SM 6.1, KV `iso3`, MTP/rollback, sampler, server HTTP/SSE + WebUI ([#87 rilis tarball open](https://github.com/mcpe500/legacy1070qi38/issues/87)) |
-| `qwen38-client` (CLI) | **v0.7.0 terbit**: TUI + REPL, agen coding (tools, izin, skills, MCP), non-interaktif `-p`, `/resume`, lampiran (`@file`, `@folder`, `@*.rs`, `!cmd`) |
+| `qwen38-client` (CLI) | **v0.7.0 terbit**: interaktif by default (TUI + REPL `--plain`), agen coding (tools, izin, skills, MCP), `/resume`, lampiran (`@file`, `@folder`, `@*.rs`, `!cmd`); opsional `-p` sekali-jalan untuk skrip |
 | WebUI | `GET /` mobile-first + `/admin` (issue #80, open) |
 | Desktop app (Tauri 2) | issue #82, open |
 | Landing page unduhan | issue #91, open |
@@ -97,6 +109,8 @@ qwen38-client -p "ringkas repo ini" --output json   # sekali jalan untuk skrip
   deskripsi masuk konteks, isi dimuat tool `skill(name)`.
 - **MCP**: `mcp.json` (stdio + HTTP) di folder kerja; server gagal tidak menjatuhkan CLI, terlihat di `/mcp` dan `doctor`.
 - **Sesi**: `/resume` memuat transkrip terakhir + estimasi prefill ulang; keluar otomatis menyimpan.
+- **Interaktif dulu**: `qwen38-client` (tanpa argumen) langsung masuk TUI — pola yang sama seperti opencode/claude-code.
+  `-p "prompt"` hanya untuk sekali jalan (`opencode run` / `codex exec` punya pola sama); semuanya tetap satu binary.
 
 Tampilan asli (capture dari client yang jalan): [`client/docs/tui/`](client/docs/tui/) — `tui-main.png`,
 `tui-ask.png` (prompt izin `[y] terima [n] tolak [a] terima semua`), `tui-help.png`. Daftar perintah lengkap:
