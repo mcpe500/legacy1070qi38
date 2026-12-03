@@ -75,13 +75,38 @@ button.stop{background:var(--err);color:#200;border-color:var(--err)}
   #stats_pill{display:none}
   .msg{max-width:100%}
 }
+/* Rendered replies: board palette, code & math on --die, outline copy buttons */
+.answer h2,.answer h3,.answer h4,.answer h5,.answer h6{margin:1.1em 0 .4em;line-height:1.25;color:var(--fg)}
+.answer h2{font-size:1.25em}.answer h3{font-size:1.12em}.answer h4,.answer h5,.answer h6{font-size:1em}
+.answer p{margin:.5em 0}
+.answer ul,.answer ol{margin:.4em 0 .6em;padding-left:1.4em}
+.answer li{margin:.15em 0}.answer li.sub{margin-left:1.2em}
+.answer a{color:var(--fg);text-decoration:underline;text-decoration-color:var(--acc);text-underline-offset:3px}
+.answer code{font-family:"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;font-size:.92em;background:#262C31;border-radius:3px;padding:.08em .35em}
+.answer blockquote{margin:.6em 0;padding:.2em .9em;border-left:3px solid var(--line);color:var(--dim)}
+.answer hr{border:0;border-top:1px solid var(--line);margin:1em 0}
+.answer .tablewrap{overflow-x:auto;margin:.6em 0}
+.answer table{border-collapse:collapse;font-size:.95em}
+.answer th,.answer td{border:1px solid var(--line);padding:.35em .7em;text-align:left}
+.answer th{background:var(--panel)}
+.answer .mathblock{overflow-x:auto;margin:.7em 0;padding:.4em 0;font-size:1.12em}
+.answer math{font-size:1.08em;font-family:"Cambria Math","STIX Two Math","Latin Modern Math","Noto Sans Math",math}
+.codeblock{margin:.7em 0;border:1px solid var(--line);border-radius:4px;background:#262C31;overflow:hidden}
+.code-head{display:flex;justify-content:space-between;align-items:center;padding:.25em .5em .25em .8em;background:#1F252A;color:var(--dim);font:.8em "Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;letter-spacing:.06em;text-transform:lowercase}
+.codeblock pre{margin:0;padding:.8em 1em;overflow-x:auto}
+.codeblock pre code{background:none;padding:0;font-size:.9em;line-height:1.5;color:var(--fg)}
+button.copy{min-height:32px;padding:.2em .8em;border:1px solid var(--line);border-radius:3px;background:transparent;color:var(--fg);font:.8em system-ui,sans-serif;cursor:pointer}
+button.copy:hover{border-color:var(--acc);color:var(--acc)}
+button.copy.done{border-color:var(--fg)}
+.msg-tools{display:flex;gap:.5em;margin-top:.4em}
+@media(max-width:820px){button.copy{min-height:40px;padding:.3em 1em}}
 </style>
 </head>
 <body>
 <div id="app">
   <header>
     <h1>qwen38-engine</h1>
-    <span class="sub">Qwen3.8-27B · GTX 1070 Ti</span>
+    <span class="sub" id="sub_model">Qwen3.8-27B · GTX 1070 Ti</span>
     <div class="hlinks">
       <span id="stats_pill"></span>
       <span id="state">idle</span>
@@ -129,6 +154,94 @@ button.stop{background:var(--err);color:#200;border-color:var(--err)}
   </div>
 </div>
 
+<script src="/assets/temml.js"></script>
+<script id="md">
+// ---- Markdown + LaTeX rendering for assistant replies ----
+var MD = (function () {
+  function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function math(tex, display) {
+    try {
+      if (typeof temml !== 'undefined') return temml.renderToString(tex, { displayMode: display, throwOnError: false, trust: false });
+    } catch (e) {}
+    return '<code class="tex">' + esc(tex) + '</code>';
+  }
+  var SLOT = '\x1a', slots = [];
+  function hold(html) { slots.push(html); return SLOT + (slots.length - 1) + SLOT; }
+  function inline(s) {
+    s = s.replace(/`([^`\n]+)`/g, function (_, c) { return hold('<code>' + esc(c) + '</code>'); });
+    s = s.replace(/\\\((.+?)\\\)/g, function (_, t) { return hold(math(t, false)); });
+    s = s.replace(/(^|[^\\$])\$([^\s$](?:[^$\n]*[^\s$])?)\$(?!\d)/g, function (_, pre, t) { return pre + hold(math(t, false)); });
+    s = esc(s);
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, function (_, t, u) {
+      return hold('<a href="' + u.replace(/"/g, '%22') + '" target="_blank" rel="noopener noreferrer">' + t + '</a>');
+    });
+    s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/__([^_\n]+)__/g, '<strong>$1</strong>');
+    s = s.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>').replace(/(^|[^\w])_([^_\n]+)_(?!\w)/g, '$1<em>$2</em>');
+    s = s.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+    return s;
+  }
+  function restore(s) { return s.replace(/\x1a(\d+)\x1a/g, function (_, i) { return slots[+i]; }); }
+  function codeBlock(lang, code, open) {
+    return hold('<div class="codeblock"><div class="code-head"><span>' + esc(lang || 'text') + (open ? ' …' : '') +
+      '</span><button type="button" class="copy" data-copy="code">Copy</button></div><pre><code>' + esc(code) + '</code></pre></div>');
+  }
+  function table(rows) {
+    var cells = function (r) { return r.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|'); };
+    var head = cells(rows[0]), h = '<div class="tablewrap"><table><thead><tr>';
+    head.forEach(function (c) { h += '<th>' + inline(c.trim()) + '</th>'; });
+    h += '</tr></thead><tbody>';
+    rows.slice(2).forEach(function (r) { h += '<tr>'; cells(r).forEach(function (c) { h += '<td>' + inline(c.trim()) + '</td>'; }); h += '</tr>'; });
+    return h + '</tbody></table></div>';
+  }
+  function render(src) {
+    slots = [];
+    var s = String(src || '').replace(/\r\n?/g, '\n');
+    s = s.replace(/^```([\w+#.-]*)[^\n]*\n([\s\S]*?)(?:\n```[ \t]*(?=\n|$)|$(?![\s\S]))/gm, function (m, lang, code) {
+      var closed = /\n```[ \t]*$/.test(m) || /\n```[ \t]*\n/.test(m + '\n');
+      return '\n' + codeBlock(lang, code, !closed) + '\n';
+    });
+    s = s.replace(/\$\$([\s\S]+?)\$\$/g, function (_, t) { return '\n' + hold('<div class="mathblock">' + math(t.trim(), true) + '</div>') + '\n'; });
+    s = s.replace(/\\\[([\s\S]+?)\\\]/g, function (_, t) { return '\n' + hold('<div class="mathblock">' + math(t.trim(), true) + '</div>') + '\n'; });
+    var lines = s.split('\n'), out = [], i = 0, para = [];
+    function flush() { if (para.length) { out.push('<p>' + para.map(inline).join('<br>') + '</p>'); para = []; } }
+    while (i < lines.length) {
+      var l = lines[i];
+      if (/^\x1a\d+\x1a$/.test(l.trim())) { flush(); out.push(l.trim()); i++; continue; }
+      if (!l.trim()) { flush(); i++; continue; }
+      var hm = /^(#{1,6})\s+(.*)$/.exec(l);
+      if (hm) { flush(); out.push('<h' + Math.min(hm[1].length + 1, 6) + '>' + inline(hm[2]) + '</h' + Math.min(hm[1].length + 1, 6) + '>'); i++; continue; }
+      if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l)) { flush(); out.push('<hr>'); i++; continue; }
+      if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+        flush(); var rows = [];
+        while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(lines[i++]);
+        out.push(table(rows)); continue;
+      }
+      if (/^\s*>/.test(l)) {
+        flush(); var q = [];
+        while (i < lines.length && /^\s*>/.test(lines[i])) q.push(lines[i++].replace(/^\s*>\s?/, ''));
+        out.push('<blockquote>' + q.map(inline).join('<br>') + '</blockquote>'); continue;
+      }
+      var lm = /^(\s*)([-*+]|\d+[.)])\s+/.exec(l);
+      if (lm) {
+        flush(); var ordered = /\d/.test(lm[2]), items = [];
+        while (i < lines.length) {
+          var im = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i]);
+          if (im) { items.push({ depth: im[1].length >= 2 ? 1 : 0, text: im[3] }); i++; }
+          else if (lines[i].trim() && /^\s{2,}/.test(lines[i]) && items.length) { items[items.length - 1].text += ' ' + lines[i].trim(); i++; }
+          else break;
+        }
+        var tag = ordered ? 'ol' : 'ul', h = '<' + tag + '>';
+        items.forEach(function (it) { h += '<li' + (it.depth ? ' class="sub"' : '') + '>' + inline(it.text) + '</li>'; });
+        out.push(h + '</' + tag + '>'); continue;
+      }
+      para.push(l); i++;
+    }
+    flush();
+    return restore(out.join(''));
+  }
+  return { render: render };
+})();
+</script>
 <script id="core">
 // ---- pure logic (no DOM): tested headless with tests/webui_test.py -------------------------------------------------
 // Splits a stream of text into reasoning and answer parts. Tags that are cut between chunks are held back until they resolve.
@@ -237,11 +350,12 @@ ReplyState.prototype.push = function (chunk, final) {
   Object.keys(DEFAULTS).forEach(function (k) { if (settings[k] === undefined) settings[k] = DEFAULTS[k]; });
 
   // API key: read from ?k= param, persist in localStorage, then use on every request.
+  var LS_KEY = 'qwen38.api_key';
   var apiKey = '';
   try {
     var kp = new URLSearchParams(location.search).get('k');
-    if (kp) { localStorage.setItem('qwen38.apikey', kp); history.replaceState(null, '', location.pathname); }
-    apiKey = localStorage.getItem('qwen38.apikey') || '';
+    if (kp) { localStorage.setItem(LS_KEY, kp); window.history.replaceState(null, '', location.pathname); }
+    apiKey = localStorage.getItem(LS_KEY) || '';
   } catch (e) {}
 
   function authHeaders() {
@@ -266,26 +380,54 @@ ReplyState.prototype.push = function (chunk, final) {
   }
   bind();
 
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    return new Promise(function (ok, fail) {
+      var ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.top = '-1000px'; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy') ? ok() : fail(); } catch (e) { fail(e); }
+      document.body.removeChild(ta);
+    });
+  }
+  function flashCopy(btn, text) { var t = btn.textContent; btn.textContent = text; btn.classList.add('done'); setTimeout(function () { btn.textContent = t; btn.classList.remove('done'); }, 1400); }
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest && ev.target.closest('button.copy'); if (!btn) return;
+    var text = btn.dataset.copy === 'code' ? btn.closest('.codeblock').querySelector('code').textContent : (btn.closest('.msg').dataset.raw || '');
+    copyText(text).then(function () { flashCopy(btn, 'Copied'); }, function () { flashCopy(btn, 'Copy failed'); });
+  });
+  function setAnswer(el, text, done) {
+    el.innerHTML = MD.render(text);
+    var msg = el.closest && el.closest('.msg'); if (!msg) return;
+    msg.dataset.raw = text;
+    if (done && !msg.querySelector('.msg-tools')) {
+      var bar = document.createElement('div'); bar.className = 'msg-tools';
+      bar.innerHTML = '<button type="button" class="copy" data-copy="msg">Copy reply</button>';
+      msg.appendChild(bar);
+    }
+  }
+
   // Chat history with localStorage persistence (max 50 messages).
-  var history = [];
+  var chatHistory = [];
   try {
     var saved = JSON.parse(localStorage.getItem('qwen38.history') || '[]');
-    if (Array.isArray(saved)) history = saved.slice(-50);
+    if (Array.isArray(saved)) chatHistory = saved.slice(-50);
   } catch (e) {}
-  function saveHistory() { try { localStorage.setItem('qwen38.history', JSON.stringify(history.slice(-50))); } catch (e) {} }
+  function saveHistory() { try { localStorage.setItem('qwen38.history', JSON.stringify(chatHistory.slice(-50))); } catch (e) {} }
 
   // Restore saved history to the DOM.
   (function () {
-    if (!history.length) return;
+    if (!chatHistory.length) return;
     var chat2 = $('chat'), empty2 = $('empty');
     if (empty2) empty2.remove();
-    for (var i = 0; i < history.length; i++) {
-      var m = history[i];
+    for (var i = 0; i < chatHistory.length; i++) {
+      var m = chatHistory[i];
       var wrap = document.createElement('div'); wrap.className = 'msg ' + m.role;
       var rl = document.createElement('div'); rl.className = 'role'; rl.textContent = m.role; wrap.appendChild(rl);
       var body2 = document.createElement('div'); body2.className = m.role === 'user' ? 'body' : 'answer';
-      body2.textContent = m.content; wrap.appendChild(body2);
+      wrap.appendChild(body2);
       chat2.appendChild(wrap);
+      if (m.role === 'user') body2.textContent = m.content;
+      else setAnswer(body2, String(m.content).replace(/<think>[\s\S]*?<\/think>\s*/, ''), true);
     }
     chat2.scrollTop = chat2.scrollHeight;
   })();
@@ -360,6 +502,7 @@ ReplyState.prototype.push = function (chunk, final) {
       .then(function (j) {
         if (!j) return;
         $('t_vram').textContent = fmt(j.vram_mib, 0); $('t_rss').textContent = fmt(j.rss_mib, 0);
+        if (j.model_name && $('sub_model')) $('sub_model').textContent = j.model_name + ' · GTX 1070 Ti';
         updateStatsPill(j);
         if (!running) setState(j.busy ? 'busy (another client)' : 'idle', !!j.busy);
       })
@@ -386,7 +529,7 @@ ReplyState.prototype.push = function (chunk, final) {
     if (running) return;
     var text = $('input').value.trim(); if (!text) return;
     $('input').value = ''; $('input').style.height = '';
-    history.push({ role: 'user', content: text });
+    chatHistory.push({ role: 'user', content: text });
     saveHistory();
     addMsg('user').body.textContent = text;
     var view = addMsg('assistant');
@@ -405,7 +548,7 @@ ReplyState.prototype.push = function (chunk, final) {
       for (var i = 0; i < events.length; i++) {
         var p = events[i];
         if (p.type === 'think') { ensureThink(); thinkBody.textContent = reply.think; }
-        else if (p.type === 'text') { view.body.textContent = reply.answer; }
+        else if (p.type === 'text') { setAnswer(view.body, reply.answer, false); }
         else if (p.type === 'switch') {
           if (p.to === 'think') ensureThink();
           else if (thinkEl) {
@@ -420,7 +563,7 @@ ReplyState.prototype.push = function (chunk, final) {
     var ctrl = new AbortController(); running = ctrl;
     $('send').textContent = 'Stop'; $('send').className = 'stop';
     setState('waiting for the server', true);
-    var req = buildRequest(settings, history.slice());
+    var req = buildRequest(settings, chatHistory.slice());
     var sse = new SSEParser(), dec = new TextDecoder('utf-8'), gotAny = false;
 
     function finish(note) {
@@ -428,7 +571,8 @@ ReplyState.prototype.push = function (chunk, final) {
       var tail = reply.push('', true); render(tail);
       if (thinkEl && reply.thinking) thinkEl.firstChild.textContent = 'Reasoning (unfinished)';
       if (note) { var n = document.createElement('div'); n.className = 'err'; n.textContent = note; view.root.appendChild(n); }
-      if (reply.raw) { history.push({ role: 'assistant', content: reply.raw }); saveHistory(); } else { history.pop(); saveHistory(); }
+      if (reply.answer) setAnswer(view.body, reply.answer, true);
+      if (reply.raw) { chatHistory.push({ role: 'assistant', content: reply.raw }); saveHistory(); } else { chatHistory.pop(); saveHistory(); }
       running = null; $('send').textContent = 'Send'; $('send').className = 'primary';
       setState('idle', false); pollStats();
     }
@@ -466,7 +610,7 @@ ReplyState.prototype.push = function (chunk, final) {
   $('input').addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!running) send(); } });
   $('clear').addEventListener('click', function () {
     if (running) return;
-    history = []; saveHistory();
+    chatHistory = []; saveHistory();
     chat.innerHTML = '<div id="empty">Send a message to start.</div>';
   });
   $('resetcache').addEventListener('click', function () { fetch('/v1/cache/clear', { method: 'POST', headers: authHeaders() }).then(pollStats); });

@@ -27,6 +27,8 @@ extern const unsigned char kWebuiIndex[];
 extern const size_t kWebuiIndexSize;
 extern const unsigned char kAdminIndex[];
 extern const size_t kAdminIndexSize;
+extern const unsigned char kTemmlJs[];
+extern const size_t kTemmlJsSize;
 
 using json = nlohmann::json;
 
@@ -222,33 +224,37 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
     std::mutex gen_mtx;
     std::atomic<bool> busy{false};
     std::atomic<long long> n_requests{0};
+    std::atomic<double> last_tg_tok_s{-1.0};
     const auto t_boot = Clock::now();
     // The API id stays the stable default (clients and the WebUI send it); the GGUF's general.name is reported in /v1/stats.
     const std::string kModelName = kDefaultModelName;
 
     auto stats_json = [&]() {
-        return json{{"vram_mib", eng.vram_used_mib()},
-                    {"rss_mib", static_cast<double>(status_kb("VmRSS:")) / 1024.0},
-                    {"rss_peak_mib", static_cast<double>(status_kb("VmHWM:")) / 1024.0},
-                    {"rss_anon_mib", static_cast<double>(status_kb("RssAnon:")) / 1024.0},
-                    {"busy", busy.load()},
-                    {"cached_tokens", gen.cached_tokens()},
-                    {"ctx", cfg.ctx_max},
-                    {"gpu_layers", cfg.gpu_layers},
-                    {"kv", cfg.kv_iso3 ? "iso3" : "f32"},
-                    {"mtp_available", eng.has_mtp()},
-                    {"mtp_steps_default", cfg.mtp_steps},
-                    {"mtp_adaptive_default", true},
-                    {"uptime_s", secs(t_boot, Clock::now())},
-                    {"model_name", opt.model_name},
-                    {"model_file", opt.model_file},
-                    {"checkpoint_tokens", gen.checkpoint_tokens(1)},
-                    {"pinned_tokens", gen.checkpoint_tokens(0)},
-                    {"state_save", !opt.state_save.empty()},
-                    {"state_load", !opt.state_load.empty() || !opt.state_save.empty()},
-                    {"api_key_set", !opt.api_key.empty()},
-                    {"lan_ips", detect_lan_ips()},
-                    {"requests", n_requests.load()}};
+        json j = {{"vram_mib", eng.vram_used_mib()},
+                  {"rss_mib", static_cast<double>(status_kb("VmRSS:")) / 1024.0},
+                  {"rss_peak_mib", static_cast<double>(status_kb("VmHWM:")) / 1024.0},
+                  {"rss_anon_mib", static_cast<double>(status_kb("RssAnon:")) / 1024.0},
+                  {"busy", busy.load()},
+                  {"cached_tokens", gen.cached_tokens()},
+                  {"ctx", cfg.ctx_max},
+                  {"gpu_layers", cfg.gpu_layers},
+                  {"kv", cfg.kv_iso3 ? "iso3" : "f32"},
+                  {"mtp_available", eng.has_mtp()},
+                  {"mtp_steps_default", cfg.mtp_steps},
+                  {"mtp_adaptive_default", true},
+                  {"uptime_s", secs(t_boot, Clock::now())},
+                  {"model_name", opt.model_name},
+                  {"model_file", opt.model_file},
+                  {"checkpoint_tokens", gen.checkpoint_tokens(1)},
+                  {"pinned_tokens", gen.checkpoint_tokens(0)},
+                  {"state_save", !opt.state_save.empty()},
+                  {"state_load", !opt.state_load.empty() || !opt.state_save.empty()},
+                  {"api_key_set", !opt.api_key.empty()},
+                  {"lan_ips", detect_lan_ips()},
+                  {"requests", n_requests.load()}};
+        const double tgs = last_tg_tok_s.load();
+        if (tgs >= 0.0) j["tg_tok_s"] = tgs;
+        return j;
     };
 
     auto stats_of = [](const GenStats & st, double live_tg) {
@@ -264,6 +270,10 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
 
     svr.Get("/", [](const httplib::Request &, httplib::Response & res) {
         res.set_content(reinterpret_cast<const char *>(kWebuiIndex), kWebuiIndexSize, "text/html; charset=utf-8");
+    });
+    svr.Get("/assets/temml.js", [](const httplib::Request &, httplib::Response & res) {
+        res.set_header("Cache-Control", "public, max-age=86400");
+        res.set_content(reinterpret_cast<const char *>(kTemmlJs), kTemmlJsSize, "application/javascript; charset=utf-8");
     });
     svr.Get("/health", [&](const httplib::Request &, httplib::Response & res) {
         res.set_content(dump(json{{"status", "ok"}, {"busy", busy.load()}}), "application/json");
@@ -494,7 +504,9 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
             } else {
                 msg["content"] = full;
             }
-            json x = stats_of(st, st.decode_s > 0 ? st.generated / st.decode_s : 0.0);
+            const double final_tg = st.decode_s > 0 ? st.generated / st.decode_s : 0.0;
+            last_tg_tok_s = final_tg;
+            json x = stats_of(st, final_tg);
             x.update(stats_json());
             x["stop_matched"] = sf.hit() ? json(sf.matched()) : json(nullptr);
             x["mtp_adaptive"] = gp.mtp_adaptive;
@@ -551,8 +563,10 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
                         live.prompt_tokens = static_cast<int>(ids.size());
                         live.generated = n_tok;
                         live.ttft_s = secs(t0, t_first);
+                        const double live_tg = secs(t_first, now) > 0 ? (n_tok - 1) / secs(t_first, now) : 0.0;
+                        last_tg_tok_s = live_tg;
                         extra = {{"phase", "decode"}, {"completion_tokens", n_tok},
-                                 {"tg_tok_s", secs(t_first, now) > 0 ? (n_tok - 1) / secs(t_first, now) : 0.0},
+                                 {"tg_tok_s", live_tg},
                                  {"ttft_ms", live.ttft_s * 1000.0}};
                         extra.update(json{{"vram_mib", eng.vram_used_mib()}, {"rss_mib", static_cast<double>(status_kb("VmRSS:")) / 1024.0},
                                           {"draft_n", st.draft_n}, {"draft_accepted", st.draft_acc},
@@ -577,7 +591,9 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
                 if (!rest.empty()) chunk(json{{"content", rest}}, nullptr, nullptr);
             }
             busy = false;
-            json x = stats_of(st, st.decode_s > 0 ? st.generated / st.decode_s : 0.0);
+            const double final_tg = st.decode_s > 0 ? st.generated / st.decode_s : 0.0;
+            last_tg_tok_s = final_tg;
+            json x = stats_of(st, final_tg);
             x.update(stats_json());
             x["phase"] = "done";
             x["stop_matched"] = sf.hit() ? json(sf.matched()) : json(nullptr);

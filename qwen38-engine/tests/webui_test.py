@@ -12,6 +12,7 @@ import quickjs
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 html = open(os.path.join(ROOT, "webui", "index.html"), encoding="utf-8").read()
+md_js = re.search(r'<script id="md">(.*?)</script>', html, re.S).group(1)
 core = re.search(r'<script id="core">(.*?)</script>', html, re.S).group(1)
 ui = re.search(r'<script id="ui">(.*?)</script>', html, re.S).group(1)
 fails = 0
@@ -129,6 +130,93 @@ no_ext = not re.search(r'(src|href)\s*=\s*["\']https?://', html) and "cdn" not i
 check("no external dependency (no CDN, no remote src/href)", no_ext)
 check("page size under 100 KB", len(html.encode()) < 100 * 1024, str(len(html.encode())))
 
+# ---- MD + Temml rendering in QuickJS
+temml_path = os.path.join(ROOT, "webui", "temml.min.js")
+check("webui/temml.min.js exists", os.path.isfile(temml_path))
+md_ctx = quickjs.Context()
+md_ctx.eval("var window = globalThis, document = { createElement: function(){ return {}; } };")
+md_ctx.eval(open(temml_path, encoding="utf-8").read())
+md_ctx.eval(md_js)
+md_h = md_ctx.eval('MD.render("## Title\\n\\n| A | B |\\n|---|---|\\n| 1 | 2 |\\n\\n```py\\nprint(1)\\n```\\n\\n$x^2$ and $$y=1$$")')
+check("MD.render: heading, table, codeblock + Copy, MathML", "<h3>Title</h3>" in md_h and "<table>" in md_h and 'data-copy="code">Copy</button>' in md_h and "<math" in md_h)
+md_open = md_ctx.eval('MD.render("```js\\nconst a = 1;")')
+check("MD.render: unterminated streaming fence stays codeblock", 'class="codeblock"' in md_open and "const a = 1;" in md_open)
+md_xss = md_ctx.eval('MD.render("<script>alert(1)</script> [x](javascript:alert(1))")')
+check("MD.render: escapes HTML and blocks javascript: links", "<script>" not in md_xss and "<a " not in md_xss)
+
+# ---- UI init + DOM stubs in QuickJS: setup link /?k= (bug 1), Connect persistence (bug 2), copyText fallback (bug 5)
+dom_stub = """
+function mkEl(id) {
+  var el = { id: id || '', style: {}, className: '', textContent: '', innerHTML: '', value: '', checked: false,
+    type: id === 'enable_thinking' || id === 'cache_prompt' || id === 'autocollapse' || id === 'mtp_adaptive' || id === 'pld' ? 'checkbox' : 'text',
+    children: [], dataset: {}, listeners: {},
+    classList: { add: function(){}, remove: function(){}, toggle: function(){}, contains: function(){ return false; } },
+    addEventListener: function(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
+    appendChild: function(c) { this.children.push(c); if (c.id) els[c.id] = c; return c; },
+    insertBefore: function(c) { this.children.unshift(c); return c; },
+    removeChild: function(c) { this.children = this.children.filter(function(x){ return x !== c; }); }, remove: function() {}, setAttribute: function() {}, select: function() {},
+    closest: function() { return null; }, querySelector: function() { return null; }
+  };
+  return el;
+}
+var els = {}, store = {}, copied = [], replacedUrl = null, fetched = [];
+var window = globalThis;
+window.isSecureContext = false;
+window.history = { replaceState: function(_a, _b, u) { replacedUrl = u; } };
+var history = window.history;
+var navigator = {};
+var location = { search: '?k=secret123', pathname: '/', port: '8080', hostname: '192.0.2.10', protocol: 'http:', hash: '' };
+var localStorage = { getItem: function(k){ return store.hasOwnProperty(k) ? store[k] : null; }, setItem: function(k, v){ store[k] = String(v); } };
+function URLSearchParams(s) {
+  var m = /[?&]k=([^&]+)/.exec(s || '');
+  this.get = function(k) { return (k === 'k' && m) ? decodeURIComponent(m[1]) : null; };
+  this.delete = function() {}; this.toString = function() { return ''; };
+}
+var document = {
+  getElementById: function(id) { return els[id] || (els[id] = mkEl(id)); },
+  createElement: function(tag) { return mkEl(''); },
+  addEventListener: function() {},
+  body: mkEl('body'),
+  execCommand: function(cmd) { if (cmd === 'copy') { copied.push(document.body.children[0].value); return true; } return false; }
+};
+function setInterval() { return 1; }
+function setTimeout() { return 1; }
+function fetch(url, opts) {
+  fetched.push({ url: url, auth: opts && opts.headers && opts.headers.Authorization });
+  return { then: function() { return this; }, catch: function() { return this; } };
+}
+"""
+ui_ctx = quickjs.Context()
+ui_ctx.eval(dom_stub)
+ui_ctx.eval(md_js + "\n" + core + "\n(function(){" + ui + "\n})();")
+check("UI init: /?k= sets localStorage['qwen38.api_key']", ui_ctx.eval("store['qwen38.api_key']") == "secret123")
+check("UI init: /?k= strips query via window.history.replaceState", ui_ctx.eval("replacedUrl") == "/")
+check("UI init: first /v1/stats fetch sends Bearer secret123", ui_ctx.eval("fetched[0] && fetched[0].auth") == "Bearer secret123")
+
+# Connect button persistence (bug 2): start without ?k=, trigger 401 -> showAuthNotice -> click Connect -> verify localStorage
+ui_ctx2 = quickjs.Context()
+ui_ctx2.eval(dom_stub.replace("'?k=secret123'", "''"))
+ui_ctx2.eval("""
+fetch = function(url, opts) {
+  fetched.push({ url: url, auth: opts && opts.headers && opts.headers.Authorization });
+  return {
+    then: function(fn) {
+      if (fetched.length === 1) { var r = fn({ status: 401, json: function(){ return {}; } }); return { then: function(){ return this; }, catch: function(){ return this; } }; }
+      return { then: function(){ return this; }, catch: function(){ return this; } };
+    },
+    catch: function() { return this; }
+  };
+};
+""")
+ui_ctx2.eval(md_js + "\n" + core + "\n(function(){" + ui + "\n})();")
+ui_ctx2.eval("""
+var notice = els['chat'].children[0];
+notice.children[1].value = 'pasted-key-99';
+notice.children[2].listeners['click'][0]();
+""")
+check("UI Connect: persists key to localStorage['qwen38.api_key']", ui_ctx2.eval("store['qwen38.api_key']") == "pasted-key-99")
+check("UI Connect: subsequent /v1/stats sends Bearer pasted-key-99", ui_ctx2.eval("fetched[1] && fetched[1].auth") == "Bearer pasted-key-99")
+
 # ---- admin dashboard (webui/admin.html)
 admin_path = os.path.join(ROOT, "webui", "admin.html")
 admin_html = open(admin_path, encoding="utf-8").read()
@@ -148,16 +236,34 @@ admin_no_ext = not re.search(r'(src|href)\s*=\s*["\']https?://', admin_html) and
 check("admin.html: no external dependency", admin_no_ext)
 check("admin.html: page size under 100 KB", len(admin_html.encode()) < 100 * 1024, str(len(admin_html.encode())))
 
-qr_code = admin_js[admin_js.index("function qrSVG("):]
+qr_code = admin_js[admin_js.index("// qrcode-generator"):]
 qr_code = qr_code[:qr_code.rindex("})();")]
 try:
     qr_ctx = quickjs.Context()
-    qr_ctx.eval("function TextEncoder(){} TextEncoder.prototype.encode=function(s){var a=[];for(var i=0;i<s.length;i++)a.push(s.charCodeAt(i)&255);return new Uint8Array(a);};")
     qr_ctx.eval(qr_code)
-    svg_out = qr_ctx.eval('qrSVG("http://192.168.1.42:8080/?k=0123456789abcdef0123456789abcdef")')
+    svg_out = qr_ctx.eval('qrSVG("http://192.0.2.10:8080/?k=0123456789abcdef0123456789abcdef")')
     check("admin.html: qrSVG generates valid SVG", svg_out.startswith("<svg") and "<rect" in svg_out and svg_out.endswith("</svg>"))
+    # Verify QR finder patterns & separators are intact (all 3 corners have 7x7 finder + 1-module white separator)
+    m_vb = re.search(r'viewBox="0 0 (\d+) (\d+)"', svg_out)
+    sz = int(m_vb.group(1)) // 4
+    dark = set((int(x) // 4, int(y) // 4) for x, y in re.findall(r'<rect x="(\d+)" y="(\d+)"', svg_out))
+    def has_finder(cx, cy):
+        return (cx, cy) in dark and (cx + 6, cy + 6) in dark and (cx + 3, cy + 3) in dark and (cx + 1, cy + 1) not in dark
+    seps_ok = all((7 + 4, 4 + i) not in dark and (4 + i, 7 + 4) not in dark for i in range(8)) and \
+              all((sz - 12, 4 + i) not in dark and (sz - 11 + i, 11) not in dark for i in range(7)) and \
+              all((4 + i, sz - 12) not in dark and (11, sz - 11 + i) not in dark for i in range(7))
+    check("admin.html: qrSVG finder patterns + separators valid",
+          has_finder(4, 4) and has_finder(sz - 11, 4) and has_finder(4, sz - 11) and seps_ok)
 except Exception as e:
     check("admin.html: qrSVG generates valid SVG", False, str(e))
+
+# Admin copy fallback in non-secure context (bug 5)
+adm_ctx = quickjs.Context()
+adm_ctx.eval(dom_stub.replace("'?k=secret123'", "'?k=admkey123'"))
+adm_ctx.eval("(function(){" + admin_js.replace("__API_KEY_PLACEHOLDER__", "") + "\n})();")
+adm_ctx.eval("els['btn_copy_url'].listeners['click'][0](); els['btn_copy_setup'].listeners['click'][0]();")
+check("admin.html: Copy URL & setup link work without navigator.clipboard (LAN fallback)",
+      adm_ctx.eval("copied[0] === 'http://192.0.2.10:8080' && copied[1] === 'http://192.0.2.10:8080/?k=admkey123'"))
 
 print("\nresult: %s (%d failed)" % ("PASS" if fails == 0 else "FAIL", fails))
 sys.exit(1 if fails else 0)
