@@ -36,8 +36,22 @@ struct Cli {
     #[arg(long, global = true)]
     verbose: bool,
 
+    /// Satu prompt non-interaktif: jawab, keluar. Tanpa REPL, tanpa pertanyaan.
+    #[arg(short = 'p', long, conflicts_with = "command")]
+    print: Option<String>,
+
+    /// Format keluaran untuk -p: teks biasa atau JSON penuh.
+    #[arg(long, value_enum, default_value_t = OutputFormat::Text, requires = "print")]
+    output: OutputFormat,
+
     #[command(subcommand)]
     command: Option<Command>,
+}
+
+#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+enum OutputFormat {
+    Text,
+    Json,
 }
 
 #[derive(Subcommand, Debug)]
@@ -97,27 +111,42 @@ async fn main() {
         .with_writer(std::io::stderr)
         .init();
 
-    let result = match cli.command {
-        Some(Command::Doctor { base_url, api_key }) => {
-            commands::doctor::run(base_url, api_key).await
-        }
-        Some(Command::SetServer { base_url, api_key }) => {
-            commands::set_server::run(&base_url, api_key).await.0
-        }
-        Some(Command::Chat {
-            temp,
-            max_tokens,
-            no_reuse,
-        }) => {
-            let options = commands::chat::Options {
-                temperature: temp,
+    let result = if let Some(prompt) = cli.print {
+        let options = commands::chat::Options {
+            temperature: 0.7,
+            max_tokens: 4096,
+            reuse_cache: true,
+        };
+        let output = commands::oneshot::Options {
+            temperature: options.temperature,
+            max_tokens: options.max_tokens,
+            reuse_cache: options.reuse_cache,
+            json: cli.output == OutputFormat::Json,
+        };
+        commands::oneshot::run(&prompt, &output).await
+    } else {
+        match cli.command {
+            Some(Command::Doctor { base_url, api_key }) => {
+                commands::doctor::run(base_url, api_key).await
+            }
+            Some(Command::SetServer { base_url, api_key }) => {
+                commands::set_server::run(&base_url, api_key).await.0
+            }
+            Some(Command::Chat {
+                temp,
                 max_tokens,
-                reuse_cache: !no_reuse,
-            };
-            chat_entry(options, cli.plain).await
+                no_reuse,
+            }) => {
+                let options = commands::chat::Options {
+                    temperature: temp,
+                    max_tokens,
+                    reuse_cache: !no_reuse,
+                };
+                chat_entry(options, cli.plain).await
+            }
+            Some(Command::Stats { watch }) => commands::stats::run(watch).await,
+            None => chat_entry(commands::chat::Options::default(), cli.plain).await,
         }
-        Some(Command::Stats { watch }) => commands::stats::run(watch).await,
-        None => chat_entry(commands::chat::Options::default(), cli.plain).await,
     };
 
     std::process::exit(result);

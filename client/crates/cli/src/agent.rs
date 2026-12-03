@@ -186,6 +186,12 @@ pub fn result_message(name: &str, text: &str) -> Message {
     ))
 }
 
+/// Strip the tool-result wrapper tags from a result body, for echo paths that
+/// show the raw text to the user.
+pub fn strip_result_tags_public(text: &str) -> String {
+    text.replace(RESULT_OPEN, "").replace(RESULT_CLOSE, "")
+}
+
 /// Message pushed back when the model wrote a broken call.
 pub fn denial_message(reason: &str) -> Message {
     Message::user(format!("{RESULT_OPEN}\nDITOLAK: {reason}\n{RESULT_CLOSE}"))
