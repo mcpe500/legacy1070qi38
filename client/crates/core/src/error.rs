@@ -54,17 +54,22 @@ impl Error {
     pub fn next_step(&self) -> String {
         match self {
             Error::Connection { .. } => {
-                "Nyalakan engine (scripts/serve.sh) atau periksa ip dan port; lalu `kiro-client doctor`.".to_string()
+                "Nyalakan engine (scripts/serve.sh) atau periksa ip dan port; lalu `qwen38-client doctor`.".to_string()
             }
             Error::Dns { .. } => {
                 "Pakai ip langsung (contoh http://192.168.1.10:8080), bukan nama.".to_string()
             }
             Error::Auth { .. } => {
-                "Ambil API key dari dashboard http://<ip>:8080/admin, lalu `kiro-client set-server <url> --api-key <key>`."
+                "Ambil API key dari dashboard http://<ip>:8080/admin, lalu `qwen38-client set-server <url> --api-key <key>`."
                     .to_string()
             }
-            Error::Status { path, .. } => {
-                format!("Buka {path} di browser untuk melihat jawaban server; kalau 404, engine-nya terlalu lama.")
+            Error::Status { path, status, .. } => {
+                if path == "/v1/state/save" && *status == 400 {
+                    "Nyalakan engine dengan `--state-save <path>` (state-save sekarang mati), lalu ulangi."
+                        .to_string()
+                } else {
+                    format!("Buka {path} di browser untuk melihat jawaban server; kalau 404, engine-nya terlalu lama.")
+                }
             }
             Error::Json { .. } => {
                 "Pastikan url menunjuk ke engine, bukan ke halaman lain (contoh: bukan IP kamera atau router).".to_string()
@@ -72,7 +77,7 @@ impl Error {
             Error::BadUrl { .. } => "Ulangi dengan format http://<ip>:8080.".to_string(),
             Error::Io { .. } => "Periksa izin folder konfigurasi, lalu jalankan perintah yang sama lagi.".to_string(),
             Error::NoProfile => {
-                "Jalankan `kiro-client set-server http://<ip>:8080`, atau `kiro-client` tanpa argumen lalu tempel URL."
+                "Jalankan `qwen38-client set-server http://<ip>:8080`, atau `qwen38-client` tanpa argumen lalu tempel URL."
                     .to_string()
             }
             Error::MissingField { field, .. } => {
@@ -111,6 +116,11 @@ mod tests {
                 status: 500,
                 path: "/v1/stats".into(),
                 body: "boom".into(),
+            },
+            Error::Status {
+                status: 400,
+                path: "/v1/state/save".into(),
+                body: "no --state-save".into(),
             },
             Error::Json {
                 path: "/v1/models".into(),

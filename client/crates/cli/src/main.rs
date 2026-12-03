@@ -1,17 +1,28 @@
-//! kiro-client: terminal client for qwen38-engine.
+//! qwen38-client: terminal client for qwen38-engine.
 //!
-//! F1 adds chat, set-server, and stats. Without a subcommand the CLI opens the chat
-//! session (asking for the URL once when no server is saved yet).
+//! F2a: the default session is now a full-screen TUI (transcript, input, status bar).
+//! `--plain` keeps the F1 line-based REPL, and is what runs when stdout is not a
+//! terminal (pipes, tests, CI).
 
+mod agent;
+mod attach;
 mod commands;
+mod context;
+mod mcp;
+mod memory;
+mod session;
+mod skills;
+mod tools;
+mod tui;
 mod ui;
 
 use clap::{Parser, Subcommand};
+use std::io::IsTerminal;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "kiro-client",
+    name = "qwen38-client",
     version,
     about = "Klien terminal untuk qwen38-engine",
     after_help = "Tanpa argumen: sesi chat. Dokumen: client/README.md"
@@ -25,8 +36,22 @@ struct Cli {
     #[arg(long, global = true)]
     verbose: bool,
 
+    /// Satu prompt non-interaktif: jawab, keluar. Tanpa REPL, tanpa pertanyaan.
+    #[arg(short = 'p', long, conflicts_with = "command")]
+    print: Option<String>,
+
+    /// Format keluaran untuk -p: teks biasa atau JSON penuh.
+    #[arg(long, value_enum, default_value_t = OutputFormat::Text, requires = "print")]
+    output: OutputFormat,
+
     #[command(subcommand)]
     command: Option<Command>,
+}
+
+#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+enum OutputFormat {
+    Text,
+    Json,
 }
 
 #[derive(Subcommand, Debug)]
@@ -86,31 +111,59 @@ async fn main() {
         .with_writer(std::io::stderr)
         .init();
 
-    let result = match cli.command {
-        Some(Command::Doctor { base_url, api_key }) => {
-            commands::doctor::run(base_url, api_key).await
-        }
-        Some(Command::SetServer { base_url, api_key }) => {
-            commands::set_server::run(&base_url, api_key).await.0
-        }
-        Some(Command::Chat {
-            temp,
-            max_tokens,
-            no_reuse,
-        }) => {
-            commands::chat::run(
-                commands::chat::Options {
+    let result = if let Some(prompt) = cli.print {
+        let options = commands::chat::Options {
+            temperature: 0.7,
+            max_tokens: 4096,
+            reuse_cache: true,
+        };
+        let output = commands::oneshot::Options {
+            temperature: options.temperature,
+            max_tokens: options.max_tokens,
+            reuse_cache: options.reuse_cache,
+            json: cli.output == OutputFormat::Json,
+        };
+        commands::oneshot::run(&prompt, &output).await
+    } else {
+        match cli.command {
+            Some(Command::Doctor { base_url, api_key }) => {
+                commands::doctor::run(base_url, api_key).await
+            }
+            Some(Command::SetServer { base_url, api_key }) => {
+                commands::set_server::run(&base_url, api_key).await.0
+            }
+            Some(Command::Chat {
+                temp,
+                max_tokens,
+                no_reuse,
+            }) => {
+                let options = commands::chat::Options {
                     temperature: temp,
                     max_tokens,
                     reuse_cache: !no_reuse,
-                },
-                None,
-            )
-            .await
+                };
+                chat_entry(options, cli.plain).await
+            }
+            Some(Command::Stats { watch }) => commands::stats::run(watch).await,
+            None => chat_entry(commands::chat::Options::default(), cli.plain).await,
         }
-        Some(Command::Stats { watch }) => commands::stats::run(watch).await,
-        None => commands::chat::run(commands::chat::Options::default(), None).await,
     };
 
     std::process::exit(result);
+}
+
+/// TUI when stdout is a terminal and plain mode was not forced.
+async fn chat_entry(options: commands::chat::Options, plain: bool) -> i32 {
+    let use_tui = !plain && std::io::stdout().is_terminal();
+    if !use_tui {
+        return commands::chat::run(options, None).await;
+    }
+    match commands::chat::session_for_tui(&options).await {
+        Ok(mut session) => {
+            session.start_mcp().await;
+            session.seed_system_prompt().await;
+            tui::run(tui::app::App::new(session)).await.unwrap_or(1)
+        }
+        Err(code) => code,
+    }
 }

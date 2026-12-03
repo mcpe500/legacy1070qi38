@@ -13,6 +13,10 @@ use crate::engine::EngineClient;
 use crate::error::Error;
 use crate::sse::{Event, SseParser};
 
+/// How long one streamed turn may take. Effectively no limit: the connect timeout of
+/// the client still applies, and a stalled server shows up as a body error instead.
+pub const STREAM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Message {
     pub role: String,
@@ -20,6 +24,15 @@ pub struct Message {
 }
 
 impl Message {
+    /// Any role, for saved transcripts. The engine only accepts system,
+    /// developer, user, and assistant; the caller must not feed others back.
+    pub fn new(role: &str, content: &str) -> Self {
+        Message {
+            role: role.to_string(),
+            content: content.to_string(),
+        }
+    }
+
     pub fn system(content: impl Into<String>) -> Self {
         Message {
             role: "system".to_string(),
@@ -137,7 +150,9 @@ pub async fn chat_stream(
         body["mtp_steps"] = json!(n);
     }
 
-    let req = client.post(&url).json(&body);
+    // The 10 s request timeout of the client would cut a long answer in half: a streamed
+    // reply must be allowed to run for as long as the model needs.
+    let req = client.post(&url).json(&body).timeout(STREAM_TIMEOUT);
     let resp = req.send().await.map_err(|e| Error::Connection {
         url: url.clone(),
         cause: format!("{e}"),

@@ -72,14 +72,14 @@ jobs:
           mkdir -p dist
           ext=""
           if [ "$RUNNER_OS" = "Windows" ]; then ext=".exe"; fi
-          cp "client/target/${{ matrix.target }}/release/kiro-client${ext}" "dist/kiro-client-${{ matrix.target }}${ext}"
+          cp "client/target/${{ matrix.target }}/release/qwen38-client${ext}" "dist/qwen38-client-${{ matrix.target }}${ext}"
           cd dist
-          sha256sum kiro-client-${{ matrix.target }}${ext} > SHA256SUMS
+          sha256sum qwen38-client-${{ matrix.target }}${ext} > SHA256SUMS
           ls -l
 
       - uses: actions/upload-artifact@v4
         with:
-          name: kiro-client-${{ matrix.target }}
+          name: qwen38-client-${{ matrix.target }}
           if-no-files-found: error
           path: dist/
 
@@ -95,12 +95,12 @@ jobs:
         working-directory: artifacts
         run: |
           cat SHA256SUMS 2>/dev/null || true
-          sha256sum kiro-client* > SHA256SUMS.all
+          sha256sum qwen38-client* > SHA256SUMS.all
           mv SHA256SUMS.all SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: kiro-client-SHA256SUMS
+          name: qwen38-client-SHA256SUMS
           path: artifacts/SHA256SUMS
           if-no-files-found: error
 
@@ -117,6 +117,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            release-files/kiro-client-*
+            release-files/qwen38-client-*
             release-files/SHA256SUMS
           fail_on_unmatched_files: true
