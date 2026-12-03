@@ -87,6 +87,7 @@ pub async fn run(prompt: &str, options: &Options) -> i32 {
         }
     }
     let (expanded, attachments, notes) = attach::expand_attachments(&line, &session.workdir);
+    session.note_attachments(&attachments);
     if expanded.trim().is_empty() && attachments.is_empty() {
         return fail(&kiro_core::Error::Io {
             action: "menyiapkan prompt".to_string(),
@@ -196,8 +197,20 @@ pub async fn run(prompt: &str, options: &Options) -> i32 {
         eprintln!("catatan: ada call yang dilewati karena butuh izin (lihat riwayat di JSON).");
     }
     if options.json {
+        let attached: Vec<serde_json::Value> = session
+            .attachments
+            .iter()
+            .map(|a| {
+                serde_json::json!({
+                    "label": a.label,
+                    "bytes": a.bytes,
+                    "clipped": a.clipped,
+                })
+            })
+            .collect();
         let value = serde_json::json!({
             "answer": outcome.answer,
+            "attachments": attached,
             "finish_reason": outcome.finish_reason,
             "usage": {
                 "prompt_tokens": outcome.prompt_tokens,
