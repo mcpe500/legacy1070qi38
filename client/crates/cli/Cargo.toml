@@ -12,9 +12,11 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { workspace = true }
+crossterm = "0.28"
 directories = { workspace = true }
 futures-util = "0.3"
 kiro-core = { path = "../core" }
+ratatui = "0.29"
 reedline = "0.42"
 reqwest = { workspace = true }
 serde = { workspace = true }

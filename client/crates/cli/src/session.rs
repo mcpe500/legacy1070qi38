@@ -1,0 +1,107 @@
+//! One chat session: the client, the append-only history, the estimator, and the
+//! numbers the UI shows. The plain REPL and the TUI both drive this, so the protocol
+//! lives here and the renderers stay dumb.
+
+use kiro_core::chat::{chat_stream, ChatParams, ChatStream, Message, Usage};
+use kiro_core::{profile, EngineClient, EngineInfo, Error, TokenEstimator};
+
+pub struct Session {
+    pub client: EngineClient,
+    pub info: EngineInfo,
+    pub messages: Vec<Message>,
+    pub estimator: TokenEstimator,
+    pub params: ChatParams,
+}
+
+impl Session {
+    /// Connect and probe. Errors carry a next step already.
+    pub async fn connect(base_url: &str, api_key: Option<String>) -> Result<Self, Error> {
+        let client = EngineClient::new(base_url, api_key)?;
+        Self::with_client(client).await
+    }
+
+    pub async fn with_client(client: EngineClient) -> Result<Self, Error> {
+        let info = client.probe().await?;
+        Ok(Session {
+            client,
+            info,
+            messages: Vec::new(),
+            estimator: TokenEstimator::new(),
+            params: ChatParams {
+                max_tokens: Some(4096),
+                temperature: 0.7,
+                cache_prompt: Some(true),
+                enable_thinking: None,
+                reasoning_effort: None,
+                mtp_steps: None,
+            },
+        })
+    }
+
+    /// Open a session from the saved profile.
+    pub async fn from_saved_profile() -> Result<Self, Error> {
+        let p = profile::load()?.ok_or(Error::NoProfile)?;
+        Self::connect(&p.base_url, p.api_key).await
+    }
+
+    pub fn model(&self) -> String {
+        self.info.model.clone().unwrap_or_else(|| "-".to_string())
+    }
+
+    pub fn n_ctx(&self) -> Option<u64> {
+        self.info.n_ctx
+    }
+
+    pub fn push_user(&mut self, text: &str) {
+        self.messages.push(Message::user(text.to_string()));
+    }
+
+    /// Undo the last user turn when the request never left the ground.
+    pub fn pop_user(&mut self) {
+        if matches!(self.messages.last(), Some(m) if m.role == "user") {
+            self.messages.pop();
+        }
+    }
+
+    pub fn push_assistant(&mut self, text: &str) {
+        if !text.is_empty() {
+            self.messages.push(Message::assistant(text.to_string()));
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.messages.clear();
+    }
+
+    pub async fn send(&self) -> Result<ChatStream, Error> {
+        chat_stream(&self.client, &self.messages, &self.params).await
+    }
+
+    /// Fold the server's exact token counts back into the estimator. The bytes sent are
+    /// the user turn plus everything already in the history before it.
+    pub fn calibrate(&mut self, usage: &Usage) {
+        let actual = (usage.prompt_tokens + usage.completion_tokens) as usize;
+        if actual == 0 {
+            return;
+        }
+        let user_start = self
+            .messages
+            .iter()
+            .rposition(|m| m.role == "user")
+            .unwrap_or(self.messages.len());
+        let bytes: usize = self.messages[..user_start]
+            .iter()
+            .chain(std::iter::once(&self.messages[user_start]))
+            .map(|m| m.content.len())
+            .sum();
+        self.estimator.observe(bytes.max(1), actual);
+    }
+
+    /// Rough context usage for the status bar, in tokens.
+    pub fn context_used_estimate(&self) -> usize {
+        self.messages
+            .iter()
+            .map(|m| self.estimator.estimate(&m.content))
+            .sum()
+    }
+}

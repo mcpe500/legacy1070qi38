@@ -10,6 +10,7 @@ use futures_util::StreamExt;
 use kiro_core::chat::{chat_stream, ChatEvent, ChatParams, Message, Usage};
 use kiro_core::{profile, tokens::TokenEstimator, EngineClient};
 
+use crate::session::Session;
 use crate::ui;
 
 pub struct Options {
@@ -36,6 +37,48 @@ struct TurnSummary {
     ttft_ms: f64,
     estimate_bytes: usize,
     finish_reason: String,
+}
+
+/// Build the session for the TUI: saved profile, or ask for the URL once.
+pub async fn session_for_tui(options: &Options) -> Result<Session, i32> {
+    match Session::from_saved_profile().await {
+        Ok(s) => Ok(s),
+        Err(_) => {
+            let url = ask_url_plain().await;
+            match Session::connect(&url, None).await {
+                Ok(mut s) => {
+                    let _ = profile::save(&profile::Profile::new(&url, None));
+                    s.params = ChatParams {
+                        max_tokens: Some(options.max_tokens),
+                        temperature: options.temperature,
+                        cache_prompt: Some(options.reuse_cache),
+                        enable_thinking: None,
+                        reasoning_effort: None,
+                        mtp_steps: None,
+                    };
+                    Ok(s)
+                }
+                Err(e) => {
+                    println!("{}", ui::fault(&format!("permintaan gagal: {e}")));
+                    println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+                    Err(e.exit_code())
+                }
+            }
+        }
+    }
+}
+
+/// Ask for the URL in plain mode (the TUI asks inside its own input box).
+async fn ask_url_plain() -> String {
+    println!(
+        "{}",
+        ui::silk_dim("Belum ada server. Tempel URL engine (contoh http://192.168.1.10:8080):")
+    );
+    let mut line_editor = reedline::Reedline::create();
+    match line_editor.read_line(&reedline::DefaultPrompt::default()) {
+        Ok(reedline::Signal::Success(line)) => line.trim().to_string(),
+        _ => String::new(),
+    }
 }
 
 /// Enter the REPL. Returns the process exit code.
