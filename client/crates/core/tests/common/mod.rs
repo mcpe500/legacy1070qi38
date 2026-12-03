@@ -8,7 +8,10 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
 /// Each test binary uses a subset of the modes, so unused variants are expected here.
-#[allow(dead_code, reason = "shared helper: every test binary uses only the modes it needs")]
+#[allow(
+    dead_code,
+    reason = "shared helper: every test binary uses only the modes it needs"
+)]
 pub enum Mode {
     /// Everything answers normally.
     Healthy,
