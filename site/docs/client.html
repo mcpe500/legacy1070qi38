@@ -27,9 +27,19 @@
 
     <h1>Terminal client</h1>
     <p>One binary, no runtime, no config file to edit. Source and the full reference are in the <a href="https://github.com/mcpe500/legacy1070qi38/tree/main/client"><code>client/</code></a> folder.</p>
-    <h2 id="download">Download</h2>
-    <div class="scroll" tabindex="0" role="region" aria-label="Table"><table class="tbl"><thead><tr><th scope="col">System</th><th scope="col">File</th></tr></thead><tbody><tr><td>Windows x86_64</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-pc-windows-msvc.exe"><code>qwen38-client-x86_64-pc-windows-msvc.exe</code></a></td></tr><tr><td>Linux x86_64 (static)</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-unknown-linux-musl"><code>qwen38-client-x86_64-unknown-linux-musl</code></a></td></tr><tr><td>macOS Apple Silicon</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-aarch64-apple-darwin"><code>qwen38-client-aarch64-apple-darwin</code></a></td></tr><tr><td>macOS Intel</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-apple-darwin"><code>qwen38-client-x86_64-apple-darwin</code></a></td></tr><tr><td>Checksums</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/SHA256SUMS"><code>SHA256SUMS</code></a></td></tr></tbody></table></div>
-    <pre tabindex="0"><code>sha256sum -c --ignore-missing SHA256SUMS      # macOS: shasum -a 256 -c --ignore-missing SHA256SUMS</code></pre>
+    <h2 id="download">Download by hand</h2>
+    <div class="scroll" tabindex="0" role="region" aria-label="Table"><table class="tbl"><thead><tr><th scope="col">System</th><th scope="col">File</th></tr></thead><tbody><tr><td>Windows x86_64</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-pc-windows-msvc.exe"><code>qwen38-client-x86_64-pc-windows-msvc.exe</code></a></td></tr><tr><td>Linux x86_64 (static)</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-unknown-linux-musl"><code>qwen38-client-x86_64-unknown-linux-musl</code></a></td></tr><tr><td>macOS Apple Silicon</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-aarch64-apple-darwin"><code>qwen38-client-aarch64-apple-darwin</code></a></td></tr><tr><td>macOS Intel</td><td><a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-apple-darwin"><code>qwen38-client-x86_64-apple-darwin</code></a></td></tr></tbody></table></div>
+    <h2 id="install">Install with a command</h2>
+    <p class="os">Linux x86_64</p>
+    <pre tabindex="0"><code>curl -fL -o qwen38-client https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-unknown-linux-musl
+chmod +x qwen38-client
+sudo mv qwen38-client /usr/local/bin/</code></pre>
+    <p class="os">macOS (Apple Silicon shown; for Intel use qwen38-client-x86_64-apple-darwin)</p>
+    <pre tabindex="0"><code>curl -fL -o qwen38-client https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-aarch64-apple-darwin
+chmod +x qwen38-client
+sudo mv qwen38-client /usr/local/bin/</code></pre>
+    <p class="os">Windows (PowerShell)</p>
+    <pre tabindex="0"><code>Invoke-WebRequest -Uri https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-pc-windows-msvc.exe -OutFile qwen38-client.exe</code></pre>
     <p class="warn">The binary is unsigned. Windows SmartScreen and macOS Gatekeeper warn the first time; choose "Run anyway" or the matching Open With option. There is no installer. On Linux and macOS run <code>chmod +x</code> first.</p>
     <h2 id="connect">Connect</h2>
     <pre tabindex="0"><code>qwen38-client set-server http://127.0.0.1:8080   # test the connection, then save the profile
@@ -44,5 +54,6 @@ qwen38-client                                     # chat session</code></pre>
 </div>
 <div class="edge" aria-hidden="true"></div>
 <footer class="wrap"><p>These docs follow the code on <code>main</code>. If your server behaves differently, the code is right: <a href="https://github.com/mcpe500/legacy1070qi38/issues">open an issue</a>.</p></footer>
+<script src="../copy.js" defer></script>
 </body>
 </html>

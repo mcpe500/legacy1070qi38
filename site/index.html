@@ -80,14 +80,43 @@ ninja -C build -j4</code></pre>
         <p>Start the server. The WebUI is served at <code>http://127.0.0.1:8080/</code>, so you can already chat at this step. Use the client below if you want a terminal, or if the server is on another machine.</p>
         <pre tabindex="0"><code>MODEL="$HOME/models/27b-bonsai-2.5/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf" \
   scripts/serve.sh --gpu-layers auto --ctx 32768</code></pre>
-        <p>Terminal client, one file per system, from the latest release:</p>
+        <p>The terminal client is one file per system, from the latest release. Copy the block for your system:</p>
+        <p class="os">Linux x86_64</p>
+        <pre tabindex="0"><code>curl -fL -o qwen38-client https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-unknown-linux-musl
+chmod +x qwen38-client
+sudo mv qwen38-client /usr/local/bin/
+qwen38-client</code></pre>
+        <p class="os">macOS (Apple Silicon: aarch64-apple-darwin, Intel: x86_64-apple-darwin)</p>
+        <pre tabindex="0"><code>curl -fL -o qwen38-client https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-aarch64-apple-darwin
+chmod +x qwen38-client
+sudo mv qwen38-client /usr/local/bin/
+qwen38-client</code></pre>
+        <p class="os">Windows (PowerShell)</p>
+        <pre tabindex="0"><code>Invoke-WebRequest -Uri https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-pc-windows-msvc.exe -OutFile qwen38-client.exe
+.\qwen38-client.exe</code></pre>
+        <p>On first run the client asks for the server URL, tests it, and saves it. Or download the file yourself:</p>
         <div class="row">
           <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-pc-windows-msvc.exe">Windows x86_64</a>
           <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-unknown-linux-musl">Linux x86_64</a>
           <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-aarch64-apple-darwin">macOS Apple Silicon</a>
           <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-apple-darwin">macOS Intel</a>
         </div>
-        <p class="note">Verify the file with <a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/SHA256SUMS"><code>SHA256SUMS</code></a>. The binary is unsigned, so Windows SmartScreen and macOS Gatekeeper warn once. After that, run <code>qwen38-client</code> and paste the server URL when asked. There is no desktop client yet (<a href="https://github.com/mcpe500/legacy1070qi38/issues/82">#82</a>).</p>
+        <p class="note">The binary is unsigned, so Windows SmartScreen and macOS Gatekeeper may warn when you open a downloaded copy. There is no desktop client yet (<a href="https://github.com/mcpe500/legacy1070qi38/issues/82">#82</a>).</p>
+        <details class="more">
+          <summary>Install the server in one block (build from source)</summary>
+          <pre tabindex="0"><code>git clone --recurse-submodules --shallow-submodules https://github.com/mcpe500/legacy1070qi38.git
+cd legacy1070qi38
+cmake -S engine/llama.cpp -B engine/llama.cpp/build-iso3 -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=61 \
+  -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
+cmake --build engine/llama.cpp/build-iso3 -j4
+cd qwen38-engine
+cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release \
+  -DLLAMA_SRC="$PWD/../engine/llama.cpp" -DLLAMA_BUILD="$PWD/../engine/llama.cpp/build-iso3"
+ninja -C build -j4
+scripts/get_models.sh
+MODEL="$HOME/models/27b-bonsai-2.5/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf" \
+  scripts/serve.sh --gpu-layers auto --ctx 32768</code></pre>
+        </details>
       </li>
     </ol>
   </div>
@@ -137,5 +166,6 @@ ninja -C build -j4</code></pre>
 <footer class="wrap">
   <p>legacy1070qi38, Kiroween 2026, Resurrection category. This is not a ready-made product: one machine, one card, numbers from that machine.</p>
 </footer>
+<script src="copy.js" defer></script>
 </body>
 </html>
