@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # start.sh — the one command of the release tarball (issue #87): check the machine, fetch the model
-# when it is missing, start the engine, and print the SIAP block with the URLs. No compiler, no
+# when it is missing, start the engine, and print the READY block with the URLs. No compiler, no
 # CMake, no config file, no required flags. Every option has an env default; nothing must be edited.
 #
 #   ./start.sh                      # defaults below (LAN, http, token)
 #   HOST=127.0.0.1 ./start.sh       # loopback only (no LAN)
 #   PORT=9000 CTX=8192 ./start.sh   # the other knobs
-#   ./start.sh --public             # mode publik (issue #89): TLS di depan (Caddy), token + admin
-#                                   # key, batas body/timeout/token; engine tetap di 127.0.0.1
+#   ./start.sh --public             # public mode (issue #89): TLS in front (Caddy), API + admin
+#                                   # keys, body/timeout/token caps; the engine stays on 127.0.0.1
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
@@ -21,7 +21,7 @@ for arg in "$@"; do
             sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
-        *) echo "GAGAL: argumen tidak dikenal: $arg"; echo "LANGKAH: pakai ./start.sh atau ./start.sh --public"; exit 1 ;;
+        *) echo "ERROR: unknown argument: $arg"; echo "NEXT STEP: use ./start.sh or ./start.sh --public"; exit 1 ;;
     esac
 done
 
@@ -30,10 +30,10 @@ HOST="${HOST:-0.0.0.0}"   # LAN on purpose: the demo opens the WebUI from the ph
 PORT="${PORT:-8080}"
 CTX="${CTX:-4096}"
 
-# ---- mode publik (issue #89) ---------------------------------------------------
-PUBLIC_PORT="${PUBLIC_PORT:-8443}"        # 443 butuh root atau setcap; 8443 jalan sebagai user biasa
-PUBLIC_DOMAIN="${PUBLIC_DOMAIN:-}"        # isi nama domain untuk sertifikat Let's Encrypt otomatis
-PUBLIC_HOST="${PUBLIC_HOST:-}"            # IP untuk mode CA lokal (tanpa domain)
+# ---- public mode (issue #89) ----------------------------------------------------
+PUBLIC_PORT="${PUBLIC_PORT:-8443}"        # 443 needs root or setcap; 8443 works as a plain user
+PUBLIC_DOMAIN="${PUBLIC_DOMAIN:-}"        # set a domain name for the automatic Let's Encrypt cert
+PUBLIC_HOST="${PUBLIC_HOST:-}"            # IP for the local-CA mode (no domain)
 MAX_BODY_MIB="${MAX_BODY_MIB:-32}"
 NET_TIMEOUT_S="${NET_TIMEOUT_S:-900}"
 MAX_TOKENS_CAP="${MAX_TOKENS_CAP:-4096}"
@@ -43,41 +43,41 @@ CADDY_VERSION="${CADDY_VERSION:-2.11.9}"
 CADDY_BIN="${CADDY_BIN:-}"
 
 fail() {   # a human message plus the next step, never a stack trace (issue #87)
-    echo "GAGAL: $1"
-    echo "LANGKAH: $2"
+    echo "ERROR: $1"
+    echo "NEXT STEP: $2"
     exit 1
 }
 
 # ---- machine checks -----------------------------------------------------------
 command -v nvidia-smi >/dev/null 2>&1 ||
-    fail "nvidia-smi tidak ada" "pasang driver NVIDIA >= 560 (karena CUDA 12.6), lalu jalankan lagi"
+    fail "nvidia-smi not found" "Install NVIDIA driver 560 or later for CUDA 12.6, then try again."
 nvidia-smi >/dev/null 2>&1 ||
-    fail "driver GPU tidak merespons (NVML)" "driver dan library tidak sinkron — reboot mesin, lalu jalankan lagi"
+    fail "The GPU driver did not respond (NVML)" "Reboot to reload the driver, then try again."
 GPU=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)
 CC=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -1)
 [ "$CC" = "6.1" ] ||
-    fail "GPU $GPU punya compute capability $CC, binary ini hanya untuk 6.1 (GTX 10xx)" \
-        "build sendiri dengan -DCMAKE_CUDA_ARCHITECTURES=<cc> — lihat README.txt"
+    fail "GPU $GPU has compute capability $CC; this binary requires 6.1 (GTX 10xx)" \
+        "Build from source with -DCMAKE_CUDA_ARCHITECTURES=<cc>. See README.txt."
 VRAM=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1)
 [ "$VRAM" -ge 7373 ] ||
-    fail "VRAM ${VRAM} MiB, di bawah budget 7373 MiB" \
-        "tutup aplikasi lain yang memakai GPU (nvidia-smi) atau pakai kartu 8 GB"
+    fail "The GPU has ${VRAM} MiB of VRAM; 7373 MiB is required" \
+        "Use a compatible card with 8 GB of VRAM."
 free -g | awk '/Mem/ { exit !($7 >= 11) }' ||
-    fail "RAM tersedia kurang dari ~11 GB" \
-        "model 6 GB + arena butuh ruang; tutup aplikasi besar atau tambah swap"
+    fail "Less than about 11 GB of RAM is available" \
+        "Close memory-intensive applications or add swap to make room for the model and its buffers."
 [ -x "$ROOT/qwen38-engine" ] ||
-    fail "binary qwen38-engine tidak ditemukan di $ROOT" \
-        "ekstrak tarball utuh (tar xf ...), semua file harus tetap satu folder"
+    fail "qwen38-engine executable not found in $ROOT" \
+        "Extract the entire archive and keep its files together."
 
 # ---- model --------------------------------------------------------------------
 if [ ! -s "$MODEL" ]; then
-    echo "model belum ada: mulai unduh 6 GB (sekali saja, lanjut kalau putus)..."
-    ./get_models.sh bonsai25 || fail "unduhan model gagal" "cek koneksi, lalu jalankan ./start.sh lagi"
+    echo "Model missing. Starting the one-time 6 GB download; interrupted downloads can resume."
+    ./get_models.sh bonsai25 || fail "Model download failed" "Check your connection, then run ./start.sh again."
 fi
-[ -s "$MODEL" ] || fail "model tidak ditemukan: $MODEL" "jalankan ./get_models.sh bonsai25, lalu jalankan ./start.sh lagi"
+[ -s "$MODEL" ] || fail "Model not found: $MODEL" "Run ./get_models.sh bonsai25, then run ./start.sh again."
 
 # ---- auth (engine >= #78): probe the flags instead of hard-coding them ---------
-engine_has_flag() {   # true when the engine knows the flag; the engine prints "unknown argument: X"
+engine_has_flag() {   # true when the engine knows the flag; it prints "unknown argument: X" otherwise
     local flag="$1" out
     out=$(./qwen38-engine "$flag" "probe-nope" 2>&1 || true)
     case "$out" in
@@ -93,7 +93,7 @@ engine_has_flag --admin-key && HAS_ADMIN_KEY=1
 engine_has_flag --insecure-no-auth && HAS_INSECURE=1
 
 command -v openssl >/dev/null 2>&1 ||
-    fail "openssl tidak ada" "pasang openssl, lalu jalankan ./start.sh lagi"
+    fail "openssl not found" "Install openssl, then run ./start.sh again."
 mkdir -p "$(dirname "$KEYFILE")"
 chmod 700 "$(dirname "$KEYFILE")" 2>/dev/null || true
 if [ -s "$KEYFILE" ]; then
@@ -117,15 +117,15 @@ if [ "$HAS_API_KEY" = "1" ]; then
     fi
 elif [ "$HAS_INSECURE" = "1" ]; then
     KEYARGS=(--insecure-no-auth)
-    echo "PERINGATAN: engine ini tidak punya --api-key; jalan tanpa autentikasi (--insecure-no-auth)."
+    echo "WARNING: this engine build has no --api-key; it runs without authentication (--insecure-no-auth)."
 fi
 
 if [ "$MODE" = "public" ]; then
     # The engine stays on this machine; only the TLS proxy is reachable from the network.
     [ "$HAS_API_KEY" = "1" ] ||
-        fail "engine ini tidak punya --api-key" "pakai engine versi terbaru (rilis v0.1.0 atau lebih baru)"
+        fail "This engine build has no --api-key" "Use an engine release v0.1.0 or newer."
     [ "$HAS_ADMIN_KEY" = "1" ] ||
-        fail "engine ini tidak punya --admin-key" "pakai engine versi terbaru (rilis v0.1.0 atau lebih baru)"
+        fail "This engine build has no --admin-key" "Use an engine release v0.1.0 or newer."
     HOST="127.0.0.1"
     KEYARGS+=(--max-body-mib "$MAX_BODY_MIB" --net-timeout-s "$NET_TIMEOUT_S"
               --max-tokens-cap "$MAX_TOKENS_CAP")
@@ -148,7 +148,7 @@ elif [ -x "$HOME/.local/bin/caddy" ]; then
     caddy_bin="$HOME/.local/bin/caddy"
 fi
 if [ "$MODE" = "public" ] && [ -z "$caddy_bin" ]; then
-    echo "Caddy belum ada: mengunduh v$CADDY_VERSION (sekali saja)..."
+    echo "Caddy not found. Downloading v$CADDY_VERSION (one time)..."
     mkdir -p "$HOME/.local/bin"
     tmp=$(mktemp -d)
     if curl -fsSL -o "$tmp/caddy.tar.gz" \
@@ -159,7 +159,7 @@ if [ "$MODE" = "public" ] && [ -z "$caddy_bin" ]; then
         caddy_bin="$HOME/.local/bin/caddy"
     else
         rm -rf "$tmp"
-        fail "gagal mengunduh Caddy" "unduh manual dari https://github.com/caddyserver/caddy/releases lalu jalankan lagi"
+        fail "Caddy download failed" "Download it manually from https://github.com/caddyserver/caddy/releases, then run again."
     fi
     rm -rf "$tmp"
 fi
@@ -169,13 +169,13 @@ if [ "$MODE" = "public" ]; then
     if [ -n "$PUBLIC_DOMAIN" ]; then
         SITE="$PUBLIC_DOMAIN"
         TLS_LINE=""      # Caddy takes the certificate automatically (ACME)
-        CA_HINT="sertifikat Let's Encrypt otomatis untuk $PUBLIC_DOMAIN"
+        CA_HINT="certificate: automatic Let's Encrypt for $PUBLIC_DOMAIN"
     else
         # The proxy must listen on the address the other devices reach: the LAN IP of this machine.
         LAN_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
         SITE="${PUBLIC_HOST:-${LAN_IP:-127.0.0.1}}"
-        TLS_LINE="tls internal"   # CA lokal: the phone must trust the root certificate below
-        CA_HINT="sertifikat CA lokal (pasang root.crt di perangkat)"
+        TLS_LINE="tls internal"   # local CA: the phone must trust the root certificate below
+        CA_HINT="certificate: local CA (install root.crt on the client device)"
     fi
     cat > "$CADDY_DIR/Caddyfile" <<EOF
 {
@@ -193,23 +193,23 @@ fi
 
 echo "GPU $GPU · compute $CC · VRAM ${VRAM} MiB · model $(basename "$MODEL") · ctx $CTX"
 if [ "$MODE" = "public" ]; then
-    echo "mulai engine lokal di http://127.0.0.1:$PORT + proxy TLS di https://$SITE:$PUBLIC_PORT (Ctrl-C untuk berhenti)..."
+    echo "Starting the local engine at http://127.0.0.1:$PORT + the TLS proxy at https://$SITE:$PUBLIC_PORT (Ctrl-C to stop)..."
 else
-    echo "mulai engine di http://$IP:$PORT (Ctrl-C untuk berhenti)..."
+    echo "Starting the engine at http://$IP:$PORT (Ctrl-C to stop)..."
 fi
 
-# ---- run in the foreground; a background child is only used for the SIAP poll --
+# ---- run the engine and wait for readiness ------------------------------------
 ./qwen38-engine -m "$MODEL" --server --host "$HOST" --port "$PORT" --ctx "$CTX" \
     ${KEYARGS+"${KEYARGS[@]}"} &
 PID=$!
 trap 'kill "$PID" 2>/dev/null' INT TERM
 for _ in $(seq 1 120); do
     curl -sf "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && break
-    kill -0 "$PID" 2>/dev/null || fail "engine berhenti saat mulai" "baca pesan engine di atas"
+    kill -0 "$PID" 2>/dev/null || fail "The engine stopped during startup" "Check the engine output above."
     sleep 1
 done
 curl -sf "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 ||
-    fail "engine tidak siap dalam 120 s" "jalankan lagi; kalau berulang, laporkan keluaran engine di issue"
+    fail "The engine was not ready within 120 seconds" "Try again. If it recurs, include the engine output in an issue."
 
 if [ "$MODE" = "public" ]; then
     CADDY_PID=""
@@ -230,39 +230,39 @@ if [ "$MODE" = "public" ]; then
         sleep 1
     done
     [ "$READY" = "1" ] ||
-        fail "proxy TLS tidak siap dalam 60 s" "baca $CADDY_DIR/caddy.log — port $PUBLIC_PORT mungkin dipakai proses lain"
+        fail "The TLS proxy was not ready within 60 seconds" "Read $CADDY_DIR/caddy.log — port $PUBLIC_PORT may be taken by another process."
     cat <<EOF
 
-SIAP — qwen38-engine menerima request lewat TLS.
+READY — qwen38-engine is accepting requests over TLS.
   WebUI   https://$SITE:$PUBLIC_PORT/
   Admin   https://$SITE:$PUBLIC_PORT/admin
-  Setup   https://$SITE:$PUBLIC_PORT/admin?k=$QWEN38_API_KEY   (buka di mesin ini, lalu pindai QR)
+  Setup   https://$SITE:$PUBLIC_PORT/admin?k=$QWEN38_API_KEY   (open on this machine, then scan the QR)
   API key      $QWEN38_API_KEY
   Admin key    $QWEN38_ADMIN_KEY
   $CA_HINT
 EOF
     if [ -n "$PUBLIC_DOMAIN" ]; then
-        echo "  mesin ini: http://127.0.0.1:$PORT"
+        echo "  This machine: http://127.0.0.1:$PORT"
     else
         echo "  CA root: $CA_CRT"
-        echo "  mesin ini: http://127.0.0.1:$PORT"
+        echo "  This machine: http://127.0.0.1:$PORT"
     fi
     cat <<EOF
-  Batas: body $MAX_BODY_MIB MiB · timeout $NET_TIMEOUT_S s · max_tokens $MAX_TOKENS_CAP
-  Kunci: $KEYFILE (0600) — jangan dikirim ke mana pun
-  Berhenti: Ctrl-C
+  Caps: body $MAX_BODY_MIB MiB · timeout $NET_TIMEOUT_S s · max_tokens $MAX_TOKENS_CAP
+  Keys: $KEYFILE (0600) — do not send it anywhere
+  Stop: Ctrl-C
 EOF
 else
     cat <<EOF
 
-SIAP — qwen38-engine menerima request.
+READY — qwen38-engine is accepting requests.
   WebUI   http://$IP:$PORT/
   Admin   http://$IP:$PORT/admin
-  Setup   http://$IP:$PORT/admin?k=$QWEN38_API_KEY   (buka di mesin ini, lalu pindai QR)
+  Setup   http://$IP:$PORT/admin?k=$QWEN38_API_KEY   (open on this machine, then scan the QR)
   API key      $QWEN38_API_KEY
-  Laptop  http://$IP:$PORT  ·  mesin ini: http://127.0.0.1:$PORT
-  Berhenti: Ctrl-C
+  LAN     http://$IP:$PORT  ·  This machine: http://127.0.0.1:$PORT
+  Stop: Ctrl-C
 EOF
-    echo "  Catatan: http:// tidak terenkripsi. Untuk akses dari luar jaringan: ./start.sh --public"
+    echo "  Note: http:// is not encrypted. For access from outside the network: ./start.sh --public"
 fi
 wait "$PID"

@@ -55,7 +55,7 @@ Yang dilakukan perintah itu (tanpa konfigurasi manual):
    `~/.config/qwen38-client/caddy/caddy/pki/authorities/local/root.crt`, dipasang manual di
    perangkat klien. Dengan domain: `PUBLIC_DOMAIN=contoh.com ./start.sh --public` memakai
    sertifikat Let's Encrypt otomatis (butuh DNS mengarah ke mesin dan port 80/443 terbuka).
-5. Mencetak blok SIAP dengan URL setup `https://…/admin?k=<api key>`: dibuka di mesin ini, lalu
+5. Mencetak blok READY dengan URL setup `https://…/admin?k=<api key>`: dibuka di mesin ini, lalu
    QR di `/admin` dipindai dari HP — key ikut di dalam QR, tanpa mengetik.
 
 Mode LAN biasa (`./start.sh`) tetap ada untuk demo berdampingan; sekarang ia juga selalu memasang

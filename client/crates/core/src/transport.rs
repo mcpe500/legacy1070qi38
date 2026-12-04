@@ -66,19 +66,19 @@ pub fn key_warning(base_url: &str, has_key: bool) -> Option<String> {
     if host.is_empty() || is_loopback(&host) {
         return None;
     }
-    let where_ = if is_private_lan(&host) {
-        "jaringan lokal"
+    let network = if is_private_lan(&host) {
+        "local network"
     } else {
-        "jaringan publik"
+        "public network"
     };
-    let key_part = if has_key {
-        "API key dan isi chat terkirim polos"
+    let payload = if has_key {
+        "the API key and the chat travel in clear text"
     } else {
-        "isi chat terkirim polos"
+        "the chat travels in clear text"
     };
     Some(format!(
-        "PERINGATAN: {base_url} memakai http:// — {key_part} ({where_}). \
-         Pakai https:// (mode publik start.sh --public) atau jalankan engine di 127.0.0.1."
+        "WARNING: {base_url} uses http:// — {payload} ({network}). \
+         Use https:// (public mode: start.sh --public) or keep the engine on 127.0.0.1."
     ))
 }
 
@@ -99,15 +99,15 @@ mod tests {
 
     #[test]
     fn public_http_warns() {
-        let w = key_warning("http://203.0.113.7:8080", true).expect("peringatan");
+        let w = key_warning("http://203.0.113.7:8080", true).expect("warning");
         assert!(w.contains("http://"));
-        assert!(w.contains("jaringan publik"));
+        assert!(w.contains("public network"));
     }
 
     #[test]
     fn lan_http_warns_with_its_own_words() {
-        let w = key_warning("http://192.168.1.10:8080", true).expect("peringatan");
-        assert!(w.contains("jaringan lokal"));
+        let w = key_warning("http://192.168.1.10:8080", true).expect("warning");
+        assert!(w.contains("local network"));
     }
 
     #[test]

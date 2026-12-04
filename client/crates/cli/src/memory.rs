@@ -31,15 +31,15 @@ impl Memory {
     /// One line for the doctor and the startup banner.
     pub fn summary(&self) -> String {
         if self.files.is_empty() {
-            return "tidak ada berkas instruksi".to_string();
+            return "no instruction file".to_string();
         }
         let names: Vec<String> = self.files.iter().map(|p| p.display().to_string()).collect();
         let cut = if self.cut {
-            " (dipotong, melewati batas)"
+            " (truncated at the limit)"
         } else {
             ""
         };
-        format!("{} berkas{cut}: {}", self.files.len(), names.join(", "))
+        format!("{} files{cut}: {}", self.files.len(), names.join(", "))
     }
 }
 
@@ -86,7 +86,7 @@ pub fn load(workdir: &Path) -> Memory {
             let clipped: String = text.chars().take(keep).collect();
             out.text.push_str(&clipped);
             out.text.push_str(&format!(
-                "\n…dipotong di sini: instruksi proyek melewati batas {MEMORY_BUDGET_TOKENS} token.\n"
+                "\n…truncated: project instructions exceed the {MEMORY_BUDGET_TOKENS}-token limit.\n"
             ));
             out.cut = true;
             break;
@@ -130,7 +130,7 @@ mod tests {
         );
         let mem = load(&dir);
         assert!(mem.cut);
-        assert!(mem.text.contains("dipotong"));
+        assert!(mem.text.contains("truncated"));
         assert!(estimate_tokens(&mem.text) <= MEMORY_BUDGET_TOKENS + 64);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -141,7 +141,7 @@ mod tests {
         let _ = std::fs::create_dir_all(&dir);
         let mem = load(&dir);
         assert!(mem.is_empty());
-        assert!(mem.summary().contains("tidak ada"));
+        assert!(mem.summary().contains("no instruction file"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

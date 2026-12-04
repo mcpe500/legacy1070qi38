@@ -86,10 +86,10 @@ def run_inner():
     os.makedirs(work, exist_ok=True)
     caddy = find_caddy(args.caddy)
     if not caddy:
-        print("FAIL caddy tidak ada: letakkan binary di ~/.local/bin/caddy atau pakai --caddy PATH", flush=True)
+        print("FAIL caddy not found: put the binary in ~/.local/bin/caddy or pass --caddy PATH", flush=True)
         return 1
     if not os.path.isfile(args.model):
-        print("FAIL model tidak ditemukan: %s" % args.model, flush=True)
+        print("FAIL model not found: %s" % args.model, flush=True)
         return 1
 
     subprocess.run(["ip", "link", "set", "lo", "up"], check=True)
@@ -114,9 +114,9 @@ def run_inner():
                 break
             time.sleep(1)
         if not ready:
-            print("FAIL engine tidak siap di namespace", flush=True)
+            print("FAIL engine not ready inside the namespace", flush=True)
             return 1
-        check("engine hidup di 127.0.0.1 (tidak terbuka ke jaringan)", True)
+        check("engine alive on 127.0.0.1 (closed to the network)", True)
 
         # --- Caddy with its own CA, in front of the engine --------------------------
         data_dir = os.path.join(work, "xdg")
@@ -144,10 +144,10 @@ def run_inner():
                 break
             time.sleep(1)
         if not ready:
-            print("FAIL proxy TLS tidak siap", flush=True)
+            print("FAIL TLS proxy not ready", flush=True)
             print(open(os.path.join(work, "caddy.log")).read()[-2000:], flush=True)
             return 1
-        check("proxy TLS siap (Caddy + CA lokal)", True)
+        check("TLS proxy ready (Caddy + local CA)", True)
 
         # --- the capture: https leg -------------------------------------------------
         # Only the port of the proxy: the leg from Caddy to the engine stays on plain http inside
@@ -157,15 +157,15 @@ def run_inner():
                                     "lo", tls_raw, "10", str(args.proxy_port)])
         time.sleep(2)
         code = http_code(https_base + "/v1/models", key=API_KEY, cacert=ca_crt)
-        check("https + key benar -> 200", code == 200, code)
+        check("https + right key -> 200", code == 200, code)
         code = http_code(https_base + "/v1/models", cacert=ca_crt)
-        check("https tanpa key -> 401", code == 401, code)
+        check("https without a key -> 401", code == 401, code)
         tcpdump.wait(timeout=60)
         tcpdump = None
         data = open(tls_raw, "rb").read()
-        check("capture TLS berisi paket", len(data) > 100, "%d byte" % len(data))
-        check("key tidak terlihat di capture TLS", API_KEY.encode() not in data, "cari key polos")
-        check("capture TLS berisi handshake TLS (0x16 0x03)", b"\x16\x03" in data, "handshake")
+        check("TLS capture contains packets", len(data) > 100, "%d byte" % len(data))
+        check("key absent from the TLS capture", API_KEY.encode() not in data, "cari key polos")
+        check("TLS capture contains the handshake (0x16 0x03)", b"\x16\x03" in data, "handshake")
 
         # --- the control: plain http leg, same key ---------------------------------
         http_raw = os.path.join(work, "http.frames")
@@ -173,12 +173,12 @@ def run_inner():
                                     "lo", http_raw, "10", str(args.port)])
         time.sleep(2)
         code = http_code(base + "/v1/models", key=API_KEY)
-        check("http polos + key benar -> 200 (kontrol)", code == 200, code)
+        check("plain http + right key -> 200 (control)", code == 200, code)
         tcpdump.wait(timeout=60)
         tcpdump = None
         data = open(http_raw, "rb").read()
-        check("kontrol: key TERLIHAT di capture http polos", API_KEY.encode() in data,
-              "capture harus memuat key plaintext")
+        check("control: the key IS visible in the plain-http capture", API_KEY.encode() in data,
+              "the capture must contain the plaintext key")
 
         # --- another network stack: veth + second namespace -------------------------
         other = os.path.join(work, "other.pcap")
@@ -212,7 +212,7 @@ def run_inner():
                     ready = True
                     break
                 time.sleep(1)
-            check("proxy TLS listening di 10.0.0.1 (alamat veth)", ready)
+            check("TLS proxy listening on 10.0.0.1 (veth address)", ready)
             tcpdump = subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "sniff.py"),
                                         "veth0", other, "10", str(args.proxy_port)])
             time.sleep(2)
@@ -220,11 +220,11 @@ def run_inner():
                                         "--cacert", ca_crt, "-H", "Authorization: Bearer " + API_KEY,
                                         "https://10.0.0.1:%d/v1/models" % args.proxy_port],
                                 capture_output=True, text=True, timeout=60)
-            check("klien di namespace lain + key benar -> 200", out.stdout.strip() == "200", out.stdout.strip())
+            check("client in another namespace + right key -> 200", out.stdout.strip() == "200", out.stdout.strip())
             tcpdump.wait(timeout=60)
             tcpdump = None
             data = open(other, "rb").read()
-            check("key tidak terlihat di capture jalur veth (namespace lain)", API_KEY.encode() not in data,
+            check("key absent from the veth capture (second namespace)", API_KEY.encode() not in data,
                   "%d byte" % len(data))
         except Exception as e:
             check("uji namespace kedua (veth)", False, str(e))
@@ -264,11 +264,11 @@ def main():
         cmd += ["--model", args.model, "--port", str(args.port), "--proxy-port", str(args.proxy_port)]
         if args.caddy:
             cmd += ["--caddy", args.caddy]
-        print("menjalankan stack di network namespace (unshare -r -n) ...", flush=True)
+        print("running the stack inside a network namespace (unshare -r -n) ...", flush=True)
         proc = subprocess.run(cmd)
         return proc.returncode
     run_inner()
-    print("semua pemeriksaan lulus" if fails == 0 else "%d GAGALAN" % fails)
+    print("all checks passed" if fails == 0 else "%d FAILURES" % fails)
     return 0 if fails == 0 else 1
 
 

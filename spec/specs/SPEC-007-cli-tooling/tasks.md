@@ -53,6 +53,11 @@
   - Test: `FixedDefectsTests`, `GpuClockTests`, `MembwTests`, `AnalyzeAndCompareTests`, `QualityTests`, `RealBinaryContract`
   - Done when: lulus ✅. `llama-server` sengaja tidak dibungkus; pembungkus MCP tidak dibuat (RFC-002, keputusan 3 dan 6)
 
+- [x] **Task 10: Use English for first-party user-facing messages**
+  - Implementation: English help, prompts, labels, status messages, warnings, and errors in `tools/legacy.py`, `qwen38-client`, and `qwen38-engine`. Audit the chat and admin WebUI, which already use English.
+  - Compatibility: Keep commands, flags, exit codes, JSON keys, protocol values, and legacy input aliases stable. Update tests of human-readable output.
+  - Demo: Show the English client and engine output from the updated build. Use English summaries for excerpts from the Kiro research log.
+
 ---
 
 ## Notes

@@ -375,10 +375,10 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         }
         if (fails > 4) {
             const int ms = std::min(2000, 100 * (fails - 4));
-            std::fprintf(stderr, "[auth] throttling %s setelah %d key salah (%d ms)\n", req.remote_addr.c_str(), fails, ms);
+            std::fprintf(stderr, "[auth] throttling %s after %d invalid API keys (%d ms)\n", req.remote_addr.c_str(), fails, ms);
             std::this_thread::sleep_for(std::chrono::milliseconds(ms));
         }
-        std::fprintf(stderr, "[auth] 401 %s %s (gagal ke-%d)\n", req.remote_addr.c_str(), ep, fails);
+        std::fprintf(stderr, "[auth] 401 %s %s (failed attempt %d)\n", req.remote_addr.c_str(), ep, fails);
         res.status = 401;
         res.set_content(dump(error_body("invalid or missing API key", "unauthorized")), "application/json");
         return false;
@@ -392,9 +392,10 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         if (check_admin(req, opt.admin_key)) return true;   // the stronger credential
         if (!auth_gate(req, res, ep)) return false;         // the normal API key check (401 + throttle)
         if (opt.admin_key.empty() && is_loopback_addr(req.remote_addr)) return true;
-        const char * why = opt.admin_key.empty() ? "endpoints yang mengubah state hanya untuk localhost; jalankan engine dengan --admin-key untuk membukanya ke jaringan"
-                                                 : "endpoint ini butuh admin key (header X-Admin-Key)";
-        std::fprintf(stderr, "[admin] 403 %s %s (%s)\n", req.remote_addr.c_str(), ep, opt.admin_key.empty() ? "bukan loopback" : "admin key salah");
+        const char * why = opt.admin_key.empty() ? "state-changing endpoints are localhost-only; start the engine with --admin-key to open them to the network"
+                                                 : "this endpoint needs the admin key (header X-Admin-Key)";
+        std::fprintf(stderr, "[admin] 403 %s %s (%s)\n", req.remote_addr.c_str(), ep,
+                     opt.admin_key.empty() ? "not loopback" : "wrong or missing admin key");
         res.status = 403;
         res.set_content(dump(error_body(why, "forbidden")), "application/json");
         return false;
@@ -451,7 +452,7 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         res.set_content(dump(json{{"status", "ok"}, {"busy", busy.load()}}), "application/json");
     });
     svr.Get("/v1/models", [&](const httplib::Request & req, httplib::Response & res) {
-        if (!auth_gate(req, res, "GET /v1/models")) return;   // #89: sama seperti yang diharapkan doctor client (#81)
+        if (!auth_gate(req, res, "GET /v1/models")) return;   // Matches what the client's doctor command expects (#81, #89).
         res.set_content(dump(json{{"object", "list"},
                                   {"data", json::array({json{{"id", kModelName}, {"object", "model"}, {"owned_by", "qwen38-engine"},
                                                              {"created", 0}, {"meta", {{"n_ctx", cfg.ctx_max}, {"n_vocab", eng.n_vocab}}}}})}}),
@@ -586,7 +587,7 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         gp.sp.seed = body.contains("seed") && body["seed"].is_number_integer() ? body["seed"].get<long long>() : -1;
         gp.max_tokens = static_cast<int>(num("max_tokens", num("max_completion_tokens", 512)));
         if (opt.max_tokens_cap > 0 && gp.max_tokens > opt.max_tokens_cap) {
-            std::fprintf(stderr, "[limits] max_tokens %d melebihi batas server, dijepit ke %d\n", gp.max_tokens, opt.max_tokens_cap);
+            std::fprintf(stderr, "[limits] max_tokens %d exceeds server limit, clamped to %d\n", gp.max_tokens, opt.max_tokens_cap);
             gp.max_tokens = opt.max_tokens_cap;
         }
         gp.mtp_steps = static_cast<int>(num("mtp_steps", cfg.mtp_steps));

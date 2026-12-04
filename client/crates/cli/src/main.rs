@@ -24,23 +24,23 @@ use tracing_subscriber::EnvFilter;
 #[command(
     name = "qwen38-client",
     version,
-    about = "Klien terminal untuk qwen38-engine",
-    after_help = "Tanpa argumen: sesi chat. Dokumen: client/README.md"
+    about = "Terminal client for qwen38-engine",
+    after_help = "Run without arguments to start a chat. See client/README.md."
 )]
 struct Cli {
-    /// Tanpa warna sama sekali (dihormati juga oleh NO_COLOR).
+    /// Disable colors. Also respects NO_COLOR.
     #[arg(long, global = true)]
     plain: bool,
 
-    /// Log verbose ke stderr; diam secara default.
+    /// Log to stderr; quiet by default.
     #[arg(long, global = true)]
     verbose: bool,
 
-    /// Satu prompt non-interaktif: jawab, keluar. Tanpa REPL, tanpa pertanyaan.
+    /// Send one prompt and exit without starting an interactive session.
     #[arg(short = 'p', long, conflicts_with = "command")]
     print: Option<String>,
 
-    /// Format keluaran untuk -p: teks biasa atau JSON penuh.
+    /// Output format for -p: plain text or full JSON.
     #[arg(long, value_enum, default_value_t = OutputFormat::Text, requires = "print")]
     output: OutputFormat,
 
@@ -56,12 +56,12 @@ enum OutputFormat {
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// Cek sambungan: URL, server, API key, model, panjang konteks.
+    /// Check connection: URL, server, API key, model, context length.
     Doctor {
-        /// URL server; kalau kosong dipakai server yang tersimpan.
+        /// Server URL. Omit to use the saved server.
         base_url: Option<String>,
 
-        /// API key untuk sekali ini (bukan disimpan).
+        /// API key for this check only (not saved).
         #[arg(long)]
         api_key: Option<String>,
 
@@ -70,12 +70,12 @@ enum Command {
         ca_cert: Option<String>,
     },
 
-    /// Tes koneksi lalu simpan server sebagai default.
+    /// Test connection then save server as default.
     SetServer {
-        /// URL engine, contoh http://192.168.1.10:8080.
+        /// Engine URL, for example http://192.168.1.10:8080.
         base_url: String,
 
-        /// API key; kalau server belum memakai auth, kosongkan.
+        /// API key. Omit if the server does not require authentication.
         #[arg(long)]
         api_key: Option<String>,
 
@@ -88,28 +88,28 @@ enum Command {
         ca_cert: Option<String>,
     },
 
-    /// REPL chat streaming ke terminal.
+    /// Stream a chat session in the terminal.
     Chat {
-        /// Suhu sampling.
+        /// Sampling temperature.
         #[arg(long, default_value_t = 0.7)]
         temp: f32,
 
-        /// Batas token jawaban.
+        /// Answer token limit.
         #[arg(long, default_value_t = 4096)]
         max_tokens: u32,
 
-        /// Nonaktifkan pemakaian-ulang KV server (cache_prompt=false).
+        /// Disable server KV reuse (cache_prompt=false).
         #[arg(long)]
         no_reuse: bool,
 
-        /// Lanjutkan sesi terakhir: transkrip + state engine bila cocok (issue #101).
+        /// Resume the last session from its transcript and, if available, engine state.
         #[arg(long)]
         resume: bool,
     },
 
-    /// Tabel dari /v1/stats; --watch menyegarkan tiap 2 detik.
+    /// Table from /v1/stats; --watch refreshes every 2 seconds.
     Stats {
-        /// Segarkan terus sampai Ctrl+C.
+        /// Refresh until Ctrl+C.
         #[arg(long)]
         watch: bool,
     },

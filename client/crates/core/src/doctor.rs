@@ -105,8 +105,8 @@ pub async fn run_with_profile(
         Some(parts) => parts,
         None => {
             checks.push(Check::fail(
-                "server tersimpan",
-                "belum ada server yang dipakai",
+                "saved server",
+                "No server configured",
                 Error::NoProfile.next_step(),
             ));
             return Report {
@@ -119,7 +119,7 @@ pub async fn run_with_profile(
         }
     };
 
-    checks.push(Check::ok("server dipakai", url.clone()));
+    checks.push(Check::ok("active server", url.clone()));
     let has_key = key.as_ref().is_some_and(|k| !k.trim().is_empty());
 
     let client = match EngineClient::new(url.clone(), key)
@@ -130,7 +130,7 @@ pub async fn run_with_profile(
             if let Error::Auth { .. } = e {
                 auth_failed = true;
             }
-            checks.push(Check::fail("base URL sah", e.to_string(), e.next_step()));
+            checks.push(Check::fail("base URL", e.to_string(), e.next_step()));
             return Report {
                 base_url: Some(url),
                 checks,
@@ -143,23 +143,23 @@ pub async fn run_with_profile(
 
     match client.health().await {
         Ok((true, busy)) => {
-            let mut detail = "server menjawab /health".to_string();
+            let mut detail = "Server responded at /health".to_string();
             if busy {
-                detail.push_str(" — engine sedang mengerjakan request lain");
+                detail.push_str(" — engine is processing another request");
             }
-            checks.push(Check::ok("sambungan server", detail));
+            checks.push(Check::ok("server connection", detail));
         }
         Ok((false, _)) => checks.push(Check::fail(
-            "sambungan server",
-            "/health menjawab tapi statusnya bukan ok",
-            "Restart engine, lalu ulangi `qwen38-client doctor`.",
+            "server connection",
+            "/health returned a status other than ok",
+            "Restart the engine, then run `qwen38-client doctor` again.",
         )),
         Err(e) => {
             if let Error::Auth { .. } = e {
                 auth_failed = true;
             }
             checks.push(Check::fail(
-                "sambungan server",
+                "server connection",
                 e.to_string(),
                 e.next_step(),
             ));
@@ -179,26 +179,26 @@ pub async fn run_with_profile(
             if let Some(m) = &model {
                 detail.push_str(&format!("model {m}"));
             } else {
-                detail.push_str("server tidak melaporkan nama model");
+                detail.push_str("server does not report the model name");
             }
             if let Some(n) = n_ctx {
-                detail.push_str(&format!(", konteks {n} token"));
+                detail.push_str(&format!(", context {n} tokens"));
             } else {
-                detail.push_str(", panjang konteks tidak diketahui");
+                detail.push_str(", unknown context length");
             }
             if client.has_key() {
                 detail.push_str(", key diterima");
             } else {
-                detail.push_str(", tanpa key (server tidak memintanya)");
+                detail.push_str(", no API key required");
             }
-            checks.push(Check::ok("model dan konteks", detail));
+            checks.push(Check::ok("model and context", detail));
         }
         Err(e) => {
             if let Error::Auth { .. } = e {
                 auth_failed = true;
             }
             checks.push(Check::fail(
-                "model dan konteks",
+                "model and context",
                 e.to_string(),
                 e.next_step(),
             ));

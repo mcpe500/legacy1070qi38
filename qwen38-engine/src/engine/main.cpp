@@ -210,13 +210,13 @@ int main(int argc, char ** argv) {
         const bool loopback = sopt.host == "127.0.0.1" || sopt.host == "localhost" || sopt.host == "::1";
         if (serve && !loopback && sopt.api_key.empty() && !sopt.insecure_no_auth) {
             std::fprintf(stderr,
-                         "menolak mulai: --host %s membuka server ke jaringan tanpa API key.\n"
-                         "langkah: pakai --api-key <key> atau --api-key auto; --insecure-no-auth hanya kalau memang sadar risikonya.\n",
+                         "Refusing to start: --host %s exposes the server to the network without an API key.\n"
+                         "Use --api-key <key> or --api-key auto. Use --insecure-no-auth only if you accept the risk.\n",
                          sopt.host.c_str());
             return 2;
         }
         if (serve && !loopback && sopt.api_key.empty() && sopt.insecure_no_auth) {
-            std::fprintf(stderr, "PERINGATAN: server berjalan TANPA autentikasi di %s (— --insecure-no-auth diberikan eksplisit).\n",
+            std::fprintf(stderr, "WARNING: Server listening without authentication on %s (--insecure-no-auth was set).\n",
                          sopt.host.c_str());
         }
     }

@@ -43,7 +43,7 @@ impl EngineClient {
             .timeout(REQUEST_TIMEOUT)
             .build()
             .map_err(|e| Error::Io {
-                action: "menyiapkan klien HTTP".to_string(),
+                action: "create HTTP client".to_string(),
                 path: trimmed.clone(),
                 cause: e.to_string(),
             })?;
@@ -221,7 +221,7 @@ impl EngineClient {
             .unwrap_or("(server path)")
             .to_string();
         Ok(format!(
-            "state disimpan: {tokens} token, {mib:.1} MiB → {path}"
+            "state saved: {tokens} token, {mib:.1} MiB → {path}"
         ))
     }
 
@@ -329,20 +329,20 @@ impl EngineClient {
 /// One short Indonesian phrase, not the raw reqwest sentence.
 fn human_cause(e: &reqwest::Error) -> String {
     if e.is_timeout() {
-        "waktu tunggu habis".to_string()
+        "timeout".to_string()
     } else if e.is_connect() {
         let text = e.to_string().to_lowercase();
         if text.contains("dns") {
-            "DNS tidak menemukan alamat itu".to_string()
+            "DNS didn't find that address".to_string()
         } else if text.contains("refused") {
-            "port menolak sambungan".to_string()
+            "port refused connection".to_string()
         } else {
-            "sambungan TCP gagal".to_string()
+            "TCP connection failed".to_string()
         }
     } else if e.is_request() {
-        "permintaan tidak bisa dikirim".to_string()
+        "request could not be sent".to_string()
     } else {
-        "sambungan terputus".to_string()
+        "connection lost".to_string()
     }
 }
 
@@ -355,7 +355,7 @@ impl std::fmt::Debug for EngineClient {
                 &self
                     .api_key
                     .as_ref()
-                    .map(|k| if k.is_empty() { "kosong" } else { "ada" }),
+                    .map(|k| if k.is_empty() { "empty" } else { "ada" }),
             )
             .field(
                 "admin_key",
