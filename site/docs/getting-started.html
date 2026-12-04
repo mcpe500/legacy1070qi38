@@ -64,9 +64,14 @@ scripts/get_models.sh qwen              # Qwen3.8-27B UD-Q4_K_M (16.56 GB), hybr
     <p>Downloads resume if interrupted. Files go to <code>~/models/...</code>; change that with <code>MODELS=</code>. Set <code>HF_TOKEN</code> if Hugging Face needs a token.</p>
 
     <h2 id="run">3. Run the server</h2>
+    <p>If you installed the release tarball (step 1 shortcut), the one command is <code>./start.sh</code> from the tarball directory. It checks the GPU and the model, generates an API key and an admin key into <code>~/.config/qwen38-client/keys.env</code>, and serves the WebUI:</p>
+    <pre tabindex="0"><code>./start.sh              # LAN: engine on port 8080, auto-generated keys
+./start.sh --public     # public: HTTPS on 8443 via Caddy, admin key, request caps; the engine stays on 127.0.0.1</code></pre>
+    <p><code>--public</code> fronts the engine with a TLS proxy (Caddy, downloaded once automatically): set <code>PUBLIC_DOMAIN</code> for an automatic Let's Encrypt certificate, otherwise Caddy uses a local CA whose <code>root.crt</code> you install on the client device. <code>HOST=127.0.0.1</code> limits the plain engine to loopback.</p>
+    <p>Building from source? Run the engine from the repo checkout:</p>
     <pre tabindex="0"><code>MODEL=&quot;$HOME/models/27b-bonsai-2.5/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf&quot; \
   scripts/serve.sh --gpu-layers auto --ctx 32768</code></pre>
-    <p><code>serve.sh</code> starts the engine under <code>taskset -c 0-3</code> and refuses to start while <code>llama-server</code> or another engine is running. Extra arguments go to the engine: <code>--ctx</code>, <code>--gpu-layers</code>, <code>--mtp-steps</code>, <code>--state-save</code>, <code>--state-load</code>, <code>--port</code>, <code>--host</code>. Change the port with <code>PORT=9000</code>.</p>
+    <p><code>serve.sh</code> starts the engine under <code>taskset -c 0-3</code> and refuses to start while <code>llama-server</code> or another engine is running. Extra arguments go to the engine: <code>--ctx</code>, <code>--gpu-layers</code>, <code>--mtp-steps</code>, <code>--state-save</code>, <code>--state-load</code>, <code>--port</code>, <code>--host</code>, <code>--api-key</code>, <code>--admin-key</code>. Change the port with <code>PORT=9000</code>.</p>
     <p>At 102K context, peak VRAM is 7,261 MiB against a cap of 7,373 MiB (<a href="benchmark.html">benchmark</a>).</p>
 
     <h2 id="check">4. Check it</h2>
@@ -83,6 +88,7 @@ curl -N http://127.0.0.1:8080/v1/chat/completions \
     <h2 id="troubleshooting">If it fails</h2>
     <table class="tbl"><tbody>
       <tr><th scope="row">The server will not start</th><td><code>serve.sh</code> stops when <code>llama-server</code> or another engine is running. Stop it first.</td></tr>
+      <tr><th scope="row"><code>401 Unauthorized</code> from another device</th><td>The engine runs with an API key. Read it from <code>~/.config/qwen38-client/keys.env</code> and send <code>Authorization: Bearer &lt;key&gt;</code>, or paste it into the client when asked. State-changing endpoints also accept the admin key via <code>X-Admin-Key</code>.</td></tr>
       <tr><th scope="row">The reply stops at once on raw text</th><td>Bonsai 2.5 is trained for chat. Use the chat endpoint, or the ChatML template with <code>--parse-special</code>.</td></tr>
       <tr><th scope="row"><code>context_length_exceeded</code></th><td>The prompt is longer than <code>--ctx</code>. Raise <code>--ctx</code> or shorten the prompt.</td></tr>
       <tr><th scope="row"><code>sass_gate.sh</code> fails</th><td>The build did not target <code>sm_61</code>, or the dp4a instruction is missing. Rebuild with <code>-DCMAKE_CUDA_ARCHITECTURES=61</code>.</td></tr>
