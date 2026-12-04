@@ -16,6 +16,15 @@ pub struct Profile {
     pub base_url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_key: Option<String>,
+    /// The second secret of the engine (issue #89): the key for the endpoints that change the
+    /// server state (`/v1/state/save`, `/v1/state/load`, `/v1/cache/clear`). The engine sends it
+    /// as the header `X-Admin-Key`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admin_key: Option<String>,
+    /// Path to a root certificate (PEM) to trust on top of the system store — for a self-hosted
+    /// HTTPS proxy with its own local CA (issue #89, `start.sh --public`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca_cert: Option<String>,
 }
 
 impl Profile {
@@ -24,7 +33,21 @@ impl Profile {
         Profile {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             api_key,
+            admin_key: None,
+            ca_cert: None,
         }
+    }
+
+    /// Add the admin key of the engine (issue #89).
+    pub fn with_admin_key(mut self, admin_key: Option<String>) -> Self {
+        self.admin_key = admin_key.filter(|k| !k.trim().is_empty());
+        self
+    }
+
+    /// Remember the CA certificate that signs the engine's HTTPS certificate (issue #89).
+    pub fn with_ca_cert(mut self, ca_cert: Option<String>) -> Self {
+        self.ca_cert = ca_cert.filter(|p| !p.trim().is_empty());
+        self
     }
 }
 

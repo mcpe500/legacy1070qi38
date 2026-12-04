@@ -77,18 +77,18 @@ size_t utf8_complete_prefix(const std::string & s) {
     return (n - (i - 1)) >= static_cast<size_t>(need) ? n : i - 1;
 }
 
-// Generate a 32-hex-char random API key from /dev/urandom. Returns "" when 16 random bytes cannot be read, so the
-// caller refuses to start instead of serving with a predictable all-zero key.
+// Generate a 64-hex-char random key from /dev/urandom (32 random bytes, 256 bit). Returns "" when the
+// random bytes cannot be read, so the caller refuses to start instead of serving with a predictable key.
 std::string gen_random_key() {
-    uint8_t buf[16] = {};
+    uint8_t buf[32] = {};
     FILE * f = std::fopen("/dev/urandom", "rb");
     if (!f) return "";
     const size_t got = std::fread(buf, 1, sizeof(buf), f);
     std::fclose(f);
     if (got != sizeof(buf)) return "";
-    char out[33]; out[32] = '\0';
+    char out[65]; out[64] = '\0';
     static const char h[] = "0123456789abcdef";
-    for (int i = 0; i < 16; ++i) { out[2 * i] = h[buf[i] >> 4]; out[2 * i + 1] = h[buf[i] & 0xf]; }
+    for (int i = 0; i < 32; ++i) { out[2 * i] = h[buf[i] >> 4]; out[2 * i + 1] = h[buf[i] & 0xf]; }
     return std::string(out);
 }
 
@@ -128,6 +128,23 @@ bool check_auth(const httplib::Request & req, const std::string & api_key) {
     const std::string & v = it->second;
     if (v.size() < 7 || v.substr(0, 7) != "Bearer ") return false;
     return const_time_eq(v.substr(7), api_key);
+}
+
+// True for the addresses of this machine: 127.0.0.0/8 and ::1 (issue #89).
+bool is_loopback_addr(const std::string & ip) {
+    if (ip == "::1" || ip == "0:0:0:0:0:0:0:1") return true;
+    return ip.rfind("127.", 0) == 0;
+}
+
+// True when the request carries the admin key: the header "X-Admin-Key", or a bearer token equal to it.
+bool check_admin(const httplib::Request & req, const std::string & admin_key) {
+    if (admin_key.empty()) return false;
+    auto h = req.headers.find("X-Admin-Key");
+    if (h != req.headers.end() && const_time_eq(h->second, admin_key)) return true;
+    auto b = req.headers.find("Authorization");
+    if (b != req.headers.end() && b->second.size() > 7 && b->second.compare(0, 7, "Bearer ") == 0 &&
+        const_time_eq(b->second.substr(7), admin_key)) return true;
+    return false;
 }
 
 struct Msg { std::string role, content, reasoning; bool has_reasoning = false; };
@@ -257,12 +274,23 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
     if (opt.api_key == "auto") {
         opt.api_key = gen_random_key();
         if (opt.api_key.empty()) {
-            std::fprintf(stderr, "server: cannot read 16 bytes from /dev/urandom for --api-key auto; pass an explicit --api-key\n");
+            std::fprintf(stderr, "server: cannot read 32 bytes from /dev/urandom for --api-key auto; pass an explicit --api-key\n");
             return 1;
         }
         std::fprintf(stderr, "api key: %s\n", opt.api_key.c_str());
     } else if (!opt.api_key.empty()) {
         std::fprintf(stderr, "api key: (set)\n");
+    }
+    // The admin key is the second secret, for the endpoints that change the state (issue #89).
+    if (opt.admin_key == "auto") {
+        opt.admin_key = gen_random_key();
+        if (opt.admin_key.empty()) {
+            std::fprintf(stderr, "server: cannot read 32 bytes from /dev/urandom for --admin-key auto; pass an explicit --admin-key\n");
+            return 1;
+        }
+        std::fprintf(stderr, "admin key: %s\n", opt.admin_key.c_str());
+    } else if (!opt.admin_key.empty()) {
+        std::fprintf(stderr, "admin key: (set)\n");
     }
     if (opt.api_key.empty() && opt.host == "0.0.0.0") {
         std::fprintf(stderr, "warning: --host 0.0.0.0 without --api-key exposes the server without authentication\n");
@@ -356,6 +384,23 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         return false;
     };
 
+    // The gate for the endpoints that change the server state (issue #89): they need more than the API
+    // key. With --admin-key set, the request must carry that key (header X-Admin-Key, or a bearer token
+    // equal to it) — the admin key alone is enough, so a client can hold it without the API key.
+    // Without --admin-key, only a client on this machine (loopback) may change the state.
+    auto state_gate = [&](const httplib::Request & req, httplib::Response & res, const char * ep) {
+        if (check_admin(req, opt.admin_key)) return true;   // the stronger credential
+        if (!auth_gate(req, res, ep)) return false;         // the normal API key check (401 + throttle)
+        if (opt.admin_key.empty() && is_loopback_addr(req.remote_addr)) return true;
+        const char * why = opt.admin_key.empty() ? "state-changing endpoints are localhost-only; start the engine with --admin-key to open them to the network"
+                                                 : "this endpoint needs the admin key (header X-Admin-Key)";
+        std::fprintf(stderr, "[admin] 403 %s %s (%s)\n", req.remote_addr.c_str(), ep,
+                     opt.admin_key.empty() ? "not loopback" : "wrong or missing admin key");
+        res.status = 403;
+        res.set_content(dump(error_body(why, "forbidden")), "application/json");
+        return false;
+    };
+
     auto stats_json = [&]() {
         json j = {{"vram_mib", eng.vram_used_mib()},
                   {"rss_mib", static_cast<double>(status_kb("VmRSS:")) / 1024.0},
@@ -377,6 +422,7 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
                   {"state_save", !opt.state_save.empty()},
                   {"state_load", !opt.state_load.empty() || !opt.state_save.empty()},
                   {"api_key_set", !opt.api_key.empty()},
+                  {"admin_key_set", !opt.admin_key.empty()},
                   {"lan_ips", detect_lan_ips()},
                   {"requests", n_requests.load()}};
         const double tgs = last_tg_tok_s.load();
@@ -421,9 +467,15 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         std::string html(reinterpret_cast<const char *>(kAdminIndex), kAdminIndexSize);
         const std::string ph = "__API_KEY_PLACEHOLDER__";
         const bool q_ok = !opt.api_key.empty() && req.has_param("k") && const_time_eq(req.get_param_value("k"), opt.api_key);
-        const std::string injected_key = (check_auth(req, opt.api_key) || q_ok) ? opt.api_key : "";
+        const bool authed = check_auth(req, opt.api_key) || q_ok;
+        const std::string injected_key = authed ? opt.api_key : "";
         const size_t pos = html.find(ph);
         if (pos != std::string::npos) html.replace(pos, ph.size(), injected_key);
+        // The admin key rides along with the API key: the page needs it for the state buttons (issue #89).
+        const std::string aph = "__ADMIN_KEY_PLACEHOLDER__";
+        const std::string injected_admin = authed ? opt.admin_key : "";
+        const size_t apos = html.find(aph);
+        if (apos != std::string::npos) html.replace(apos, aph.size(), injected_admin);
         res.set_content(html, "text/html; charset=utf-8");
     });
     // Writes the model state (cached tokens + KV + recurrent state) to the --state-save path given at startup.
@@ -437,7 +489,7 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         return json{{"status", "ok"}, {"tokens", gen.cached_tokens()}, {"bytes", b}, {"seconds", s}, {"path", opt.state_save}};
     };
     svr.Post("/v1/state/save", [&](const httplib::Request & req, httplib::Response & res) {
-        if (!auth_gate(req, res, "POST /v1/state/save")) return;
+        if (!state_gate(req, res, "POST /v1/state/save")) return;
         if (opt.state_save.empty()) {
             res.status = 400;
             res.set_content(dump(error_body("the server was started without --state-save", "invalid_request_error")), "application/json");
@@ -452,7 +504,7 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         }
     });
     svr.Post("/v1/state/load", [&](const httplib::Request & req, httplib::Response & res) {
-        if (!auth_gate(req, res, "POST /v1/state/load")) return;
+        if (!state_gate(req, res, "POST /v1/state/load")) return;
         const std::string & path = !opt.state_load.empty() ? opt.state_load : opt.state_save;
         if (path.empty()) {
             res.status = 400;
@@ -476,7 +528,7 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         }
     });
     svr.Post("/v1/cache/clear", [&](const httplib::Request & req, httplib::Response & res) {
-        if (!auth_gate(req, res, "POST /v1/cache/clear")) return;
+        if (!state_gate(req, res, "POST /v1/cache/clear")) return;
         std::lock_guard<std::mutex> lk(gen_mtx);
         gen.reset_cache();
         res.set_content("{\"status\":\"ok\"}", "application/json");

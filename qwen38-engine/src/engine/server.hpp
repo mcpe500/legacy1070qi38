@@ -16,8 +16,13 @@ struct ServerOptions {
     std::string model_name;   // general.name of the GGUF, reported by /v1/stats (the API model id stays qwen3.8-27b)
     std::string model_file;   // basename of the GGUF (and of the --mtp-gguf sidecar), reported by /v1/stats
     // --api-key <key>|auto : when set, all /v1/* endpoints (except /health) require "Authorization: Bearer <key>".
-    // "auto" generates a random 32-hex-char key at startup and prints it to stderr.
+    // "auto" generates a random 64-hex-char key (32 random bytes) at startup and prints it to stderr.
     std::string api_key;
+    // --admin-key <key>|auto : the second secret, for the endpoints that change the server state
+    // (POST /v1/cache/clear, /v1/state/save, /v1/state/load). The request may send it in the header
+    // "X-Admin-Key" or as "Authorization: Bearer <admin-key>". Without --admin-key those endpoints
+    // answer only to clients on this machine (loopback); with it, to whoever holds the admin key.
+    std::string admin_key;
     // ---- network exposure limits (issue #89): the defaults are the safe ones -------------------
     bool insecure_no_auth = false;   // --insecure-no-auth: run a non-loopback bind without a key, explicitly
     int max_body_mib = 32;           // --max-body-mib N: request body cap; bigger requests get 413
