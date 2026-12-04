@@ -18,6 +18,11 @@ struct ServerOptions {
     // --api-key <key>|auto : when set, all /v1/* endpoints (except /health) require "Authorization: Bearer <key>".
     // "auto" generates a random 32-hex-char key at startup and prints it to stderr.
     std::string api_key;
+    // ---- network exposure limits (issue #89): the defaults are the safe ones -------------------
+    bool insecure_no_auth = false;   // --insecure-no-auth: run a non-loopback bind without a key, explicitly
+    int max_body_mib = 32;           // --max-body-mib N: request body cap; bigger requests get 413
+    int net_timeout_s = 900;         // --net-timeout-s N: read/write timeout of the HTTP server
+    int max_tokens_cap = 0;          // --max-tokens-cap N: server-side clamp on max_tokens (0 = unlimited)
 };
 
 int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const ServerOptions & opt);
