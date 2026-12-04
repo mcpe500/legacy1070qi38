@@ -67,7 +67,7 @@ pub const LABEL_WIDTH: usize = 20;
 pub fn check_row(status: &str, label: &str, detail: &str) -> String {
     let tag = match status {
         "ok" => silk_dim("[ok]  "),
-        _ => fault("[gagal]"),
+        _ => fault("[failed]"),
     };
     format!("{tag} {:<width$} {detail}", label, width = LABEL_WIDTH)
 }

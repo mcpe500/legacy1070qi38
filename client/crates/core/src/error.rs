@@ -5,19 +5,19 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum Error {
     /// TCP connect failed. The server may be down, the port closed, or the host unreachable.
-    #[error("tidak bisa menyambung ke {url} ({cause})")]
+    #[error("cannot connect to {url} ({cause})")]
     Connection { url: String, cause: String },
 
     /// The name did not resolve. Distinct from Connection so `doctor` can name DNS.
-    #[error("nama {host} tidak ditemukan ({cause})")]
+    #[error("name {host} not found ({cause})")]
     Dns { host: String, cause: String },
 
     /// The server answered 401: no key, or the key is wrong.
-    #[error("server menolak API key saat meminta {path}")]
+    #[error("server rejected API key when requesting {path}")]
     Auth { path: String },
 
     /// Any other non-success status.
-    #[error("server menjawab {status} untuk {path}: {body}")]
+    #[error("Server returned {status} for {path}: {body}")]
     Status {
         status: u16,
         path: String,
@@ -25,15 +25,15 @@ pub enum Error {
     },
 
     /// The body was not JSON.
-    #[error("jawaban server untuk {path} bukan JSON yang sah ({cause})")]
+    #[error("server answer for {path} is not valid JSON ({cause})")]
     Json { path: String, cause: String },
 
     /// The base URL is not http or https.
-    #[error("base URL tidak memakai http atau https: {input}")]
+    #[error("Base URL must use http or https: {input}")]
     BadUrl { input: String },
 
     /// A local file could not be read or written.
-    #[error("tidak bisa {action} {path} ({cause})")]
+    #[error("can't {action} {path} ({cause})")]
     Io {
         action: String,
         path: String,
@@ -41,11 +41,11 @@ pub enum Error {
     },
 
     /// No server saved yet and none on the command line.
-    #[error("belum ada server yang tersimpan")]
+    #[error("No server configured")]
     NoProfile,
 
     /// The server answer lacks a field the client needs.
-    #[error("server tidak melaporkan {field} di {path}")]
+    #[error("server does not report {field} in {path}")]
     MissingField { field: String, path: String },
 }
 
@@ -54,37 +54,37 @@ impl Error {
     pub fn next_step(&self) -> String {
         match self {
             Error::Connection { .. } => {
-                "Nyalakan engine (scripts/serve.sh) atau periksa ip dan port; lalu `qwen38-client doctor`.".to_string()
+                "Start the engine (scripts/serve.sh) or check the ip and port; then `qwen38-client doctor`.".to_string()
             }
             Error::Dns { .. } => {
-                "Pakai ip langsung (contoh http://192.168.1.10:8080), bukan nama.".to_string()
+                "Use the direct IP (example http://192.168.1.10:8080), not the name.".to_string()
             }
             Error::Auth { .. } => {
-                "Ambil API key dari dashboard http://<ip>:8080/admin, lalu `qwen38-client set-server <url> --api-key <key>`."
+                "Take the API key from the dashboard http://<ip>:8080/admin, then `qwen38-client set-server <url> --api-key <key>`."
                     .to_string()
             }
             Error::Status { path, status, .. } => {
                 if path == "/v1/state/save" && *status == 400 {
-                    "Nyalakan engine dengan `--state-save <path>` (state-save sekarang mati), lalu ulangi."
+                    "Start the engine with `--state-save <path>`, then retry. State saving is currently disabled."
                         .to_string()
                 } else if path == "/v1/state/load" && *status == 400 {
-                    "Nyalakan engine dengan `--state-load <path>` — berkas yang sama dengan `--state-save` (state-load sekarang mati); tanpa itu resume tetap jalan lewat transkrip."
+                    "Start the engine with `--state-load <path>` using the same file as `--state-save`. Until then, resume uses the transcript."
                         .to_string()
                 } else {
-                    format!("Buka {path} di browser untuk melihat jawaban server; kalau 404, engine-nya terlalu lama.")
+                    format!("Open {path} in a browser to inspect the response. If it returns 404, update the engine.")
                 }
             }
             Error::Json { .. } => {
-                "Pastikan url menunjuk ke engine, bukan ke halaman lain (contoh: bukan IP kamera atau router).".to_string()
+                "Make sure the url points to the engine, not to another page (example: not the IP camera or router).".to_string()
             }
-            Error::BadUrl { .. } => "Ulangi dengan format http://<ip>:8080.".to_string(),
-            Error::Io { .. } => "Periksa izin folder konfigurasi, lalu jalankan perintah yang sama lagi.".to_string(),
+            Error::BadUrl { .. } => "Repeat with format http://<ip>:8080.".to_string(),
+            Error::Io { .. } => "Check configuration folder permissions, then run the same command again.".to_string(),
             Error::NoProfile => {
-                "Jalankan `qwen38-client set-server http://<ip>:8080`, atau `qwen38-client` tanpa argumen lalu tempel URL."
+                "Run `qwen38-client set-server http://<ip>:8080`, or `qwen38-client` without arguments then paste the URL."
                     .to_string()
             }
             Error::MissingField { field, .. } => {
-                format!("Perbarui engine (field {field} hadir di build terbaru), atau laporkan versi engine di issue.")
+                format!("Update the engine (field {field} is present in the latest build), or report the engine version in the issue.")
             }
         }
     }
