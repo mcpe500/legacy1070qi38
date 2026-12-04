@@ -86,9 +86,10 @@ ninja -C build -j4</code></pre>
       </li>
       <li>
         <h3>Run it, then chat</h3>
-        <p>Start the server. The WebUI is served at <code>http://127.0.0.1:8080/</code>, so you can already chat at this step. Use the client below if you want a terminal, or if the server is on another machine.</p>
-        <pre tabindex="0"><code>MODEL="$HOME/models/27b-bonsai-2.5/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf" \
-  scripts/serve.sh --gpu-layers auto --ctx 32768</code></pre>
+        <p>From the tarball directory, <code>./start.sh</code> checks the GPU and the model, generates an API key and an admin key into <code>~/.config/qwen38-client/keys.env</code>, and serves the WebUI — chat in the browser at <code>http://127.0.0.1:8080/</code>, or open it from your phone over the LAN. Use the client below if you want a terminal.</p>
+        <pre tabindex="0"><code>./start.sh              # LAN: engine on port 8080, auto-generated keys
+./start.sh --public     # public: HTTPS on 8443 via Caddy, admin key, request caps; the engine stays on 127.0.0.1</code></pre>
+        <p class="note">Building from source instead? Run <code>scripts/serve.sh</code> from the repo — same engine, same WebUI.</p>
         <p>The terminal client is one file per system, from the latest release. Copy the block for your system:</p>
         <p class="os">Linux x86_64</p>
         <pre tabindex="0"><code>curl -fL -o qwen38-client https://github.com/mcpe500/legacy1070qi38/releases/download/client-v0.7.0/qwen38-client-x86_64-unknown-linux-musl
