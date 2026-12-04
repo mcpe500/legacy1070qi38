@@ -185,7 +185,7 @@ tools/agent/          pemantau GitHub untuk komentar /kiro
 
 ## Tim
 
-Dibangun bersama untuk Kiroween 2026 (kategori Resurrection): [@mcpe500](https://github.com/mcpe500) (submitter Devpost) bersama Nico dan Ibrahim. Proyek ini kerja tiga orang; kontribusi masing-masing tercatat di riwayat commit dan `spec/AGENTS/KIRO-USAGE.md`.
+Dibangun bersama untuk Kiroween 2026 (kategori Resurrection): [@mcpe500](https://github.com/mcpe500) (submitter Devpost), [Nico (@nicostap)](https://github.com/nicostap), dan [Ibrahim (@ibrahimmuh26)](https://github.com/ibrahimmuh26). Proyek ini kerja tiga orang; kontribusi masing-masing tercatat di riwayat commit dan `spec/AGENTS/KIRO-USAGE.md`.
 
 ## Lisensi
 
