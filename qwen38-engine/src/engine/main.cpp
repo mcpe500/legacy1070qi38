@@ -161,6 +161,7 @@ int main(int argc, char ** argv) {
         else if (a == "--port") sopt.port = std::atoi(next().c_str());
         else if (a == "--host") sopt.host = next();
         else if (a == "--api-key") sopt.api_key = next();
+        else if (a == "--admin-key") sopt.admin_key = next();
         else if (a == "--insecure-no-auth") sopt.insecure_no_auth = true;
         else if (a == "--max-body-mib") sopt.max_body_mib = std::atoi(next().c_str());
         else if (a == "--net-timeout-s") sopt.net_timeout_s = std::atoi(next().c_str());
@@ -201,7 +202,7 @@ int main(int argc, char ** argv) {
         else if (a == "--dump-kv63") dcfg.kv63 = true;   // layer-63 K/V of the shared-KV drafter (issue #70 P1-rev)
         else { std::fprintf(stderr, "unknown argument: %s\n", a.c_str()); return 2; }
     }
-    if (cfg.gguf.empty()) { std::fprintf(stderr, "usage: %s -m MODEL.gguf [-p prompt] [-n N] [--server --port 8080]\n", argv[0]); return 2; }
+    if (cfg.gguf.empty()) { std::fprintf(stderr, "usage: %s -m MODEL.gguf [-p prompt] [-n N] [--server --port 8080] [--api-key K|auto] [--admin-key K|auto]\n", argv[0]); return 2; }
 
     // Issue #89: a bind that leaves the machine must not start without a key — the key is the only
     // thing standing between the network and the GPU. The opt-out is explicit and loud.

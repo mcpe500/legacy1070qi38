@@ -46,6 +46,8 @@ pub struct Report {
     pub info: Option<EngineInfo>,
     /// True when at least one failure was an auth rejection.
     pub auth_failed: bool,
+    /// True when the run used an API key (issue #89: the key must not travel over plain http).
+    pub has_key: bool,
 }
 
 impl Report {
@@ -69,15 +71,14 @@ impl Report {
     }
 }
 
-/// Run every check against `base_url`, or the saved profile when both `base_url` and
-/// `saved` are `None`.
-pub async fn run(base_url: Option<String>, api_key: Option<String>) -> Report {
+/// Run every check against `base_url`, or the saved profile when `base_url` is `None`.
+pub async fn run(base_url: Option<String>, api_key: Option<String>, ca_cert: Option<String>) -> Report {
     let saved = if base_url.is_none() {
         profile::load().ok().flatten()
     } else {
         None
     };
-    run_with_profile(base_url, api_key, saved).await
+    run_with_profile(base_url, api_key, ca_cert, saved).await
 }
 
 /// Same as [`run`], with the profile passed in. Tests use this so they never touch
@@ -85,22 +86,23 @@ pub async fn run(base_url: Option<String>, api_key: Option<String>) -> Report {
 pub async fn run_with_profile(
     base_url: Option<String>,
     api_key: Option<String>,
+    ca_cert: Option<String>,
     saved: Option<Profile>,
 ) -> Report {
     let mut checks = Vec::new();
     let mut info = None;
     let mut auth_failed = false;
 
-    let resolved: Option<(String, Option<String>)> = match base_url {
-        Some(url) => Some((url, api_key)),
+    let resolved: Option<(String, Option<String>, Option<String>)> = match base_url {
+        Some(url) => Some((url, api_key.clone(), ca_cert)),
         None => match saved {
-            Some(p) => Some((p.base_url, p.api_key.or(api_key))),
+            Some(p) => Some((p.base_url, p.api_key.or(api_key), p.ca_cert)),
             None => None,
         },
     };
 
-    let (url, key) = match resolved {
-        Some(pair) => pair,
+    let (url, key, ca) = match resolved {
+        Some(parts) => parts,
         None => {
             checks.push(Check::fail(
                 "server tersimpan",
@@ -112,13 +114,17 @@ pub async fn run_with_profile(
                 checks,
                 info: None,
                 auth_failed,
+                has_key: false,
             };
         }
     };
 
     checks.push(Check::ok("server dipakai", url.clone()));
+    let has_key = key.as_ref().is_some_and(|k| !k.trim().is_empty());
 
-    let client = match EngineClient::new(url.clone(), key) {
+    let client = match EngineClient::new(url.clone(), key)
+        .and_then(|c| c.with_ca_cert(ca))
+    {
         Ok(c) => c,
         Err(e) => {
             if let Error::Auth { .. } = e {
@@ -130,6 +136,7 @@ pub async fn run_with_profile(
                 checks,
                 info: None,
                 auth_failed,
+                has_key,
             };
         }
     };
@@ -161,6 +168,7 @@ pub async fn run_with_profile(
                 checks,
                 info: None,
                 auth_failed,
+                has_key,
             };
         }
     }
@@ -206,6 +214,7 @@ pub async fn run_with_profile(
         checks,
         info,
         auth_failed,
+        has_key,
     }
 }
 

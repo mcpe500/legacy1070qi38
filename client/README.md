@@ -30,7 +30,7 @@ pada kali pertama. Pilih "Run anyway" / Open With yang sesuai. Tidak ada install
 | `qwen38-client` | sesi chat; kalau belum ada server, minta URL sekali lalu simpan |
 | `qwen38-client -p "pertanyaan" [--output json]` | satu prompt, satu jawaban, keluar; exit 0 sukses, 1 koneksi/config, 2 auth; `--output json` beri jawaban + usage + hitungan tool + daftar lampiran |
 | `qwen38-client chat [--temp T] [--max-tokens N] [--no-reuse]` | REPL streaming; Ctrl+C batalkan generasi, sesi jalan terus |
-| `qwen38-client set-server URL [--api-key K]` | tes koneksi lalu simpan profil |
+| `qwen38-client set-server URL [--api-key K] [--admin-key A]` | tes koneksi lalu simpan profil; admin key untuk endpoint state (issue #89); URL `http://` ke mesin lain memunculkan peringatan |
 | `qwen38-client stats [--watch]` | tabel `/v1/stats`; `--watch` segarkan tiap 2 detik, Ctrl+C berhenti |
 | `qwen38-client doctor [URL] [--api-key K]` | cek URL, server, key, model, konteks; exit 0 SIAP, 1 koneksi/config, 2 auth |
 
