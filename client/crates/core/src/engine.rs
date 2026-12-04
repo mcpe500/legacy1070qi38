@@ -25,6 +25,8 @@ pub struct EngineInfo {
 pub struct EngineClient {
     base_url: String,
     api_key: Option<String>,
+    /// The engine's admin key (issue #89): the state endpoints want it in the header `X-Admin-Key`.
+    admin_key: Option<String>,
     http: Client,
 }
 
@@ -48,8 +50,49 @@ impl EngineClient {
         Ok(Self {
             base_url: trimmed,
             api_key,
+            admin_key: None,
             http,
         })
+    }
+
+    /// Add the admin key, for the endpoints that change the state of the engine (issue #89).
+    pub fn with_admin_key(mut self, admin_key: Option<String>) -> Self {
+        self.admin_key = admin_key.filter(|k| !k.trim().is_empty());
+        self
+    }
+
+    /// Trust one extra root certificate (PEM), for a self-hosted HTTPS proxy with its own local CA
+    /// (issue #89: `start.sh --public` + Caddy `tls internal`). Rebuilds the HTTP client with the
+    /// root added on top of the system store.
+    pub fn with_ca_cert(mut self, ca_path: Option<String>) -> Result<Self, Error> {
+        let Some(path) = ca_path.filter(|p| !p.trim().is_empty()) else {
+            return Ok(self);
+        };
+        let pem = std::fs::read(&path).map_err(|e| Error::Io {
+            action: "membaca sertifikat CA".to_string(),
+            path: path.clone(),
+            cause: e.to_string(),
+        })?;
+        let cert = reqwest::Certificate::from_pem(&pem).map_err(|e| Error::Io {
+            action: "membaca sertifikat CA".to_string(),
+            path: path.clone(),
+            cause: e.to_string(),
+        })?;
+        self.http = Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(REQUEST_TIMEOUT)
+            .add_root_certificate(cert)
+            .build()
+            .map_err(|e| Error::Io {
+                action: "menyiapkan klien HTTP".to_string(),
+                path,
+                cause: e.to_string(),
+            })?;
+        Ok(self)
+    }
+
+    pub fn has_admin_key(&self) -> bool {
+        self.admin_key.as_ref().is_some_and(|k| !k.is_empty())
     }
 
     pub fn base_url(&self) -> &str {
@@ -119,13 +162,26 @@ impl EngineClient {
         req
     }
 
+    /// POST builder for the endpoints that change the state of the engine: it carries the admin key
+    /// in the header `X-Admin-Key` (issue #89). The engine accepts the admin key alone, so a client
+    /// that only holds it can still save and load the state.
+    fn post_state(&self, url: &str) -> reqwest::RequestBuilder {
+        let mut req = self.post(url);
+        if let Some(key) = &self.admin_key {
+            if !key.is_empty() {
+                req = req.header("X-Admin-Key", key.as_str());
+            }
+        }
+        req
+    }
+
     /// POST `/v1/state/save`. A state save can take tens of seconds on a big context,
     /// so this one call gets its own longer timeout. The engine answers 400 when the
     /// server was started without `--state-save`.
     pub async fn save_state(&self) -> Result<String, Error> {
         let url = format!("{}/v1/state/save", self.base_url);
         let resp = self
-            .post(&url)
+            .post_state(&url)
             .timeout(Duration::from_secs(600))
             .send()
             .await
@@ -177,7 +233,7 @@ impl EngineClient {
         let path = "/v1/state/load";
         let url = format!("{}{}", self.base_url, path);
         let resp = self
-            .post(&url)
+            .post_state(&url)
             .timeout(Duration::from_secs(600))
             .send()
             .await
@@ -298,6 +354,13 @@ impl std::fmt::Debug for EngineClient {
                 "api_key",
                 &self
                     .api_key
+                    .as_ref()
+                    .map(|k| if k.is_empty() { "kosong" } else { "ada" }),
+            )
+            .field(
+                "admin_key",
+                &self
+                    .admin_key
                     .as_ref()
                     .map(|k| if k.is_empty() { "kosong" } else { "ada" }),
             )

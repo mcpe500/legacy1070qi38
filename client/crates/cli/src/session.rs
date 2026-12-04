@@ -71,7 +71,19 @@ impl Session {
     /// Open a session from the saved profile.
     pub async fn from_saved_profile() -> Result<Self, Error> {
         match profile::load()? {
-            Some(p) => Self::connect(&p.base_url, p.api_key).await,
+            Some(p) => {
+                let client = EngineClient::new(p.base_url.clone(), p.api_key.clone())?
+                    .with_admin_key(p.admin_key.clone())
+                    .with_ca_cert(p.ca_cert.clone())?;
+                // Issue #89: a plain http URL to another machine carries the key and the chat in
+                // clear text. Say so out loud, once, before the first message.
+                if let Some(warning) =
+                    qwen38_core::transport::key_warning(&p.base_url, client.has_key())
+                {
+                    println!("{}", crate::ui::fault(&warning));
+                }
+                Self::with_client(client).await
+            }
             None => Err(Error::NoProfile),
         }
     }

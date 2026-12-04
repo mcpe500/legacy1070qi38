@@ -82,7 +82,10 @@ pub async fn run(watch: bool) -> i32 {
             return 1;
         }
     };
-    let client = match EngineClient::new(profile.base_url, profile.api_key) {
+    let client = match EngineClient::new(profile.base_url.clone(), profile.api_key)
+        .map(|c| c.with_admin_key(profile.admin_key.clone()))
+        .and_then(|c| c.with_ca_cert(profile.ca_cert.clone()))
+    {
         Ok(c) => c,
         Err(e) => {
             println!("{}", ui::fault(&format!("{e}")));
