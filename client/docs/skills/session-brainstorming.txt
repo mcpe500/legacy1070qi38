@@ -1,0 +1,15 @@
+Sesi nyata: skill superpowers dipanggil dan diikuti
+klien: qwen38-client (release), engine: qwen38-engine Ternary-Bonsai-2.5-27B-PTQ1_0, GTX 1070 Ti, konteks 16384
+prompt user: Brainstorm satu ide fitur untuk aplikasi catatan pribadi. Ikuti skill brainstorming yang tersedia sebelum menjawab.
+
+giliran 1 - model memanggil tool (teks mentah dari stream):
+  {"name":"skill","arguments":{"name":"brainstorming"}}
+
+giliran 2 - model memakai isi skill (memeriksa folder kerja, isi skill sudah termuat):
+  tool: glob, glob
+
+giliran 3 - jawaban akhir (isi skill diikuti: satu pertanyaan terbuka + alasan):
+
+  Saya cek dulu: folder kerja kosong, jadi ini ide untuk awal baru — tidak ada kode yang perlu saya pertimbangkan.
+  
+  Sebelum saya usulkan satu ide, satu pertanyaan: apa yang paling membuatmu frustrasi saat menggunakan catatan pribadi sekarang, dan apa yang akan berubah kalau frustrasi itu hilang? Jawaban ini menentukan arah ide yang saya tawarkan.
