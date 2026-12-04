@@ -86,7 +86,8 @@ async fn closed_port_is_a_connection_failure_with_exit_code_one() {
 
 #[tokio::test]
 async fn bad_url_scheme_fails_before_any_request() {
-    let report = doctor::run_with_profile(Some("ftp://engine:8080".to_string()), None, None, None).await;
+    let report =
+        doctor::run_with_profile(Some("ftp://engine:8080".to_string()), None, None, None).await;
 
     assert!(!report.ready());
     assert_eq!(report.exit_code(), 1);
