@@ -77,4 +77,6 @@ jobs:
 
       - name: The binary resolves its libraries (dev layout)
         run: |
-          LD_LIBRARY_PATH="$GITHUB_WORKSPACE/llama-build/bin" ldd build/qwen38-engine | grep 'not found' && exit 1 || true
+          # libcuda.so.1 comes from the NVIDIA driver and is legitimately absent on a runner.
+          LD_LIBRARY_PATH="$GITHUB_WORKSPACE/llama-build/bin" ldd build/qwen38-engine \
+            | grep 'not found' | grep -v 'libcuda.so.1' && exit 1 || true

@@ -103,12 +103,14 @@ jobs:
           [ "$(patchelf --print-rpath "$PKG/qwen38-engine")" = '$ORIGIN/lib' ] || {
             echo "::error::RPATH is not \$ORIGIN/lib"; exit 1;
           }
-          ldd "$PKG/qwen38-engine" | grep 'not found' && {
+          # libcuda.so.1 = the user's driver, legitimately not bundled (README.txt: driver >= 560).
+          ldd "$PKG/qwen38-engine" | grep 'not found' | grep -v 'libcuda.so.1' && {
             echo "::error::the binary still wants a library outside the tarball"; exit 1;
           } || true
           # ggml must come from the bundled lib/ (the build tree is not shipped), CUDA runtime too;
           # libcuda.so.1 comes from the user's driver and is the one allowed outside.
-          env -u LD_LIBRARY_PATH ldd "$PKG/qwen38-engine" | grep -E 'ggml|llama|cudart|cublas' | grep -v "$PKG/lib/" && {
+          env -u LD_LIBRARY_PATH ldd "$PKG/qwen38-engine" \
+            | grep -E 'ggml|llama|cudart|cublas|gomp' | grep -v 'not found' | grep -v "$PKG/lib/" && {
             echo "::error::a bundled library still resolves outside lib/"; exit 1;
           } || true
 
