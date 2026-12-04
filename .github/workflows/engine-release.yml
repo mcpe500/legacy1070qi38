@@ -29,8 +29,11 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Cache the CUDA 12.6 toolkit
-        uses: actions/cache@v4
+      # Restore and save are separate steps: the cache is written right after a successful
+      # install, so a failure in a later step does not cost the next run a 6.5-minute reinstall.
+      - name: Restore the CUDA 12.6 toolkit cache
+        id: cuda
+        uses: actions/cache/restore@v4
         with:
           path: /usr/local/cuda-12.6
           key: cuda-toolkit-${{ env.CUDA_VERSION }}
@@ -41,6 +44,13 @@ jobs:
           wget -q "https://developer.download.nvidia.com/compute/cuda/${CUDA_VERSION}/local_installers/${CUDA_RUNFILE}"
           sudo sh "${CUDA_RUNFILE}" --toolkit --silent --no-opengl-libs
           rm -f "${CUDA_RUNFILE}"
+
+      - name: Save the toolkit cache (before anything else can fail)
+        if: steps.cuda.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /usr/local/cuda-12.6
+          key: cuda-toolkit-${{ env.CUDA_VERSION }}
 
       - name: Put nvcc on PATH
         run: |
