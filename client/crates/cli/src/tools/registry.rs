@@ -395,7 +395,7 @@ fn run_command(args: &Value, ctx: &Ctx) -> ToolResult {
             let code = out.status.code().unwrap_or(-1);
             let (text, handle) = cap_output(&text, &ctx.out_dir, MAX_SHELL_OUTPUT_BYTES);
             let status = if out.status.success() {
-                "sukses"
+                "succeeded"
             } else {
                 "failed"
             };

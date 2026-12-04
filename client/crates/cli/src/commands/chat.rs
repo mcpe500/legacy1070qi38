@@ -764,7 +764,7 @@ fn help_lines() -> Vec<String> {
         "/help — lists these commands".to_string(),
         "/quit, /exit — exit, print session report".to_string(),
         "/clear — clear conversation history".to_string(),
-        "/context — rincian pemakaian token".to_string(),
+        "/context — show token usage".to_string(),
         "/compact — summarize the current context".to_string(),
         "/report — session report".to_string(),
         "/state save — save engine state".to_string(),
