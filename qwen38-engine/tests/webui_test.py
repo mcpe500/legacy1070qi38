@@ -193,6 +193,19 @@ check("UI init: /?k= sets localStorage['qwen38.api_key']", ui_ctx.eval("store['q
 check("UI init: /?k= strips query via window.history.replaceState", ui_ctx.eval("replacedUrl") == "/")
 check("UI init: first /v1/stats fetch sends Bearer secret123", ui_ctx.eval("fetched[0] && fetched[0].auth") == "Bearer secret123")
 
+# Header model name from /v1/stats
+ui_ctx3 = quickjs.Context()
+ui_ctx3.eval(dom_stub)
+ui_ctx3.eval("""
+fetch = function() {
+  var body = { vram_mib: 7100, rss_mib: 9200, busy: false, model_name: 'Ternary-Bonsai-2.5-27B', tg_tok_s: 27.2 };
+  return { then: function(fn) { var v = fn({ status: 200, json: function(){ return body; } }); return { then: function(fn2){ fn2(v); return { catch: function(){} }; }, catch: function(){} }; }, catch: function(){} };
+};
+""")
+ui_ctx3.eval(md_js + "\n" + core + "\n(function(){" + ui + "\n})();")
+check("UI stats: updates #sub_model from /v1/stats model_name",
+      ui_ctx3.eval("els['sub_model'] && els['sub_model'].textContent") == "Ternary-Bonsai-2.5-27B · GTX 1070 Ti")
+
 # Connect button persistence (bug 2): start without ?k=, trigger 401 -> showAuthNotice -> click Connect -> verify localStorage
 ui_ctx2 = quickjs.Context()
 ui_ctx2.eval(dom_stub.replace("'?k=secret123'", "''"))

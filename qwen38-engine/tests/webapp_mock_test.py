@@ -66,6 +66,7 @@ class MockHandler(http.server.BaseHTTPRequestHandler):
             return self._send(200, "application/json", json.dumps({
                 "vram_mib": 7100.0, "rss_mib": 9200.0, "busy": False, "cached_tokens": 128,
                 "ctx": 4096, "gpu_layers": 40, "kv": "iso3", "mtp_available": True, "tg_tok_s": 27.21,
+                "model_name": "Ternary-Bonsai-2.5-27B", "model_file": "bonsai-2.5-27b.gguf",
                 "api_key_set": bool(self.expected_key), "lan_ips": ["192.168.1.42"], "requests": 1,
             }))
         if parsed.path == "/admin":
