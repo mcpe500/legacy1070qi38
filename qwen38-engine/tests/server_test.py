@@ -24,6 +24,7 @@ ap.add_argument("--long", action="store_true", help="also run the 2k-token promp
 ap.add_argument("--long-entries", type=int, default=28)
 ap.add_argument("--long-only", action="store_true", help="run only the long-prompt test")
 ap.add_argument("--think-tokens", type=int, default=320, help="max_tokens of the reasoning test")
+ap.add_argument("--api-key", default="", help="test server with --api-key (and run auth 401/200 checks)")
 ap.add_argument("--log", default=os.path.join(ROOT, "bench", "results", "stage5", "server_test.log"))
 args = ap.parse_args()
 os.makedirs(os.path.dirname(args.log), exist_ok=True)
@@ -50,26 +51,42 @@ else:
     model = os.path.expanduser("~/models/27b/Qwen3.8-27B-UD-Q4_K_M.gguf")
     subprocess.run(["pkill", "-x", "llama-server"], check=False)
     logf = open(args.log + ".server", "w")
-    proc = subprocess.Popen(["taskset", "-c", "0-3", os.path.join(ROOT, "build", "qwen38-engine"), "-m", model, "--server", "--port", str(port)],
-                            stdout=logf, stderr=subprocess.STDOUT)
+    cmd = ["taskset", "-c", "0-3", os.path.join(ROOT, "build", "qwen38-engine"), "-m", model, "--server", "--port", str(port)]
+    if args.api_key:
+        cmd += ["--api-key", args.api_key]
+    proc = subprocess.Popen(cmd, stdout=logf, stderr=subprocess.STDOUT)
 
 
 def conn(timeout=900):
     return http.client.HTTPConnection(host, port, timeout=timeout)
 
 
-def get(path):
+def auth_hdrs(extra=None):
+    h = dict(extra or {})
+    if args.api_key and "Authorization" not in h:
+        h["Authorization"] = "Bearer " + args.api_key
+    return h
+
+
+def get_raw(path, headers=None):
     c = conn(60)
-    c.request("GET", path)
+    c.request("GET", path, headers=headers or {})
     r = c.getresponse()
     body = r.read()
     c.close()
     return r.status, r.getheader("Content-Type"), body
 
 
-def post(path, obj, timeout=900):
+def get(path):
+    return get_raw(path, headers=auth_hdrs())
+
+
+def post_raw(path, obj, timeout=900, headers=None):
     c = conn(timeout)
-    c.request("POST", path, body=json.dumps(obj), headers={"Content-Type": "application/json"})
+    h = {"Content-Type": "application/json"}
+    if headers:
+        h.update(headers)
+    c.request("POST", path, body=json.dumps(obj), headers=h)
     r = c.getresponse()
     body = r.read()
     c.close()
@@ -79,12 +96,16 @@ def post(path, obj, timeout=900):
         return r.status, body
 
 
+def post(path, obj, timeout=900):
+    return post_raw(path, obj, timeout=timeout, headers=auth_hdrs())
+
+
 def stream(obj, timeout=900):
     """Returns (events, deltas, t_first_byte, raw) where deltas is the list of delta.content strings in arrival order."""
     obj = dict(obj, stream=True)
     c = conn(timeout)
     t0 = time.time()
-    c.request("POST", "/v1/chat/completions", body=json.dumps(obj), headers={"Content-Type": "application/json"})
+    c.request("POST", "/v1/chat/completions", body=json.dumps(obj), headers=auth_hdrs({"Content-Type": "application/json"}))
     r = c.getresponse()
     ctype = r.getheader("Content-Type")
     buf, events, deltas, t_first = b"", [], [], None
@@ -149,6 +170,25 @@ try:
         page = body.decode()
         on_disk = open(os.path.join(ROOT, "webui", "index.html"), encoding="utf-8").read()
         check("GET / serves the embedded WebUI", st == 200 and "text/html" in ct and page == on_disk and "<title>qwen38-engine</title>" in page, "%d bytes" % len(body))
+        st, ct, body = get_raw("/admin")
+        admin_page = body.decode()
+        check("GET /admin serves the admin dashboard", st == 200 and "text/html" in ct and "qwen38-engine" in admin_page, "%d bytes" % len(body))
+        if args.api_key:
+            check("auth: GET /health open without key", get_raw("/health")[0] == 200)
+            check("auth: GET /v1/models open without key", get_raw("/v1/models")[0] == 200)
+            check("auth: GET /v1/stats without key -> 401", get_raw("/v1/stats")[0] == 401)
+            check("auth: GET /v1/stats wrong key -> 401", get_raw("/v1/stats", {"Authorization": "Bearer wrong-key"})[0] == 401)
+            check("auth: GET /v1/stats valid key -> 200", get_raw("/v1/stats", {"Authorization": "Bearer " + args.api_key})[0] == 200)
+            check("auth: POST /v1/chat/completions without key -> 401", post_raw("/v1/chat/completions", chat([{"role": "user", "content": "hi"}]))[0] == 401)
+            check("auth: POST /v1/chat/completions wrong key -> 401", post_raw("/v1/chat/completions", chat([{"role": "user", "content": "hi"}]), headers={"Authorization": "Bearer wrong-key"})[0] == 401)
+            check("auth: POST /v1/cache/clear without key -> 401", post_raw("/v1/cache/clear", {})[0] == 401)
+            check("auth: POST /v1/state/save without key -> 401", post_raw("/v1/state/save", {})[0] == 401)
+            check("auth: POST /v1/state/load without key -> 401", post_raw("/v1/state/load", {})[0] == 401)
+            check("auth: GET /admin without key does not leak key", args.api_key not in admin_page)
+            st_a, _, body_a = get_raw("/admin", {"Authorization": "Bearer " + args.api_key})
+            check("auth: GET /admin with Bearer key injects key", st_a == 200 and args.api_key in body_a.decode())
+            st_q, _, body_q = get_raw("/admin?k=" + args.api_key)
+            check("auth: GET /admin?k=<key> injects key", st_q == 200 and args.api_key in body_q.decode())
         st, _, _ = get("/nope")
         check("unknown path is 404", st == 404)
 
