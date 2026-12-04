@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>legacy1070qi38: a 27B model on a GTX 1070 Ti with 8 GB, over one PCIe lane</title>
+<meta name="description" content="Ternary Bonsai 2.5 27B runs on a GTX 1070 Ti with 8 GB sitting on a PCIe 3.0 x1 link. Measured numbers, three steps to start, client downloads.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="legacy1070qi38: a 27B model on a GTX 1070 Ti with 8 GB">
+<meta property="og:description" content="One 2017 card, one PCIe x1 lane, 102K context. Numbers read from result files, not from a brochure.">
+<meta property="og:image" content="https://mcpe500.github.io/legacy1070qi38/assets/og-card.png">
+<meta property="og:url" content="https://mcpe500.github.io/legacy1070qi38/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0E110F">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/theme.css">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#start">Skip to the three steps</a>
+
+<header class="wrap top">
+  <a href="./" aria-label="legacy1070qi38, home"><img src="assets/logo.svg" alt="legacy1070qi38: Old Hardware, New Intelligence" width="1000" height="256"></a>
+  <nav aria-label="Main">
+    <a href="#start">Start</a>
+    <a href="docs/">Docs</a>
+    <a href="https://github.com/mcpe500/legacy1070qi38">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<div class="wrap hero">
+  <h1><span>A 27B model</span><span>on an 8 GB card,</span><span>over one lane.</span></h1>
+  <p class="lede">Ternary Bonsai 2.5 27B runs on a GTX 1070 Ti (GP104, 2017) that sits on a PCIe 3.0 x1 link, about 0.9 GB/s measured. Context goes up to 102K tokens.</p>
+  <p class="lede">The machine is a Ryzen 5 2400G with 16 GB of RAM. Every number below is read from a result file.</p>
+
+  <ul class="depth" aria-label="Decode speed by context length 4K, 32K and 102K, tokens per second, without MTP">
+    <li><span class="ctx">4K</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="num">30.35</span></li>
+    <li><span class="ctx">32K</span><span class="track"><span class="fill" style="width:81.1%"></span></span><span class="num">24.62</span></li>
+    <li><span class="ctx">102K</span><span class="track"><span class="fill" style="width:61.8%"></span></span><span class="num">18.76</span></li>
+  </ul>
+  <p class="depth-note">Decode tokens per second without MTP, at 4K, 32K and 102K context. The longer the context, the slower it gets. With MTP 2 at 4K context: 47.04 to 57.28 tok/s across three prompts. At 102K the output tokens match the reference, 256 of 256, at 19.39 tok/s in the reproduction script. Prefilling 102K takes about 31 minutes, once, and the state is then saved. Source: <a href="https://github.com/mcpe500/legacy1070qi38/blob/main/qwen38-engine/bench/max_tps/RESULTS.md"><code>bench/max_tps/RESULTS.md</code></a>.</p>
+
+  <div class="cta">
+    <a class="btn btn-primary" href="#start">Start: three steps</a>
+    <a href="docs/benchmark.html">All numbers and how to repeat them</a>
+  </div>
+</div>
+
+<div class="edge" aria-hidden="true"></div>
+
+<section id="start" aria-labelledby="h-start">
+  <div class="wrap">
+    <h2 id="h-start">From zero to chat</h2>
+    <p class="note">Full commands and a check for each step are in the <a href="docs/getting-started.html">getting started guide</a>.</p>
+    <ol class="lane">
+      <li>
+        <h3>Build the server</h3>
+        <p>A C++/CUDA engine for SM 6.1, one binary with the WebUI inside. Needs CUDA Toolkit 12.x. Building ggml takes about 20 minutes, once.</p>
+        <p class="warn">The server binary is not released yet, so there is no download button. Follow <a href="https://github.com/mcpe500/legacy1070qi38/issues/87">#87</a>. Until then, build from source:</p>
+        <div class="row"><button class="btn btn-primary" type="button" disabled>Server binary: not released yet</button></div>
+        <pre tabindex="0"><code>git clone --recurse-submodules --shallow-submodules https://github.com/mcpe500/legacy1070qi38.git
+cd legacy1070qi38
+cmake -S engine/llama.cpp -B engine/llama.cpp/build-iso3 -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=61 \
+  -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
+cmake --build engine/llama.cpp/build-iso3 -j4
+cd qwen38-engine
+cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release \
+  -DLLAMA_SRC="$PWD/../engine/llama.cpp" -DLLAMA_BUILD="$PWD/../engine/llama.cpp/build-iso3"
+ninja -C build -j4</code></pre>
+      </li>
+      <li>
+        <h3>Download the model</h3>
+        <p>Ternary Bonsai 2.5 27B PTQ1_0, 5.99 GB. The script resumes interrupted downloads and checks the sha256.</p>
+        <pre tabindex="0"><code>scripts/get_models.sh</code></pre>
+        <p class="note">The file lands in <code>~/models/27b-bonsai-2.5/</code>. Change the location with <code>MODELS=</code>.</p>
+      </li>
+      <li>
+        <h3>Run it, then chat</h3>
+        <p>Start the server. The WebUI is served at <code>http://127.0.0.1:8080/</code>, so you can already chat at this step. Use the client below if you want a terminal, or if the server is on another machine.</p>
+        <pre tabindex="0"><code>MODEL="$HOME/models/27b-bonsai-2.5/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf" \
+  scripts/serve.sh --gpu-layers auto --ctx 32768</code></pre>
+        <p>Terminal client, one file per system, from the latest release:</p>
+        <div class="row">
+          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-pc-windows-msvc.exe">Windows x86_64</a>
+          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-unknown-linux-musl">Linux x86_64</a>
+          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-aarch64-apple-darwin">macOS Apple Silicon</a>
+          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-apple-darwin">macOS Intel</a>
+        </div>
+        <p class="note">Verify the file with <a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/SHA256SUMS"><code>SHA256SUMS</code></a>. The binary is unsigned, so Windows SmartScreen and macOS Gatekeeper warn once. After that, run <code>qwen38-client</code> and paste the server URL when asked. There is no desktop client yet (<a href="https://github.com/mcpe500/legacy1070qi38/issues/82">#82</a>).</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="requirements" aria-labelledby="h-req">
+  <div class="wrap">
+    <h2 id="h-req">Requirements</h2>
+    <div class="scroll" tabindex="0" role="region" aria-label="Hardware and software requirements table">
+      <table class="tbl">
+        <thead><tr><th scope="col">Component</th><th scope="col">Used for every number</th><th scope="col">Minimum</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">GPU</th><td>GTX 1070 Ti 8 GB (SM 6.1)</td><td>Pascal SM 6.1 or newer. The numbers only apply to this card.</td></tr>
+          <tr><th scope="row">Driver and CUDA</th><td>580.178.04, CUDA 12.6.85</td><td>CUDA 12.x with <code>sm_61</code></td></tr>
+          <tr><th scope="row">OS</th><td>Ubuntu 22.04.5 LTS</td><td>Linux x86-64 for the server. The client runs on Windows, Linux and macOS.</td></tr>
+          <tr><th scope="row">CPU</th><td>Ryzen 5 2400G, AVX2 and FMA</td><td>AVX2</td></tr>
+          <tr><th scope="row">RAM</th><td>16 GB</td><td>16 GB (engine budget 14.2 GB)</td></tr>
+          <tr><th scope="row">Disk</th><td>about 8 GB</td><td>about 8 GB for Bonsai 2.5, plus 1.4 GB for the 102K state</td></tr>
+          <tr><th scope="row">Build</th><td>CMake 4.4, Ninja 1.13, g++ 11.4</td><td>CMake 3.20, Ninja, g++ 11</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="links" aria-labelledby="h-links">
+  <div class="wrap">
+    <h2 id="h-links">Sources</h2>
+    <ul class="links">
+      <li><a href="https://github.com/mcpe500/legacy1070qi38">Repository on GitHub</a></li>
+      <li><a href="docs/">Docs: getting started, API, client, benchmark</a></li>
+      <li><a href="https://github.com/mcpe500/legacy1070qi38/blob/main/qwen38-engine/bench/max_tps/EXPERIMENT-LOG.md">max-tps experiment log</a></li>
+      <li><a href="https://github.com/mcpe500/legacy1070qi38/blob/main/spec/research/CLAIMS.md">Claims and the evidence for each</a></li>
+      <li><a href="https://github.com/mcpe500/legacy1070qi38/releases/tag/evidence-2026-11-30">Evidence release: 232 raw logs (evidence-2026-11-30)</a></li>
+      <li><a href="https://github.com/mcpe500/legacy1070qi38/releases/tag/data-inkling2-mini-2026-11-30">Inkling 2 Mini data release (data-inkling2-mini-2026-11-30)</a></li>
+      <li><a href="https://github.com/mcpe500/legacy1070qi38/blob/main/LICENSE">Apache 2.0 license</a></li>
+    </ul>
+  </div>
+</section>
+</main>
+
+<div class="edge" aria-hidden="true"></div>
+<footer class="wrap">
+  <p>legacy1070qi38, Kiroween 2026, Resurrection category. This is not a ready-made product: one machine, one card, numbers from that machine.</p>
+</footer>
+</body>
+</html>

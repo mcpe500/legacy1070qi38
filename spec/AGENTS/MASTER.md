@@ -223,6 +223,7 @@ spec/
 ## Aturan Umum Agent
 
 - Dokumentasi teknis: Bahasa Indonesia. Komentar kode, nama file, variabel: Bahasa Inggris.
+- **Pengecualian: situs publik** (landing page GitHub Pages dan halaman docs di `site/`, keputusan user, 2026-12-03): semua teks yang dibaca pengunjung memakai **Bahasa Inggris**, karena pembacanya juri dan penonton video Kiroween. Deskripsi PR, issue, dan dokumen di `spec/` tetap Bahasa Indonesia.
 - Gunakan tabel untuk perbandingan dan code block untuk perintah.
 - Tandai ⚠️ ASSUMPTION pada klaim yang belum diverifikasi. **Sertakan sumber untuk klaim faktual.**
 - Konflik dengan spec: catat `[CONFLICT]` di `HANDOFF-LOG.md`, jangan berasumsi.
