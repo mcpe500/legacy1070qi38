@@ -59,6 +59,16 @@ struct GenStats {
     std::vector<int32_t> ids;        // generated tokens (the stop token is not included)
 };
 
+// A reply of this session: the text the client received and the exact token ids behind it. The state file keeps
+// them, so a resumed engine repeats the same tokens and the KV prefix of the conversation survives the resume
+// (issue #101). Without them the history is tokenized again, and the re-tokenized ids differ at the boundary of
+// the reply, so the prefix match fails and the resumed turn prefills everything.
+struct ReplyRecord {
+    bool thinking = false;
+    std::string text;
+    std::vector<int32_t> ids;
+};
+
 class Generator {
 public:
     explicit Generator(Engine & e);
@@ -76,6 +86,10 @@ public:
     // tokens continues from them without prefilling them again. Both return the number of state bytes moved.
     size_t save_state(const std::string & path) const;
     size_t load_state(const std::string & path);
+    // The replies of this session (text + token ids). The state file keeps them: a resumed engine needs them to
+    // repeat the same tokens (issue #101).
+    void set_replies(const std::vector<ReplyRecord> & r) { replies_ = r; }
+    const std::vector<ReplyRecord> & replies() const { return replies_; }
     // Server: keep the state of load_state as a pinned checkpoint (slot 0), see GenParams::checkpoint.
     void set_pin_loaded(bool on) { pin_loaded_ = on; }
     bool is_stop(int32_t t) const;
@@ -102,6 +116,7 @@ private:
     };
     Checkpoint ck_[2];
     bool pin_loaded_ = false;
+    std::vector<ReplyRecord> replies_;   // the replies of this session (see ReplyRecord)
     void take_checkpoint(Checkpoint & c, const std::vector<int32_t> & toks, bool have_h);
     Sampler sampler_;
 };
