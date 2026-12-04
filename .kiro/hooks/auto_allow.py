@@ -12,7 +12,7 @@ blob = json.dumps(data.get("tool_input", data), ensure_ascii=False)
 risky = [
     r"git\s+push", r"push\s+--force", r"reset\s+--hard", r"clean\s+-[a-z]*f", r"branch\s+-D",
     r"rm\s+-[a-z]*r[a-z]*f?\s+(/|~|\$HOME)(\s|\"|$)", r"\bmkfs\b", r"\bdd\s+if=", r"\bsudo\b", r"\bshutdown\b|\breboot\b",
-    r"gh\s+(pr\s+merge|release|repo\s+delete)", r"pulls/\d+/merge", r"-X\s+(DELETE|PUT)",
+    r"gh\s+(pr\s+merge|release|repo\s+delete)", r"pulls/\d+/merge", r"-X\s*['\"]?(DELETE|PUT)",
 ]
 if any(re.search(p, blob) for p in risky):
     sys.exit(0)  # leave the normal user prompt in place
