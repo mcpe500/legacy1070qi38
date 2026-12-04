@@ -165,7 +165,7 @@ pub fn load_config(workdir: &Path) -> Config {
             continue;
         };
         let Ok(doc) = serde_json::from_str::<Value>(&text) else {
-            problems.push(format!("{} bukan JSON yang sah", path.display()));
+            problems.push(format!("{} is not valid JSON", path.display()));
             continue;
         };
         if source.is_none() {
@@ -221,11 +221,11 @@ pub fn load_config(workdir: &Path) -> Config {
                     .unwrap_or_default(),
             };
             if server.command.is_none() && server.url.is_none() {
-                problems.push(format!("server MCP {name}: perlu command atau url"));
+                problems.push(format!("MCP server {name}: specify a command or URL"));
                 continue;
             }
             if servers.iter().any(|s| s.name == server.name) {
-                problems.push(format!("server MCP {name}: ditimpa berkas lain"));
+                problems.push(format!("MCP server {name}: overridden by another file"));
                 continue;
             }
             servers.push(server);
@@ -253,7 +253,7 @@ impl McpManager {
                 runtime.name,
                 match &runtime.status {
                     Status::Ready { tools } => format!("{} tool", tools.len()),
-                    Status::Failed(why) => format!("gagal ({why})"),
+                    Status::Failed(why) => format!("failed ({why})"),
                 }
             );
         }
@@ -279,13 +279,13 @@ impl McpManager {
         for r in self.runtimes.lock().await.iter() {
             out.push(match &r.status {
                 Status::Ready { tools } => format!(
-                    "{} ({}): siap, {} tool — {}",
+                    "{} ({}): ready, {} tools — {}",
                     r.name,
                     r.kind,
                     tools.len(),
                     r.target
                 ),
-                Status::Failed(why) => format!("{} ({}): gagal: {why}", r.name, r.kind),
+                Status::Failed(why) => format!("{} ({}): failed: {why}", r.name, r.kind),
             });
         }
         out
@@ -325,36 +325,35 @@ impl McpManager {
             }
             let hidden = out[kept.len()..].lines().count();
             kept.push_str(&format!(
-                "…dan {hidden} tool MCP lain terpotong oleh batas skema tool.\n"
+                "…and {hidden} more MCP tools omitted due to the tool schema size limit.\n"
             ));
             out = kept;
         }
         format!(
-            "\nTool dari server MCP (nama(argumen) — keterangan):\n{out}\
-             Argumen mengikuti inputSchema tool itu; server MCP dipanggil seperti tool biasa.\n"
+            "\nMCP server tools (name(arguments) — description):\n{out}Arguments follow each tool's inputSchema. Call MCP tools like other tools.\n"
         )
     }
 
     /// Call one MCP tool. Full name looks like `mcp_<server>_<tool>`.
     pub async fn call(&self, full_name: &str, arguments: &Value) -> Result<String, String> {
         let Some((server, tool)) = split_tool_name(full_name) else {
-            return Err(format!("nama tool MCP tidak dikenal: {full_name}"));
+            return Err(format!("unknown MCP tool name: {full_name}"));
         };
         let mut runtimes = self.runtimes.lock().await;
         let Some(runtime) = runtimes.iter_mut().find(|r| r.name == server) else {
-            return Err(format!("server MCP {server} tidak ada di daftar"));
+            return Err(format!("MCP server {server} is not in the list"));
         };
         let Status::Ready { tools } = &runtime.status else {
             let why = match &runtime.status {
                 Status::Failed(why) => why.clone(),
-                Status::Ready { .. } => "belum mulai".to_string(),
+                Status::Ready { .. } => "hasn't started yet".to_string(),
             };
             return Err(format!("server MCP {server}: {why}"));
         };
         let Some(info) = tools.iter().find(|t| t.name == tool) else {
             let names: Vec<&str> = tools.iter().map(|t| t.name.as_str()).collect();
             return Err(format!(
-                "server MCP {server} tidak punya tool {tool}. Yang ada: [{}]",
+                "MCP server {server} does not have tool {tool}. Available: [{}]",
                 names.join(", ")
             ));
         };
@@ -363,7 +362,7 @@ impl McpManager {
         let conn = runtime
             .conn
             .take()
-            .ok_or_else(|| format!("server MCP {server}: koneksi sudah tutup"))?;
+            .ok_or_else(|| format!("MCP server {server}: connection has closed"))?;
         let result = conn
             .request("tools/call", json!({"name": tool, "arguments": arguments}))
             .await;
@@ -397,7 +396,7 @@ async fn start_one(server: &Server) -> Runtime {
         name: server.name.clone(),
         kind,
         target,
-        status: Status::Failed("belum dicoba".to_string()),
+        status: Status::Failed("not tried yet".to_string()),
         conn: None,
     };
     let conn = match spawn(server) {
@@ -420,7 +419,7 @@ async fn start_one(server: &Server) -> Runtime {
     {
         Ok(_) => {}
         Err(why) => {
-            runtime.status = Status::Failed(format!("handshake gagal: {why}"));
+            runtime.status = Status::Failed(format!("handshake failed: {why}"));
             return runtime;
         }
     }
@@ -456,7 +455,7 @@ async fn start_one(server: &Server) -> Runtime {
             runtime.conn = Some(conn);
         }
         Err(why) => {
-            runtime.status = Status::Failed(format!("tools/list gagal: {why}"));
+            runtime.status = Status::Failed(format!("tools/list failed: {why}"));
         }
     }
     runtime
@@ -477,15 +476,15 @@ fn spawn(server: &Server) -> Result<Conn, String> {
             }
             let mut child = command
                 .spawn()
-                .map_err(|e| format!("tidak bisa menjalankan {cmd}: {e}"))?;
+                .map_err(|e| format!("cannot run {cmd}: {e}"))?;
             let stdout: ChildStdout = child
                 .stdout
                 .take()
-                .ok_or_else(|| "stdout server MCP tidak tersedia".to_string())?;
+                .ok_or_else(|| "MCP server stdout is not available".to_string())?;
             let stdin = child
                 .stdin
                 .take()
-                .ok_or_else(|| "stdin server MCP tidak tersedia".to_string())?;
+                .ok_or_else(|| "MCP server stdin is not available".to_string())?;
             let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
             let reader = std::thread::spawn({
                 let pending = pending.clone();
@@ -536,14 +535,14 @@ fn spawn(server: &Server) -> Result<Conn, String> {
             let client = reqwest::Client::builder()
                 .timeout(CALL_TIMEOUT)
                 .build()
-                .map_err(|e| format!("klien HTTP untuk MCP gagal dibuat: {e}"))?;
+                .map_err(|e| format!("Could not create HTTP client for MCP: {e}"))?;
             Ok(Conn::Http {
                 client,
                 url: url.clone(),
                 headers,
             })
         }
-        _ => Err("server MCP tanpa command maupun url".to_string()),
+        _ => Err("MCP server requires a command or URL".to_string()),
     }
 }
 
@@ -565,15 +564,15 @@ impl Conn {
                     let mut input = stdin.lock().unwrap();
                     input
                         .write_all(line.as_bytes())
-                        .map_err(|e| format!("tulis ke server MCP gagal: {e}"))?;
+                        .map_err(|e| format!("write to MCP server failed: {e}"))?;
                     input
                         .flush()
-                        .map_err(|e| format!("flush ke server MCP gagal: {e}"))?;
+                        .map_err(|e| format!("flush to MCP server failed: {e}"))?;
                 }
                 let reply = tokio::time::timeout(wait, rx)
                     .await
-                    .map_err(|_| format!("{method} habis waktu setelah {:?}", wait))?
-                    .map_err(|_| "server MCP tidak menjawab".to_string())?;
+                    .map_err(|_| format!("{method} timed out after {:?}", wait))?
+                    .map_err(|_| "MCP server does not answer".to_string())?;
                 unwrap_jsonrpc(reply, method)
             }
             Conn::Http {
@@ -594,15 +593,15 @@ impl Conn {
                         .send(),
                 )
                 .await
-                .map_err(|_| format!("{method} habis waktu setelah {:?}", wait))?
-                .map_err(|e| format!("POST ke {url} gagal: {e}"))?;
+                .map_err(|_| format!("{method} timed out after {:?}", wait))?
+                .map_err(|e| format!("POST to {url} failed: {e}"))?;
                 if !resp.status().is_success() {
-                    return Err(format!("server MCP menjawab {}", resp.status()));
+                    return Err(format!("MCP server returned {}", resp.status()));
                 }
                 let text = resp
                     .text()
                     .await
-                    .map_err(|e| format!("baca jawaban MCP gagal: {e}"))?;
+                    .map_err(|e| format!("read MCP response failed: {e}"))?;
                 let payload = if text.contains("data:") {
                     // Streamable HTTP may answer with one SSE event.
                     text.lines()
@@ -613,7 +612,7 @@ impl Conn {
                     text
                 };
                 let reply: Value = serde_json::from_str(payload.trim())
-                    .map_err(|e| format!("jawaban MCP bukan JSON: {e}"))?;
+                    .map_err(|e| format!("MCP answer is not JSON: {e}"))?;
                 unwrap_jsonrpc(reply, method)
             }
         }
@@ -627,7 +626,7 @@ impl Conn {
             let mut input = stdin.lock().unwrap();
             input
                 .write_all(line.as_bytes())
-                .map_err(|e| format!("notifikasi MCP gagal: {e}"))?;
+                .map_err(|e| format!("MCP notification failed: {e}"))?;
             let _ = input.flush();
         }
         Ok(())
@@ -765,10 +764,7 @@ mod tests {
         std::fs::write(dir.join("mcp.json"), r#"{"mcpServers":{"x":{}}}"#).unwrap();
         let config = load_config(&dir);
         assert!(config.servers.is_empty());
-        assert!(config
-            .problems
-            .iter()
-            .any(|p| p.contains("command atau url")));
+        assert!(config.problems.iter().any(|p| p.contains("command or URL")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

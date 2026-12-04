@@ -101,8 +101,8 @@ pub fn index_block(skills: &[Skill]) -> String {
     if skills.is_empty() {
         return String::new();
     }
-    let mut out = String::from("\nSkill yang bisa dipakai (nama: keterangan).\n");
-    out.push_str("Ambil isi sebuah skill dengan tool skill(name=...) sebelum mengikutinya.\n");
+    let mut out = String::from("\nAvailable skills (name: description).\n");
+    out.push_str("Read a skill with the skill(name=...) tool before following it.\n");
     for s in skills {
         let desc = clip(&s.description, 40);
         if desc.is_empty() {
@@ -128,7 +128,7 @@ fn clip(text: &str, max_tokens: usize) -> String {
 pub fn body(skill: &Skill) -> String {
     let Ok(text) = std::fs::read_to_string(&skill.path) else {
         return format!(
-            "skill {} tidak bisa dibaca dari {}",
+            "Could not read skill {} from {}",
             skill.name,
             skill.path.display()
         );

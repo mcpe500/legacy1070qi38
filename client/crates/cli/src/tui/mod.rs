@@ -17,7 +17,7 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::Terminal;
 use tokio::sync::mpsc;
 
-use app::{App, StreamEvent};
+use app::{App, Row, StreamEvent};
 
 /// Run the TUI until the user quits. Returns the process exit code.
 pub async fn run(mut app: App) -> std::io::Result<i32> {
@@ -54,10 +54,70 @@ pub async fn run(mut app: App) -> std::io::Result<i32> {
             match app.session.client.save_state().await {
                 Ok(line) => app.note(line),
                 Err(e) => {
-                    app.note(format!("simpan state gagal: {e}"));
-                    app.note(format!("langkah: {}", e.next_step()));
+                    app.note(format!("Could not save state: {e}"));
+                    app.note(format!("Next step: {}", e.next_step()));
                 }
             }
+        }
+        if app.pending_resume {
+            app.pending_resume = false;
+            match app.session.load_from_disk() {
+                Ok(count) => match app.session.try_resume_state().await {
+                    Some(line) => {
+                        app.note(format!("Session loaded: {count} messages"));
+                        app.note(line);
+                        app.note("Resumed from engine state — no re-prefill on the next turn");
+                    }
+                    None => {
+                        let wait = app
+                            .session
+                            .prefill_estimate_seconds()
+                            .map(|s| format!(", estimated prefill ~{s} s"))
+                            .unwrap_or_default();
+                        app.note(format!("Session loaded: {count} messages{wait}"));
+                        app.note("Resumed from transcript — engine state unavailable");
+                    }
+                },
+                Err(e) => {
+                    app.note(format!("resume failed: {e}"));
+                    app.note(format!("Next step: {}", e.next_step()));
+                }
+            }
+        }
+        if app.pending_state_exit {
+            app.pending_state_exit = false;
+            // State save on exit (issue #101): bounded, and the transcript alone is already a
+            // working fallback, so an engine without --state-save never blocks the goodbye.
+            let state_saved = if app.session.messages.is_empty() {
+                false
+            } else {
+                match tokio::time::timeout(
+                    std::time::Duration::from_secs(60),
+                    app.session.client.save_state(),
+                )
+                .await
+                {
+                    Ok(Ok(line)) => {
+                        app.note(line);
+                        true
+                    }
+                    Ok(Err(e)) => {
+                        app.note(format!("state not saved: {e}"));
+                        false
+                    }
+                    Err(_) => {
+                        app.note("State save exceeded 60 s — saved transcript only");
+                        false
+                    }
+                }
+            };
+            match app.session.save_to_disk(state_saved) {
+                Ok(path) => app.note(format!("Session saved to {}", path.display())),
+                Err(_) => app.note("Session not saved: configuration directory is not writable"),
+            }
+            app.rows.push(Row::Summary(app.session.report.line()));
+            app.quit_pending = true;
+            app.note("press any key to exit");
         }
         if let Some(url) = app.pending_server.take() {
             match crate::session::Session::connect(&url, None).await {
@@ -70,11 +130,11 @@ pub async fn run(mut app: App) -> std::io::Result<i32> {
                     app.session.client = fresh.client;
                     app.session.seed_system_prompt().await;
                     app.rows.clear();
-                    app.note(format!("server sekarang {url}"));
+                    app.note(format!("Now connected to {url}"));
                 }
                 Err(e) => {
-                    app.note(format!("ganti server gagal: {e}"));
-                    app.note(format!("langkah: {}", e.next_step()));
+                    app.note(format!("Could not switch servers: {e}"));
+                    app.note(format!("Next step: {}", e.next_step()));
                 }
             }
         }
@@ -85,9 +145,9 @@ pub async fn run(mut app: App) -> std::io::Result<i32> {
             }
             let names = app.session.mcp.tool_names().await;
             if names.is_empty() {
-                app.note("tidak ada tool MCP yang siap dipakai");
+                app.note("there is no MCP tool ready to use");
             } else {
-                app.note(format!("tool MCP siap: {}", names.join(", ")));
+                app.note(format!("MCP tools ready: {}", names.join(", ")));
             }
         }
         if app.pending_send {
@@ -116,8 +176,8 @@ pub async fn run(mut app: App) -> std::io::Result<i32> {
                 Err(e) => {
                     app.session.pop_user();
                     app.streaming = false;
-                    app.note(format!("permintaan gagal: {e}"));
-                    app.note(format!("langkah: {}", e.next_step()));
+                    app.note(format!("request failed: {e}"));
+                    app.note(format!("Next step: {}", e.next_step()));
                     let gen = app.stream_gen;
                     let _ = tx.send(StreamEvent::StreamEnd { gen });
                 }

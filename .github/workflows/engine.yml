@@ -1,0 +1,92 @@
+name: engine
+
+# Build smoke for the engine (the release build of #87 runs per tag in engine-release.yml):
+# ggml from the pinned llama.cpp submodule, the engine with nvcc 12.6 for sm_61, and the CPU
+# unit tests that need no GPU. Keeps `qwen38-engine/**` changes from breaking the release path.
+
+on:
+  push:
+    branches: [main]
+    paths: ['qwen38-engine/**', 'engine/llama.cpp', '.github/workflows/engine.yml']
+  pull_request:
+    paths: ['qwen38-engine/**', 'engine/llama.cpp', '.github/workflows/engine.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CUDA_VERSION: 12.6.3
+  CUDA_RUNFILE: cuda_12.6.3_560.35.05_linux.run
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # Restore and save are separate steps: the cache is written right after a successful
+      # install, so a failure in a later step does not cost the next run a 6.5-minute reinstall.
+      - name: Restore the CUDA 12.6 toolkit cache
+        id: cuda
+        uses: actions/cache/restore@v4
+        with:
+          path: /usr/local/cuda-12.6
+          key: cuda-toolkit-${{ env.CUDA_VERSION }}
+
+      - name: Install the CUDA toolkit (nvcc only)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          wget -q "https://developer.download.nvidia.com/compute/cuda/${CUDA_VERSION}/local_installers/${CUDA_RUNFILE}"
+          sudo sh "${CUDA_RUNFILE}" --toolkit --silent --no-opengl-libs
+          rm -f "${CUDA_RUNFILE}"
+
+      - name: Save the toolkit cache (before anything else can fail)
+        if: steps.cuda.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /usr/local/cuda-12.6
+          key: cuda-toolkit-${{ env.CUDA_VERSION }}
+
+      - name: Put nvcc on PATH
+        run: |
+          echo "/usr/local/cuda-12.6/bin" >> "$GITHUB_PATH"
+          echo "CUDA_HOME=/usr/local/cuda-12.6" >> "$GITHUB_ENV"
+
+      - name: Tool versions
+        run: |
+          /usr/local/cuda/bin/nvcc --version | tail -1
+          cmake --version | head -1
+          ninja --version
+
+      - name: Build ggml (CPU, shared) from the pinned llama.cpp
+        run: |
+          cmake -S engine/llama.cpp -B llama-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=OFF -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=ON
+          ninja -C llama-build ggml ggml-base ggml-cpu llama llama-common
+          ls llama-build/bin/libggml*.so
+
+      - name: Build qwen38-engine (sm_61) and the CPU unit tests
+        run: |
+          cmake -S qwen38-engine -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLAMA_SRC="$GITHUB_WORKSPACE/engine/llama.cpp" \
+            -DLLAMA_BUILD="$GITHUB_WORKSPACE/llama-build" \
+            -DCMAKE_CUDA_ARCHITECTURES=61
+          ninja -C build qwen38-engine think_tracker_test
+
+      - name: Run the no-GPU unit tests
+        run: |
+          ./build/think_tracker_test
+
+      - name: The binary resolves its libraries (dev layout)
+        run: |
+          # libcuda.so.1 comes from the NVIDIA driver and is legitimately absent on a runner.
+          LD_LIBRARY_PATH="$GITHUB_WORKSPACE/llama-build/bin" ldd build/qwen38-engine \
+            | grep 'not found' | grep -v 'libcuda.so.1' && exit 1 || true

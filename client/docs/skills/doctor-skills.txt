@@ -1,0 +1,6 @@
+server   http://127.0.0.1:8800
+[ok]   server dipakai       http://127.0.0.1:8800
+[ok]   sambungan server     server menjawab /health
+[ok]   model dan konteks    model qwen3.8-27b, konteks 16384 token, tanpa key (server tidak memintanya)
+SIAP — qwen3.8-27b, konteks 16384 token
+instruksi tidak ada berkas instruksi   skill 15 terdaftar

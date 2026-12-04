@@ -20,9 +20,9 @@ pub enum Mode {
 impl Mode {
     pub fn label(self) -> &'static str {
         match self {
-            Mode::Ask => "tanya dulu",
+            Mode::Ask => "ask",
             Mode::Auto => "auto",
-            Mode::ReadOnly => "baca-saja",
+            Mode::ReadOnly => "read-only",
         }
     }
 }
@@ -116,8 +116,7 @@ pub fn decide(mode: Mode, name: &str, arguments: &Value, workdir: &Path) -> Deci
     if name.starts_with("mcp_") {
         if mode == Mode::ReadOnly {
             return Decision::Deny(format!(
-                "mode baca-saja menolak tool MCP {name}. Setujuannya: ganti mode dengan \
-                 /permission tanya dulu atau auto, lalu ulangi."
+                "Read-only mode blocked MCP tool {name}. Switch to `/permission ask` or `/permission auto` and retry."
             ));
         }
         if mode == Mode::Ask {
@@ -127,9 +126,7 @@ pub fn decide(mode: Mode, name: &str, arguments: &Value, workdir: &Path) -> Deci
     }
     if !is_read_tool(name) && !is_write_tool(name) {
         return Decision::Deny(format!(
-            "tool {name} tidak ada di daftar. Setujuannya: pakai salah satu dari \
-             read_file, glob, grep, write_file, edit_file, run_command, git_status, git_diff, \
-             skill, atau tool mcp_<server>_<tool> dari mcp.json."
+            "Unknown tool {name}. Use read_file, glob, grep, write_file, edit_file, run_command, git_status, git_diff, skill, or an mcp_<server>_<tool> listed in mcp.json."
         ));
     }
     if is_read_tool(name) {
@@ -137,8 +134,7 @@ pub fn decide(mode: Mode, name: &str, arguments: &Value, workdir: &Path) -> Deci
     }
     if mode == Mode::ReadOnly {
         return Decision::Deny(format!(
-            "mode baca-saja menolak {name}. Setujuannya: ganti mode dengan \
-             /permission auto atau tanya dulu, lalu ulangi."
+            "Read-only mode blocked {name}. Switch to `/permission ask` or `/permission auto` and retry."
         ));
     }
     if name == "run_command" {
@@ -164,12 +160,11 @@ pub fn decide(mode: Mode, name: &str, arguments: &Value, workdir: &Path) -> Deci
     // write_file and edit_file: never outside the working directory
     let path = arguments.get("path").and_then(Value::as_str).unwrap_or("");
     if path.is_empty() {
-        return Decision::Deny(format!("{name} butuh path."));
+        return Decision::Deny(format!("{name} needs path."));
     }
     if path_escapes_workdir(Path::new(path), workdir) {
         return Decision::Deny(format!(
-            "{name} menolak path di luar folder kerja: {path}. Setujuannya: pakai path \
-             relatif di dalam folder ini."
+            "{name} rejected a path outside the workspace: {path}. Use a path inside the workspace."
         ));
     }
     if mode == Mode::Ask {

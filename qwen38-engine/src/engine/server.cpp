@@ -77,18 +77,18 @@ size_t utf8_complete_prefix(const std::string & s) {
     return (n - (i - 1)) >= static_cast<size_t>(need) ? n : i - 1;
 }
 
-// Generate a 32-hex-char random API key from /dev/urandom. Returns "" when 16 random bytes cannot be read, so the
-// caller refuses to start instead of serving with a predictable all-zero key.
+// Generate a 64-hex-char random key from /dev/urandom (32 random bytes, 256 bit). Returns "" when the
+// random bytes cannot be read, so the caller refuses to start instead of serving with a predictable key.
 std::string gen_random_key() {
-    uint8_t buf[16] = {};
+    uint8_t buf[32] = {};
     FILE * f = std::fopen("/dev/urandom", "rb");
     if (!f) return "";
     const size_t got = std::fread(buf, 1, sizeof(buf), f);
     std::fclose(f);
     if (got != sizeof(buf)) return "";
-    char out[33]; out[32] = '\0';
+    char out[65]; out[64] = '\0';
     static const char h[] = "0123456789abcdef";
-    for (int i = 0; i < 16; ++i) { out[2 * i] = h[buf[i] >> 4]; out[2 * i + 1] = h[buf[i] & 0xf]; }
+    for (int i = 0; i < 32; ++i) { out[2 * i] = h[buf[i] >> 4]; out[2 * i + 1] = h[buf[i] & 0xf]; }
     return std::string(out);
 }
 
@@ -128,6 +128,23 @@ bool check_auth(const httplib::Request & req, const std::string & api_key) {
     const std::string & v = it->second;
     if (v.size() < 7 || v.substr(0, 7) != "Bearer ") return false;
     return const_time_eq(v.substr(7), api_key);
+}
+
+// True for the addresses of this machine: 127.0.0.0/8 and ::1 (issue #89).
+bool is_loopback_addr(const std::string & ip) {
+    if (ip == "::1" || ip == "0:0:0:0:0:0:0:1") return true;
+    return ip.rfind("127.", 0) == 0;
+}
+
+// True when the request carries the admin key: the header "X-Admin-Key", or a bearer token equal to it.
+bool check_admin(const httplib::Request & req, const std::string & admin_key) {
+    if (admin_key.empty()) return false;
+    auto h = req.headers.find("X-Admin-Key");
+    if (h != req.headers.end() && const_time_eq(h->second, admin_key)) return true;
+    auto b = req.headers.find("Authorization");
+    if (b != req.headers.end() && b->second.size() > 7 && b->second.compare(0, 7, "Bearer ") == 0 &&
+        const_time_eq(b->second.substr(7), admin_key)) return true;
+    return false;
 }
 
 struct Msg { std::string role, content, reasoning; bool has_reasoning = false; };
@@ -257,12 +274,23 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
     if (opt.api_key == "auto") {
         opt.api_key = gen_random_key();
         if (opt.api_key.empty()) {
-            std::fprintf(stderr, "server: cannot read 16 bytes from /dev/urandom for --api-key auto; pass an explicit --api-key\n");
+            std::fprintf(stderr, "server: cannot read 32 bytes from /dev/urandom for --api-key auto; pass an explicit --api-key\n");
             return 1;
         }
         std::fprintf(stderr, "api key: %s\n", opt.api_key.c_str());
     } else if (!opt.api_key.empty()) {
         std::fprintf(stderr, "api key: (set)\n");
+    }
+    // The admin key is the second secret, for the endpoints that change the state (issue #89).
+    if (opt.admin_key == "auto") {
+        opt.admin_key = gen_random_key();
+        if (opt.admin_key.empty()) {
+            std::fprintf(stderr, "server: cannot read 32 bytes from /dev/urandom for --admin-key auto; pass an explicit --admin-key\n");
+            return 1;
+        }
+        std::fprintf(stderr, "admin key: %s\n", opt.admin_key.c_str());
+    } else if (!opt.admin_key.empty()) {
+        std::fprintf(stderr, "admin key: (set)\n");
     }
     if (opt.api_key.empty() && opt.host == "0.0.0.0") {
         std::fprintf(stderr, "warning: --host 0.0.0.0 without --api-key exposes the server without authentication\n");
@@ -284,6 +312,25 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
             reply_order.pop_front();
         }
     };
+    // Issue #101: the state file keeps the replies, so a resumed engine repeats the same tokens. The map of the
+    // server and the copy of the generator are the same list in two shapes.
+    auto replies_to_records = [&]() {
+        std::vector<ReplyRecord> out;
+        std::lock_guard<std::mutex> lk(reply_mtx);
+        out.reserve(replies.size());
+        for (const auto & kv : replies) out.push_back(ReplyRecord{kv.second.thinking, kv.first, kv.second.ids});
+        return out;
+    };
+    auto restore_replies = [&]() {
+        std::lock_guard<std::mutex> lk(reply_mtx);
+        replies.clear();
+        reply_order.clear();
+        for (const ReplyRecord & r : gen.replies()) {
+            if (!replies.count(r.text)) reply_order.push_back(r.text);
+            replies[r.text] = ReplyIds{r.thinking, r.ids};
+        }
+    };
+    restore_replies();   // a state loaded at startup (--state-load) brings its replies with it
     // The ids of a reply and the text they decode to. When a stop string cut the reply, the text is not the text of
     // those ids: the reply is then not remembered, and the next turn renders it as text again.
     auto reply_tokens = [&](const GenStats & st, bool closed) {
@@ -299,11 +346,60 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         return std::make_pair(ids, text);
     };
     std::atomic<bool> busy{false};
+    std::atomic<int> n_waiting{0};   // requests past auth that hold or wait for gen_mtx (issue #89)
+
+    // Network limits (issue #89): a huge body or a hung socket must not pin the single-GPU server.
+    svr.set_payload_max_length(static_cast<size_t>(opt.max_body_mib) << 20);
+    svr.set_read_timeout(static_cast<time_t>(opt.net_timeout_s), 0);
+    svr.set_write_timeout(static_cast<time_t>(opt.net_timeout_s), 0);
     std::atomic<long long> n_requests{0};
     std::atomic<double> last_tg_tok_s{-1.0};
     const auto t_boot = Clock::now();
     // The API id stays the stable default (clients and the WebUI send it); the GGUF's general.name is reported in /v1/stats.
     const std::string kModelName = kDefaultModelName;
+
+    // One place for the auth check (issue #89): a wrong key costs its IP a growing delay after the
+    // 4th failure (2 s cap), and every 401 is logged with the IP and the endpoint — never the key.
+    std::mutex auth_fails_mtx;
+    std::unordered_map<std::string, int> auth_fails;
+    auto auth_gate = [&](const httplib::Request & req, httplib::Response & res, const char * ep) {
+        if (check_auth(req, opt.api_key)) {
+            std::lock_guard<std::mutex> lk(auth_fails_mtx);
+            auth_fails.erase(req.remote_addr);   // a correct key resets the IP's count
+            return true;
+        }
+        int fails = 0;
+        {
+            std::lock_guard<std::mutex> lk(auth_fails_mtx);
+            fails = ++auth_fails[req.remote_addr];
+        }
+        if (fails > 4) {
+            const int ms = std::min(2000, 100 * (fails - 4));
+            std::fprintf(stderr, "[auth] throttling %s after %d invalid API keys (%d ms)\n", req.remote_addr.c_str(), fails, ms);
+            std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+        }
+        std::fprintf(stderr, "[auth] 401 %s %s (failed attempt %d)\n", req.remote_addr.c_str(), ep, fails);
+        res.status = 401;
+        res.set_content(dump(error_body("invalid or missing API key", "unauthorized")), "application/json");
+        return false;
+    };
+
+    // The gate for the endpoints that change the server state (issue #89): they need more than the API
+    // key. With --admin-key set, the request must carry that key (header X-Admin-Key, or a bearer token
+    // equal to it) — the admin key alone is enough, so a client can hold it without the API key.
+    // Without --admin-key, only a client on this machine (loopback) may change the state.
+    auto state_gate = [&](const httplib::Request & req, httplib::Response & res, const char * ep) {
+        if (check_admin(req, opt.admin_key)) return true;   // the stronger credential
+        if (!auth_gate(req, res, ep)) return false;         // the normal API key check (401 + throttle)
+        if (opt.admin_key.empty() && is_loopback_addr(req.remote_addr)) return true;
+        const char * why = opt.admin_key.empty() ? "state-changing endpoints are localhost-only; start the engine with --admin-key to open them to the network"
+                                                 : "this endpoint needs the admin key (header X-Admin-Key)";
+        std::fprintf(stderr, "[admin] 403 %s %s (%s)\n", req.remote_addr.c_str(), ep,
+                     opt.admin_key.empty() ? "not loopback" : "wrong or missing admin key");
+        res.status = 403;
+        res.set_content(dump(error_body(why, "forbidden")), "application/json");
+        return false;
+    };
 
     auto stats_json = [&]() {
         json j = {{"vram_mib", eng.vram_used_mib()},
@@ -326,6 +422,7 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
                   {"state_save", !opt.state_save.empty()},
                   {"state_load", !opt.state_load.empty() || !opt.state_save.empty()},
                   {"api_key_set", !opt.api_key.empty()},
+                  {"admin_key_set", !opt.admin_key.empty()},
                   {"lan_ips", detect_lan_ips()},
                   {"requests", n_requests.load()}};
         const double tgs = last_tg_tok_s.load();
@@ -354,19 +451,15 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
     svr.Get("/health", [&](const httplib::Request &, httplib::Response & res) {
         res.set_content(dump(json{{"status", "ok"}, {"busy", busy.load()}}), "application/json");
     });
-    svr.Get("/v1/models", [&](const httplib::Request &, httplib::Response & res) {
+    svr.Get("/v1/models", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!auth_gate(req, res, "GET /v1/models")) return;   // Matches what the client's doctor command expects (#81, #89).
         res.set_content(dump(json{{"object", "list"},
                                   {"data", json::array({json{{"id", kModelName}, {"object", "model"}, {"owned_by", "qwen38-engine"},
                                                              {"created", 0}, {"meta", {{"n_ctx", cfg.ctx_max}, {"n_vocab", eng.n_vocab}}}}})}}),
                         "application/json");
     });
     svr.Get("/v1/stats", [&](const httplib::Request & req, httplib::Response & res) {
-        if (!check_auth(req, opt.api_key)) {
-            std::fprintf(stderr, "[auth] 401 %s GET /v1/stats\n", req.remote_addr.c_str());
-            res.status = 401;
-            res.set_content(dump(error_body("invalid or missing API key", "unauthorized")), "application/json");
-            return;
-        }
+        if (!auth_gate(req, res, "GET /v1/stats")) return;
         res.set_content(dump(stats_json()), "application/json");
     });
     // GET /admin — open to anyone on the network; key is injected only when authenticated via Bearer header or ?k=.
@@ -374,14 +467,21 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         std::string html(reinterpret_cast<const char *>(kAdminIndex), kAdminIndexSize);
         const std::string ph = "__API_KEY_PLACEHOLDER__";
         const bool q_ok = !opt.api_key.empty() && req.has_param("k") && const_time_eq(req.get_param_value("k"), opt.api_key);
-        const std::string injected_key = (check_auth(req, opt.api_key) || q_ok) ? opt.api_key : "";
+        const bool authed = check_auth(req, opt.api_key) || q_ok;
+        const std::string injected_key = authed ? opt.api_key : "";
         const size_t pos = html.find(ph);
         if (pos != std::string::npos) html.replace(pos, ph.size(), injected_key);
+        // The admin key rides along with the API key: the page needs it for the state buttons (issue #89).
+        const std::string aph = "__ADMIN_KEY_PLACEHOLDER__";
+        const std::string injected_admin = authed ? opt.admin_key : "";
+        const size_t apos = html.find(aph);
+        if (apos != std::string::npos) html.replace(apos, aph.size(), injected_admin);
         res.set_content(html, "text/html; charset=utf-8");
     });
     // Writes the model state (cached tokens + KV + recurrent state) to the --state-save path given at startup.
     auto save_now = [&]() -> json {
         const auto t0 = Clock::now();
+        gen.set_replies(replies_to_records());   // the replies travel with the state (issue #101)
         const size_t b = gen.save_state(opt.state_save);
         const double s = secs(t0, Clock::now());
         std::fprintf(stderr, "state-save: %zu tokens, %.1f MiB in %.2f s to %s\n", gen.cached_tokens(), static_cast<double>(b) / 1048576.0, s,
@@ -389,12 +489,7 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         return json{{"status", "ok"}, {"tokens", gen.cached_tokens()}, {"bytes", b}, {"seconds", s}, {"path", opt.state_save}};
     };
     svr.Post("/v1/state/save", [&](const httplib::Request & req, httplib::Response & res) {
-        if (!check_auth(req, opt.api_key)) {
-            std::fprintf(stderr, "[auth] 401 %s POST /v1/state/save\n", req.remote_addr.c_str());
-            res.status = 401;
-            res.set_content(dump(error_body("invalid or missing API key", "unauthorized")), "application/json");
-            return;
-        }
+        if (!state_gate(req, res, "POST /v1/state/save")) return;
         if (opt.state_save.empty()) {
             res.status = 400;
             res.set_content(dump(error_body("the server was started without --state-save", "invalid_request_error")), "application/json");
@@ -409,12 +504,7 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         }
     });
     svr.Post("/v1/state/load", [&](const httplib::Request & req, httplib::Response & res) {
-        if (!check_auth(req, opt.api_key)) {
-            std::fprintf(stderr, "[auth] 401 %s POST /v1/state/load\n", req.remote_addr.c_str());
-            res.status = 401;
-            res.set_content(dump(error_body("invalid or missing API key", "unauthorized")), "application/json");
-            return;
-        }
+        if (!state_gate(req, res, "POST /v1/state/load")) return;
         const std::string & path = !opt.state_load.empty() ? opt.state_load : opt.state_save;
         if (path.empty()) {
             res.status = 400;
@@ -426,6 +516,7 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         try {
             const auto t0 = Clock::now();
             const size_t b = gen.load_state(path);
+            restore_replies();   // the state brings the replies of the session with it (issue #101)
             const double s = secs(t0, Clock::now());
             std::fprintf(stderr, "state-load: %zu tokens, %.1f MiB in %.2f s from %s\n", gen.cached_tokens(),
                          static_cast<double>(b) / 1048576.0, s, path.c_str());
@@ -437,12 +528,7 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         }
     });
     svr.Post("/v1/cache/clear", [&](const httplib::Request & req, httplib::Response & res) {
-        if (!check_auth(req, opt.api_key)) {
-            std::fprintf(stderr, "[auth] 401 %s POST /v1/cache/clear\n", req.remote_addr.c_str());
-            res.status = 401;
-            res.set_content(dump(error_body("invalid or missing API key", "unauthorized")), "application/json");
-            return;
-        }
+        if (!state_gate(req, res, "POST /v1/cache/clear")) return;
         std::lock_guard<std::mutex> lk(gen_mtx);
         gen.reset_cache();
         res.set_content("{\"status\":\"ok\"}", "application/json");
@@ -461,9 +547,14 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
             res.status = code;
             res.set_content(dump(error_body(msg, type)), "application/json");
         };
-        if (!check_auth(req, opt.api_key)) {
-            std::fprintf(stderr, "[auth] 401 %s POST /v1/chat/completions\n", req.remote_addr.c_str());
-            fail(401, "invalid or missing API key", "unauthorized");
+        if (!auth_gate(req, res, "POST /v1/chat/completions")) return;
+        // One generating, one waiting: anything past that gets 429 + Retry-After instead of hanging
+        // silently in the mutex queue (issue #89). The guard decrements on every exit path.
+        ++n_waiting;
+        struct WaitingGuard { std::atomic<int>& n; ~WaitingGuard() { --n; } } wguard{n_waiting};
+        if (n_waiting.load() > 2) {
+            res.set_header("Retry-After", "3");
+            fail(429, "the engine already has one request running and one queued; retry shortly", "overloaded");
             return;
         }
         json body;
@@ -495,6 +586,10 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         gp.sp.repeat_last_n = static_cast<int>(num("repeat_last_n", 64));
         gp.sp.seed = body.contains("seed") && body["seed"].is_number_integer() ? body["seed"].get<long long>() : -1;
         gp.max_tokens = static_cast<int>(num("max_tokens", num("max_completion_tokens", 512)));
+        if (opt.max_tokens_cap > 0 && gp.max_tokens > opt.max_tokens_cap) {
+            std::fprintf(stderr, "[limits] max_tokens %d exceeds server limit, clamped to %d\n", gp.max_tokens, opt.max_tokens_cap);
+            gp.max_tokens = opt.max_tokens_cap;
+        }
         gp.mtp_steps = static_cast<int>(num("mtp_steps", cfg.mtp_steps));
         auto flag = [&](const char * k, bool d) { return body.contains(k) && body[k].is_boolean() ? body[k].get<bool>() : d; };
         gp.mtp_adaptive = flag("mtp_adaptive", true);    // default on; "mtp_adaptive": false restores the fixed mtp_steps

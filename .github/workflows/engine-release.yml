@@ -1,0 +1,148 @@
+name: engine-release
+
+# The release tarball of issue #87: one asset, one command. Tag `engine-v*` → build the engine
+# (sm_61, CUDA 12.6, ggml/llama from the pinned llama.cpp submodule), assemble the tarball layout,
+# bundle every non-driver library into lib/, verify with ldd + patchelf, and publish the tarball
+# with SHA256SUMS on https://github.com/mcpe500/legacy1070qi38/releases/latest/download/...
+
+on:
+  push:
+    tags: ['engine-v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: engine-release-${{ github.ref }}
+
+env:
+  CUDA_VERSION: 12.6.3
+  CUDA_RUNFILE: cuda_12.6.3_560.35.05_linux.run
+
+jobs:
+  release:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # Restore and save are separate steps: the cache is written right after a successful
+      # install, so a failure in a later step does not cost the next run a 6.5-minute reinstall.
+      - name: Restore the CUDA 12.6 toolkit cache
+        id: cuda
+        uses: actions/cache/restore@v4
+        with:
+          path: /usr/local/cuda-12.6
+          key: cuda-toolkit-${{ env.CUDA_VERSION }}
+
+      - name: Install the CUDA toolkit (nvcc only)
+        if: steps.cuda.outputs.cache-hit != 'true'
+        run: |
+          wget -q "https://developer.download.nvidia.com/compute/cuda/${CUDA_VERSION}/local_installers/${CUDA_RUNFILE}"
+          sudo sh "${CUDA_RUNFILE}" --toolkit --silent --no-opengl-libs
+          rm -f "${CUDA_RUNFILE}"
+
+      - name: Save the toolkit cache (before anything else can fail)
+        if: steps.cuda.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /usr/local/cuda-12.6
+          key: cuda-toolkit-${{ env.CUDA_VERSION }}
+
+      - name: Put nvcc on PATH
+        run: |
+          echo "/usr/local/cuda-12.6/bin" >> "$GITHUB_PATH"
+          echo "CUDA_HOME=/usr/local/cuda-12.6" >> "$GITHUB_ENV"
+
+      - name: Build ggml and llama (CPU, shared) from the pinned llama.cpp
+        run: |
+          cmake -S engine/llama.cpp -B llama-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=OFF -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=ON
+          ninja -C llama-build ggml ggml-base ggml-cpu llama llama-common
+          ls llama-build/bin/libggml*.so* llama-build/bin/libllama*.so*
+
+      - name: Build qwen38-engine (sm_61)
+        run: |
+          cmake -S qwen38-engine -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLAMA_SRC="$GITHUB_WORKSPACE/engine/llama.cpp" \
+            -DLLAMA_BUILD="$GITHUB_WORKSPACE/llama-build" \
+            -DCMAKE_CUDA_ARCHITECTURES=61
+          ninja -C build qwen38-engine
+          echo "LLAMA_BUILD=$GITHUB_WORKSPACE/llama-build" >> "$GITHUB_ENV"
+
+      - name: Assemble the tarball layout
+        run: |
+          set -euo pipefail
+          VER="${GITHUB_REF_NAME#engine-v}"
+          PKG="$GITHUB_WORKSPACE/pkg/qwen38-engine"
+          mkdir -p "$PKG/lib"
+          cmake --install build --prefix "$PKG"
+          # ggml + llama runtime libraries with their version symlinks (libggml.so.1 and friends),
+          # so the SONAMEs the binary needs resolve inside the tarball; install(FILES) would
+          # flatten them to the unversioned names.
+          cp -a "$LLAMA_BUILD"/bin/libggml*.so* "$PKG/lib/"
+          cp -a "$LLAMA_BUILD"/bin/libllama*.so* "$PKG/lib/"
+          # CUDA runtime libraries the engine links dynamically (issue #87: ship them; the
+          # driver's libcuda.so.1 stays on the user's machine — driver >= 560 in README.txt).
+          cp -a /usr/local/cuda/lib64/libcudart.so.12* "$PKG/lib/"
+          cp -a /usr/local/cuda/lib64/libcublas.so.12* "$PKG/lib/"
+          cp -a /usr/local/cuda/lib64/libcublasLt.so.12* "$PKG/lib/"
+          # Every remaining non-base dependency rides along (libgomp from gcc, for one), so ldd
+          # finds nothing outside the folder except the driver's own libcuda.so.1. -L resolves
+          # the symlinks: a copied libgomp.so.1 -> /usr/lib/... would dangle on the user's box.
+          ldd "$PKG/qwen38-engine" \
+            | awk '$3 ~ /^\// && $1 !~ /libcuda\.so\.1|libc\.so\.6|libdl\.so|libm\.so\.6|libpthread\.so|librt\.so|libstdc\+\+|libgcc_s|ld-linux/ {print $3}' \
+            | sort -u | xargs -r cp -aL -t "$PKG/lib/"
+          # Scripts and the two documents of the tarball (issue #87).
+          cp qwen38-engine/scripts/start.sh "$PKG/start.sh"
+          cp qwen38-engine/release/MODELS.md qwen38-engine/release/README.txt "$PKG/"
+          chmod +x "$PKG/qwen38-engine" "$PKG/start.sh" "$PKG/get_models.sh"
+          # Point the binary at lib/ next to itself. cmake's install-time RPATH_CHANGE rejects
+          # the multi-entry build RUNPATH, so the rewrite is done explicitly and asserted below.
+          # The ggml libraries get $ORIGIN so their own dependencies (libgomp) also resolve from
+          # the tarball before the system is consulted.
+          sudo apt-get update -qq && sudo apt-get install -y -qq patchelf
+          patchelf --set-rpath '$ORIGIN/lib' "$PKG/qwen38-engine"
+          for so in "$PKG"/lib/libggml-*.so* "$PKG"/lib/libllama-*.so*; do
+              [ -f "$so" ] && [ ! -L "$so" ] && patchelf --set-rpath '$ORIGIN' "$so" || true
+          done
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          echo "PKG=$PKG" >> "$GITHUB_ENV"
+
+      - name: Everything resolves from inside the folder
+        run: |
+          set -euo pipefail
+          [ "$(patchelf --print-rpath "$PKG/qwen38-engine")" = '$ORIGIN/lib' ] || {
+            echo "::error::RPATH is not \$ORIGIN/lib"; exit 1;
+          }
+          # libcuda.so.1 = the user's driver, legitimately not bundled (README.txt: driver >= 560).
+          ldd "$PKG/qwen38-engine" | grep 'not found' | grep -v 'libcuda.so.1' && {
+            echo "::error::the binary still wants a library outside the tarball"; exit 1;
+          } || true
+          # The bundled libraries must resolve from lib/ (the build tree is not shipped).
+          env -u LD_LIBRARY_PATH ldd "$PKG/qwen38-engine" \
+            | grep -E 'ggml|llama|cudart|cublas|gomp' | grep -v 'not found' \
+            | grep -v "$PKG/lib/" && {
+            echo "::error::a bundled library still resolves outside lib/"; exit 1;
+          } || true
+          ls "$PKG" "$PKG/lib"
+
+      - name: Tar + SHA256SUMS
+        run: |
+          cd "$GITHUB_WORKSPACE/pkg"
+          tar czf "qwen38-engine-${VER}-linux-x86_64-sm_61.tar.gz" qwen38-engine/
+          sha256sum "qwen38-engine-${VER}-linux-x86_64-sm_61.tar.gz" > SHA256SUMS
+          ls -la
+
+      - name: Publish the release
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME — server (Linux x86_64, GTX 10xx / sm_61)" \
+            --notes "Server binary siap pakai (issue #87): tar xf, lalu ./start.sh. Model 6 GB diunduh otomatis saat pertama. Driver >= 560, GPU sm_61, VRAM >= 7,2 GB. Lihat README.txt di dalam tarball." \
+            "pkg/qwen38-engine-${VER}-linux-x86_64-sm_61.tar.gz" \
+            pkg/SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}

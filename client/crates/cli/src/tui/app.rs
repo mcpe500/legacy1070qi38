@@ -82,6 +82,10 @@ pub struct App {
     pub pending_compact: bool,
     /// set by /state save: the main loop calls the engine endpoint
     pub pending_state_save: bool,
+    /// set by /resume: the main loop loads the transcript and, when it matches, the engine state
+    pub pending_resume: bool,
+    /// set by /quit: the main loop saves the state (bounded), then the transcript, then quits
+    pub pending_state_exit: bool,
     /// `/mcp` asked for the server status; printed in the UI loop.
     pub pending_mcp: bool,
     /// `/quit` was asked: the report is on screen, the next key closes the app.
@@ -130,6 +134,8 @@ impl App {
             pending_plan: None,
             pending_compact: false,
             pending_state_save: false,
+            pending_resume: false,
+            pending_state_exit: false,
             pending_mcp: false,
             quit_pending: false,
             pending_server: None,
@@ -186,7 +192,7 @@ impl App {
                     KeyCode::Char('a') => {
                         self.approve_all = true;
                         self.rows.retain(|r| !matches!(r, Row::Prompt { .. }));
-                        self.note("semua tool call sesi ini disetujui");
+                        self.note("all tool calls for this session are approved");
                         self.advance_plan(index, tx).await;
                         return Ok(false);
                     }
@@ -220,7 +226,7 @@ impl App {
                 "cancelled by the user (esc) before it finished",
             ));
             self.session.report.note_denial();
-            self.note("tool dibatalkan — hasil parsial tidak dikirim ke model");
+            self.note("tool aborted — partial results were not sent to the model");
             self.pending_send = true;
             return Ok(false);
         }
@@ -260,53 +266,32 @@ impl App {
         }
         match line.as_str() {
             "/quit" | "/exit" => {
-                match self.session.save_to_disk() {
-                    Ok(path) => self.note(format!("sesi disimpan ke {}", path.display())),
-                    Err(_) => {
-                        self.note("sesi tidak disimpan (folder konfigurasi tidak bisa ditulis)")
-                    }
-                }
-                self.rows.push(Row::Summary(self.session.report.line()));
-                self.quit_pending = true;
-                self.note("tekan tombol apa pun untuk keluar");
+                self.pending_state_exit = true;
                 return;
             }
             "/resume" => {
-                match self.session.load_from_disk() {
-                    Ok(count) => {
-                        let wait = self
-                            .session
-                            .prefill_estimate_seconds()
-                            .map(|s| format!(", estimasi prefill ulang ~{s} s"))
-                            .unwrap_or_default();
-                        self.note(format!("sesi dimuat: {count} pesan{wait}"));
-                    }
-                    Err(e) => {
-                        self.note(format!("resume gagal: {e}"));
-                        self.note(format!("langkah: {}", e.next_step()));
-                    }
-                }
+                self.pending_resume = true;
                 return;
             }
             "/clear" => {
                 self.session.clear();
                 self.rows.clear();
-                self.note("riwayat dibuang");
+                self.note("history discarded");
                 return;
             }
             "/permission ask" => {
                 self.agent.mode = Mode::Ask;
-                self.note("mode izin: tanya dulu");
+                self.note("permission mode: ask first");
                 return;
             }
             "/permission auto" => {
                 self.agent.mode = Mode::Auto;
-                self.note("mode izin: auto (perintah merusak tetap ditanya)");
+                self.note("Permission mode: auto (destructive commands still require approval)");
                 return;
             }
             "/permission read-only" => {
                 self.agent.mode = Mode::ReadOnly;
-                self.note("mode izin: baca-saja");
+                self.note("permission mode: read-only");
                 return;
             }
             "/compact" => {
@@ -340,7 +325,10 @@ impl App {
             "/init" => {
                 let path = self.session.workdir.join("AGENTS.md");
                 if path.exists() {
-                    self.note(format!("{} sudah ada; tidak ditimpa", path.display()));
+                    self.note(format!(
+                        "{} already exists; not overwritten",
+                        path.display()
+                    ));
                     return;
                 }
                 let template = "# Project instructions\n\nWrite the rules for the coding agent in this folder: code style, how to run tests, and what must not be touched.\n";
@@ -348,17 +336,17 @@ impl App {
                     Ok(()) => {
                         self.session.memory = crate::memory::load(&self.session.workdir);
                         self.note(format!(
-                            "{} dibuat; muat ulang sesi untuk memakainya",
+                            "{} created; reload the session to use it",
                             path.display()
                         ));
                     }
-                    Err(e) => self.note(format!("tidak bisa menulis {}: {e}", path.display())),
+                    Err(e) => self.note(format!("cannot write {}: {e}", path.display())),
                 }
                 return;
             }
             "/skills" => {
                 let lines: Vec<String> = if self.session.skills.is_empty() {
-                    vec!["tidak ada skill yang terdaftar di folder ini".to_string()]
+                    vec!["there are no skills listed in this folder".to_string()]
                 } else {
                     self.session
                         .skills
@@ -381,7 +369,7 @@ impl App {
             if url.starts_with("http://") || url.starts_with("https://") {
                 self.pending_server = Some(url);
             } else {
-                self.note("pakai format /server http://ip:port");
+                self.note("uses the format /server http://ip:port");
             }
             return;
         }
@@ -393,7 +381,7 @@ impl App {
             };
             if let Some(command) = self.commands.iter().find(|c| c.name == name) {
                 let expanded = attach::render(command, args);
-                self.note(format!("perintah /{name} dari {}", command.path.display()));
+                self.note(format!("command /{name} from {}", command.path.display()));
                 self.send_expanded(expanded);
                 return;
             }
@@ -406,7 +394,7 @@ impl App {
     /// extend to the common prefix and the rest show up as notes.
     fn complete_attachment(&mut self) {
         let Some(stem) = self.input.attachment_token() else {
-            self.note("letakkan kursor di token @berkas, lalu Tab");
+            self.note("Place the cursor on an @file reference, then press Tab");
             return;
         };
         let (ends_with_slash, dir_part, leaf) = match stem.rsplit_once('/') {
@@ -419,7 +407,7 @@ impl App {
             self.session.workdir.join(&dir_part)
         };
         let Ok(entries) = std::fs::read_dir(&base) else {
-            self.note(format!("@{dir_part} tidak bisa dibaca"));
+            self.note(format!("@{dir_part} cannot be read"));
             return;
         };
         let mut names: Vec<String> = entries
@@ -429,7 +417,7 @@ impl App {
             .collect();
         names.sort();
         if names.is_empty() {
-            self.note(format!("tidak ada yang cocok dengan @{stem}"));
+            self.note(format!("No matches for @{stem}"));
             return;
         }
         let finish = |name: &str, is_dir: bool| -> String {
@@ -467,26 +455,26 @@ impl App {
     /// The `/help` text, including this project's custom commands.
     fn help_lines(&self) -> Vec<String> {
         let mut out = vec![
-            "/help — daftar perintah ini".to_string(),
-            "/quit, /exit — keluar, cetak laporan sesi".to_string(),
-            "/clear — buang riwayat giliran".to_string(),
-            "/context — rincian pemakaian token".to_string(),
-            "/compact — pangkas konteks sekarang".to_string(),
-            "/report — laporan sesi".to_string(),
-            "/state save — simpan state di engine".to_string(),
-            "/permission ask|auto|read-only — mode izin tool".to_string(),
-            "/skills — daftar skill terdaftar".to_string(),
-            "/mcp — status server MCP dan tool-nya".to_string(),
-            "/server http://ip:port — ganti server".to_string(),
-            "/init — buat AGENTS.md di folder ini".to_string(),
-            "!perintah — jalankan shell, output masuk konteks".to_string(),
-            "@berkas — lampirkan berkas atau folder ke prompt".to_string(),
+            "/help — lists these commands".to_string(),
+            "/quit, /exit — exit, print session report".to_string(),
+            "/clear — clear conversation history".to_string(),
+            "/context — show token usage".to_string(),
+            "/compact — summarize the current context".to_string(),
+            "/report — session report".to_string(),
+            "/state save — save engine state".to_string(),
+            "/permission ask|auto|read-only — tool permission mode".to_string(),
+            "/skills — list available skills".to_string(),
+            "/mcp — status of the MCP server and its tools".to_string(),
+            "/server http://ip:port — change server".to_string(),
+            "/init — create AGENTS.md in this workspace".to_string(),
+            "!command — run a shell command and add its output to the prompt".to_string(),
+            "@file — attach a file or folder to the prompt".to_string(),
         ];
         for command in &self.commands {
             out.push(attach::help_line(command));
         }
         if self.commands.is_empty() {
-            out.push("tidak ada slash command kustom (.agents/commands/*.md)".to_string());
+            out.push("no custom slash command (.agents/commands/*.md)".to_string());
         }
         out
     }
@@ -497,7 +485,7 @@ impl App {
         if let Some(command) = line.strip_prefix('!') {
             let command = command.trim();
             if command.is_empty() {
-                self.note("! butuh perintah shell, misalnya !git status");
+                self.note("! requires a shell command, for example !git status");
                 return;
             }
             let (text, ok) = attach::run_shell(command, &self.session.workdir);
@@ -548,7 +536,9 @@ impl App {
             } => self.finish_turn(finish_reason, usage),
             ChatEvent::Error(msg) => {
                 self.note(format!("server: {msg}"));
-                self.note("langkah: periksa panjang konteks (qwen38-client doctor), lalu ulangi.");
+                self.note(
+                    "Next step: check context length with `qwen38-client doctor`, then retry.",
+                );
                 self.streaming = false;
             }
         }
@@ -614,7 +604,7 @@ impl App {
             0.0
         };
         self.rows.push(Row::Summary(format!(
-            "{tok_s:.1} tok/s · prefill {fresh} token baru dalam {:.1} s · TTFT {:.1} s · kv dipakai ulang {reuse:.0}% · selesai: {finish_reason}",
+            "{tok_s:.1} tok/s · prefilled {fresh} new tokens in {:.1} s · TTFT {:.1} s · KV reuse {reuse:.0}% · finish: {finish_reason}",
             usage.prefill_s,
             usage.ttft_ms / 1000.0,
         )));
@@ -645,13 +635,11 @@ impl App {
             Ok(Some(dropped)) => {
                 let after = self.session.context_used_estimate();
                 self.note(format!(
-                    "konteks diringkas: {before} → {after} token ({kept} token terakhir \
-                     dipertahankan, {dropped} token lama jadi satu ringkasan). Prefix \
-                     berubah, jadi giliran berikutnya memuat ulang KV dari awal."
+                    "Context compacted: {before} → {after} tokens ({kept} recent tokens kept; {dropped} older tokens summarized). The next turn rebuilds the KV cache because the prefix changed."
                 ));
             }
-            Ok(None) => self.note("tidak ada yang perlu diringkas (sesi terlalu pendek)"),
-            Err(e) => self.note(format!("ringkasan gagal: {e}")),
+            Ok(None) => self.note("nothing to summarize (session too short)"),
+            Err(e) => self.note(format!("Summarization failed: {e}")),
         }
         self.pending_compact = false;
     }
@@ -680,9 +668,7 @@ impl App {
             if index >= calls.len() {
                 self.pending_plan = None;
                 if self.agent.retries_exhausted() {
-                    self.note(
-                        "tool call rusak berkali-kali — berhenti, ketik ulang permintaan Anda.",
-                    );
+                    self.note("Repeated invalid tool calls. Enter your request again to continue.");
                     self.agent.reset_retries();
                     return;
                 }
@@ -697,8 +683,8 @@ impl App {
                 let reason = planned
                     .denial
                     .clone()
-                    .unwrap_or_else(|| "tool call tidak sah".to_string());
-                self.note(format!("tool call dilewati: {reason}"));
+                    .unwrap_or_else(|| "tool call is invalid".to_string());
+                self.note(format!("tool call skipped: {reason}"));
                 self.session
                     .push_tool_result(agent::denial_message(&reason));
                 index += 1;
@@ -800,7 +786,7 @@ impl App {
         self.session
             .push_tool_result(agent::denial_message("denied by the user"));
         self.session.report.note_denial();
-        self.note("ditolak — permintaan tool dibatalkan");
+        self.note("rejected — tool request cancelled");
         self.advance_plan(index + 1, tx).await;
     }
 
@@ -828,7 +814,7 @@ impl App {
         if self.streaming {
             let text = self.streamed_text();
             self.session.push_assistant(&text);
-            self.note("dibatalkan — sesi tetap jalan, ketik lagi");
+            self.note("Cancelled — the session is still active");
         }
         self.streaming = false;
         if let Some(handle) = self.stream_task.take() {
@@ -845,7 +831,7 @@ impl App {
         if self.streaming {
             let text = self.streamed_text();
             self.session.push_assistant(&text);
-            self.note("dibatalkan — sesi tetap jalan, ketik lagi");
+            self.note("Cancelled — the session is still active");
         }
         self.streaming = false;
     }
