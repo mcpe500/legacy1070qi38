@@ -506,7 +506,7 @@ void Generator::take_checkpoint(Checkpoint & c, const std::vector<int32_t> & tok
 // ---- state file --------------------------------------------------------------------------------------------------------
 namespace {
 constexpr char kStateMagic[8] = {'Q', '3', '8', 'S', 'T', 'A', 'T', 'E'};
-constexpr uint32_t kStateVersion = 1;
+constexpr uint32_t kStateVersion = 2;   // 2: the replies of the session follow the tokens (issue #101)
 struct StateHeader {
     char magic[8];
     uint32_t version;
@@ -540,6 +540,22 @@ size_t Generator::save_state(const std::string & path) const {
     put(&h, sizeof(h));
     put(cached_.data(), cached_.size() * sizeof(int32_t));
     if (have_h_) put(last_h_.data(), last_h_.size() * sizeof(float));
+    // The replies of the session: the text the client received and the exact token ids behind it. A resumed engine
+    // repeats those ids, so the prompt of the resumed turn is the token stream of the saved one (issue #101).
+    {
+        const uint32_t n = static_cast<uint32_t>(replies_.size());
+        put(&n, sizeof(n));
+        for (const ReplyRecord & r : replies_) {
+            const uint32_t tlen = static_cast<uint32_t>(r.text.size());
+            const uint32_t ilen = static_cast<uint32_t>(r.ids.size());
+            const uint32_t think = r.thinking ? 1u : 0u;
+            put(&tlen, sizeof(tlen));
+            put(&ilen, sizeof(ilen));
+            put(&think, sizeof(think));
+            put(r.text.data(), r.text.size());
+            put(r.ids.data(), r.ids.size() * sizeof(int32_t));
+        }
+    }
     size_t moved = 0;
     eng_.save_state(static_cast<int>(cached_.size()), [&](const void * p, size_t n) { put(p, n); moved += n; });
     if (moved != h.payload_bytes) throw std::runtime_error("state-save: payload size mismatch");
@@ -573,6 +589,30 @@ size_t Generator::load_state(const std::string & path) {
     for (int32_t t : toks)
         if (t < 0 || t >= eng_.n_vocab) throw std::runtime_error("state-load: token id out of range");
     if (h.have_h) get(last_h_.data(), last_h_.size() * sizeof(float));
+    // The replies of the session (text + token ids), so the resumed engine can repeat the same tokens (issue #101).
+    {
+        uint32_t n = 0;
+        get(&n, sizeof(n));
+        if (n > 1024) throw std::runtime_error("state-load: too many replies in the state file");
+        replies_.clear();
+        replies_.reserve(n);
+        for (uint32_t i = 0; i < n; ++i) {
+            uint32_t tlen = 0, ilen = 0, think = 0;
+            get(&tlen, sizeof(tlen));
+            get(&ilen, sizeof(ilen));
+            get(&think, sizeof(think));
+            if (tlen > (1u << 20) || ilen > (1u << 20)) throw std::runtime_error("state-load: reply record out of range");
+            ReplyRecord r;
+            r.thinking = think != 0;
+            r.text.resize(tlen);
+            if (tlen) get(r.text.data(), tlen);
+            r.ids.resize(ilen);
+            if (ilen) get(r.ids.data(), ilen * sizeof(int32_t));
+            for (int32_t t : r.ids)
+                if (t < 0 || t >= eng_.n_vocab) throw std::runtime_error("state-load: reply token id out of range");
+            replies_.push_back(std::move(r));
+        }
+    }
     cached_.clear();
     have_h_ = false;
     reset_cache();   // the loaded state replaces every KV position the checkpoints relied on
