@@ -55,10 +55,14 @@
     <p class="note">Full commands and a check for each step are in the <a href="docs/getting-started.html">getting started guide</a>.</p>
     <ol class="lane">
       <li>
-        <h3>Build the server</h3>
-        <p>A C++/CUDA engine for SM 6.1, one binary with the WebUI inside. Needs CUDA Toolkit 12.x. Building ggml takes about 20 minutes, once.</p>
-        <p class="warn">The server binary is not released yet, so there is no download button. Follow <a href="https://github.com/mcpe500/legacy1070qi38/issues/87">#87</a>. Until then, build from source:</p>
-        <div class="row"><button class="btn btn-primary" type="button" disabled>Server binary: not released yet</button></div>
+        <h3>Get the server</h3>
+        <p>A C++/CUDA engine for SM 6.1, one binary with the WebUI inside. Ships as a self-contained tarball with every shared library bundled, so no CUDA Toolkit is needed to run it. Verify the download against <a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/SHA256SUMS">SHA256SUMS</a>.</p>
+        <div class="row"><a class="btn btn-primary" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-engine-0.1.0-linux-x86_64-sm_61.tar.gz">Download server (Linux x86_64, SM 6.1)</a></div>
+        <p>Untar and launch:</p>
+        <pre tabindex="0"><code>tar xzf qwen38-engine-0.1.0-linux-x86_64-sm_61.tar.gz
+cd qwen38-engine
+./start.sh</code></pre>
+        <p class="note">Prefer to build from source? Needs CUDA Toolkit 12.x; building ggml takes about 20 minutes, once:</p>
         <pre tabindex="0"><code>git clone --recurse-submodules --shallow-submodules https://github.com/mcpe500/legacy1070qi38.git
 cd legacy1070qi38
 cmake -S engine/llama.cpp -B engine/llama.cpp/build-iso3 -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=61 \
