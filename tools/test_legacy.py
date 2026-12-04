@@ -292,7 +292,7 @@ class HwParsers(unittest.TestCase):
         self.assertTrue(no_gpu["go"])
 
 
-@unittest.skipUnless(HAS_PROC, "butuh /proc (Linux)")
+@unittest.skipUnless(HAS_PROC, "requires /proc (Linux)")
 class HwRealSystem(unittest.TestCase):
     def test_ram_and_cpu_real(self):
         code, ram, _ = cli_json("hw", "ram")
@@ -326,7 +326,7 @@ class HwRealSystem(unittest.TestCase):
 
 
 class HwGpuMissing(unittest.TestCase):
-    @unittest.skipIf(shutil.which("nvidia-smi"), "nvidia-smi ada; uji ini untuk mesin tanpa GPU")
+    @unittest.skipIf(shutil.which("nvidia-smi"), "nvidia-smi exists; test this for a machine without a GPU")
     def test_gpu_without_nvidia_smi_exits_3(self):
         code, _, err = cli("hw", "gpu")
         self.assertEqual(code, 3)
@@ -491,7 +491,7 @@ class LlamaPure(TempDirCase):
         with self.assertRaises(legacy.EnvError):
             legacy.resolve_bin(self.tmp, "llama-cli")
 
-    @unittest.skipIf(os.name == "nt", "butuh bit executable POSIX")
+    @unittest.skipIf(os.name == "nt", "requires POSIX executable bits")
     def test_resolve_bin_ok(self):
         f = self.write("llama-cli", "#!/bin/sh\n")
         os.chmod(f, 0o755)
@@ -605,7 +605,7 @@ class LockTests(TempDirCase):
         self.assertFalse(os.path.exists(lock_path))
 
 
-@unittest.skipIf(os.name == "nt", "memakai skrip sh palsu")
+@unittest.skipIf(os.name == "nt", "uses a fake sh script")
 class LlamaEndToEnd(TempDirCase):
     def fake_bin(self, name, script):
         d = self.path("bin")
@@ -878,7 +878,7 @@ class SpecValidate(SpecCase):
     def test_real_repo_passes(self):
         root = legacy.repo_root()
         if not os.path.isdir(os.path.join(root, "spec")):
-            self.skipTest("folder spec/ tidak ada")
+            self.skipTest("spec/ folder does not exist")
         res = legacy.validate_spec(root)
         self.assertTrue(res["ok"], res["errors"])
 
@@ -1100,7 +1100,7 @@ class AnalyzeAndCompareTests(TempDirCase):
     def test_over_one_is_flagged(self):
         r = legacy.analyze_bandwidth(38.2, 0.4486 * GIB, 0.0, 256.0, 14.15)
         self.assertGreater(r["efficiency"], 1.05)
-        self.assertIn("terlalu rendah", r["verdict"])
+        self.assertIn("is too low", r["verdict"])
 
     def test_bad_inputs(self):
         for bad in ((0, GIB, 1.0), (10, 0, 1.0), (10, GIB, 1.5)):
@@ -1124,8 +1124,8 @@ class AnalyzeAndCompareTests(TempDirCase):
         a = legacy.load_bench_rows(self.write_bench("a.json", 38.0, 80.0))
         b = legacy.load_bench_rows(self.write_bench("b.json", 30.0, 80.5))
         rows = {(r["n_prompt"], r["n_gen"]): r for r in legacy.compare_bench(a, b)}
-        self.assertEqual(rows[(0, 64)]["verdict"], "lebih lambat")
-        self.assertEqual(rows[(128, 0)]["verdict"], "sama (dalam toleransi/noise)")
+        self.assertEqual(rows[(0, 64)]["verdict"], "slower")
+        self.assertEqual(rows[(128, 0)]["verdict"], "equivalent (within tolerance or noise)")
         with self.assertRaises(legacy.CliError):
             legacy.compare_bench(a, [{"n_prompt": 1, "n_gen": 1, "avg_ts": 1.0}])
 
@@ -1134,7 +1134,7 @@ class AnalyzeAndCompareTests(TempDirCase):
         b = self.write_bench("b.json", 50.0, 80.0)
         code, data, _ = cli_json("llama", "compare", a, b)
         self.assertEqual(code, 0)
-        self.assertEqual([r["verdict"] for r in data["rows"]][1], "lebih cepat")
+        self.assertEqual([r["verdict"] for r in data["rows"]][1], "faster")
         code, data, _ = cli_json("bench", "analyze", "--bench-json", a, "--weights-gib", "2",
                                  "--gpu-fraction", "1")
         self.assertEqual(code, 0)
@@ -1153,9 +1153,9 @@ class QualityTests(TempDirCase):
         k = legacy.parse_kld(KLD_REAL)
         self.assertEqual((k["mean_kld"], k["same_top_p_pct"], k["kld_p99"]), (0.348379, 70.0, 1.563301))
         with self.assertRaises(legacy.CliError):
-            legacy.parse_ppl("tidak ada")
+            legacy.parse_ppl("no instruction file")
         with self.assertRaises(legacy.CliError):
-            legacy.parse_kld("tidak ada")
+            legacy.parse_kld("no instruction file")
 
     def test_ppl_argv(self):
         argv = legacy.build_ppl_argv("/b/llama-perplexity", "/m.gguf", "/t.txt", 512, 4, 0, 2)
@@ -1242,7 +1242,7 @@ REAL_MODEL = os.environ.get("LEGACY_TEST_MODEL")
 
 
 @unittest.skipUnless(REAL_BIN and REAL_MODEL and os.path.isfile(os.path.join(REAL_BIN or "", "llama-cli")),
-                     "set LEGACY_LLAMA_BIN_DIR dan LEGACY_TEST_MODEL untuk uji binary asli")
+                     "set LEGACY_LLAMA_BIN_DIR and LEGACY_TEST_MODEL for native binary test")
 class RealBinaryContract(TempDirCase):
     def setUp(self):
         super().setUp()

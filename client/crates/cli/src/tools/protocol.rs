@@ -45,10 +45,9 @@ pub fn parse_tool_calls(text: &str, finish_reason: Option<&str>) -> Vec<ToolCall
                     raw: format!("{OPEN}{after_open}"),
                     valid: false,
                     error: Some(if truncated {
-                        "potongan tool call terpotong (finish_reason=length) — tidak dijalankan"
-                            .to_string()
+                        "Truncated tool call (finish_reason=length); not run".to_string()
                     } else {
-                        "tag tool call tanpa penutup — tidak dijalankan".to_string()
+                        "Tool call is missing its closing tag; not run".to_string()
                     }),
                 });
                 break;
@@ -67,7 +66,7 @@ fn decode(inner: &str, raw: String) -> ToolCall {
                 .unwrap_or("")
                 .to_string();
             if name.is_empty() {
-                return bad(raw, "tool call tanpa nama".to_string());
+                return bad(raw, "Tool call has no name".to_string());
             }
             let arguments = v.get("arguments").cloned().unwrap_or(Value::Null);
             ToolCall {
@@ -78,7 +77,7 @@ fn decode(inner: &str, raw: String) -> ToolCall {
                 error: None,
             }
         }
-        Err(e) => bad(raw, format!("JSON tool call tidak sah: {e}")),
+        Err(e) => bad(raw, format!("Invalid JSON tool call: {e}")),
     }
 }
 
@@ -157,7 +156,7 @@ mod tests {
         assert!(calls[0]
             .error
             .as_deref()
-            .is_some_and(|e| e.contains("terpotong")));
+            .is_some_and(|e| e.contains("Truncated")));
     }
 
     #[test]
@@ -183,7 +182,7 @@ mod tests {
         assert!(calls[0]
             .error
             .as_deref()
-            .is_some_and(|e| e.contains("tanpa nama")));
+            .is_some_and(|e| e.contains("has no name")));
     }
 
     #[test]

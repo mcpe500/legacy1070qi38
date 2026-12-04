@@ -208,7 +208,7 @@ where
                     }
                     Some(Err(e)) => {
                         done = true;
-                        queue.push(ChatEvent::Error(format!("stream terputus: {e}")));
+                        queue.push(ChatEvent::Error(format!("Stream interrupted: {e}")));
                     }
                     None => {
                         done = true;
@@ -235,7 +235,7 @@ fn map_event(event: Event) -> Vec<ChatEvent> {
                 Ok(v) => v,
                 Err(e) => {
                     tracing::warn!(
-                        "chunk SSE bukan JSON ({e}): {}",
+                        "SSE chunk is not valid JSON ({e}): {}",
                         &payload[..payload.len().min(120)]
                     );
                     return Vec::new();
@@ -245,7 +245,7 @@ fn map_event(event: Event) -> Vec<ChatEvent> {
                 let msg = err
                     .get("message")
                     .and_then(Value::as_str)
-                    .unwrap_or("error dari server");
+                    .unwrap_or("error from server");
                 return vec![ChatEvent::Error(msg.to_string())];
             }
             let x = v.get("x_stats");

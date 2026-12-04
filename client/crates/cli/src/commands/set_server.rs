@@ -26,17 +26,17 @@ pub async fn run(base_url: &str, api_key: Option<String>) -> (i32, Option<Saved>
                 match profile::save(&profile) {
                     Ok(path) => {
                         let mut line = format!(
-                            "server disimpan di {}",
+                            "Server profile saved to {}",
                             ui::silk_dim(&path.display().to_string())
                         );
                         if let Some(model) = &info.model {
                             line.push_str(&format!(" — {model}"));
                         }
                         if let Some(n) = info.n_ctx {
-                            line.push_str(&format!(", konteks {n} token"));
+                            line.push_str(&format!(", context {n} tokens"));
                         }
                         println!("{line}");
-                        println!("{}", ui::gold("SIAP"));
+                        println!("{}", ui::gold("READY"));
                         (
                             0,
                             Some(Saved {
@@ -47,21 +47,21 @@ pub async fn run(base_url: &str, api_key: Option<String>) -> (i32, Option<Saved>
                         )
                     }
                     Err(e) => {
-                        println!("{}", ui::fault(&format!("gagal menyimpan profil: {e}")));
-                        println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+                        println!("{}", ui::fault(&format!("failed to save profile: {e}")));
+                        println!("{}", ui::silk_dim(&format!("Next step: {}", e.next_step())));
                         (1, None)
                     }
                 }
             }
             Err(e) => {
-                println!("{}", ui::fault(&format!("sambungan gagal: {e}")));
-                println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+                println!("{}", ui::fault(&format!("connection failed: {e}")));
+                println!("{}", ui::silk_dim(&format!("Next step: {}", e.next_step())));
                 (e.exit_code(), None)
             }
         },
         Err(e) => {
-            println!("{}", ui::fault(&format!("URL tidak dipakai: {e}")));
-            println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+            println!("{}", ui::fault(&format!("Invalid server URL: {e}")));
+            println!("{}", ui::silk_dim(&format!("Next step: {}", e.next_step())));
             (e.exit_code(), None)
         }
     }
