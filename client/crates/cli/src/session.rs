@@ -27,6 +27,11 @@ pub struct Session {
     pub attachments: Vec<crate::attach::Attachment>,
     /// MCP servers started at session start.
     pub mcp: std::sync::Arc<crate::mcp::McpManager>,
+    /// The saved transcript says the engine state file was written for it (issue #101).
+    pub state_saved: bool,
+    /// The fingerprint stored next to the transcript; the engine state may only be loaded when it
+    /// still matches the loaded conversation.
+    pub saved_fingerprint: Option<u64>,
 }
 
 impl Session {
@@ -57,6 +62,8 @@ impl Session {
             skills: crate::skills::discover(&workdir),
             mcp: crate::mcp::McpManager::empty().into(),
             attachments: Vec::new(),
+            state_saved: false,
+            saved_fingerprint: None,
             workdir,
         })
     }
@@ -192,10 +199,51 @@ impl Session {
         );
     }
 
+    /// A stable fingerprint of the conversation the engine state belongs to: model, context, and
+    /// the messages in order. `/v1/state/load` may run only when this still matches after the
+    /// transcript is loaded back, otherwise the state file belongs to a different conversation.
+    pub fn resume_fingerprint(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.model().hash(&mut h);
+        self.info.n_ctx.hash(&mut h);
+        for m in &self.messages {
+            m.role.hash(&mut h);
+            m.content.hash(&mut h);
+        }
+        h.finish()
+    }
+
+    /// Restore the engine-side KV for a resumed transcript: `POST /v1/state/load`. Returns the
+    /// engine's line when the state is in place (the next turn reuses the cache without a real
+    /// prefill), and `None` when the fallback stays "transcript only" — no state was saved, the
+    /// conversation changed since, or the engine refused the file. Never fails the resume.
+    pub async fn try_resume_state(&mut self) -> Option<String> {
+        if !self.state_saved
+            || self.messages.is_empty()
+            || self.saved_fingerprint != Some(self.resume_fingerprint())
+        {
+            self.report.note_resume("transkrip");
+            return None;
+        }
+        match self.client.load_state().await {
+            Ok(line) => {
+                self.report.note_resume("state engine");
+                Some(line)
+            }
+            Err(_) => {
+                self.report.note_resume("transkrip");
+                None
+            }
+        }
+    }
+
     /// Save the transcript to the user's config directory (`sessions/latest.json`).
+    /// `state_saved` records whether the engine's state file was written for exactly this
+    /// conversation (issue #101), so a later `/resume` knows it may load it.
     /// Called at exit and before `/clear`; `/resume` brings it back. Returns the
     /// path, or the error that stopped the save.
-    pub fn save_to_disk(&self) -> Result<PathBuf, Error> {
+    pub fn save_to_disk(&self, state_saved: bool) -> Result<PathBuf, Error> {
         let dir = profile::config_dir()?.join("sessions");
         std::fs::create_dir_all(&dir).map_err(|e| Error::Io {
             action: "menyiapkan folder sesi".to_string(),
@@ -215,6 +263,8 @@ impl Session {
                 .unwrap_or(0),
             "model": self.model(),
             "n_ctx": self.info.n_ctx,
+            "state_saved": state_saved,
+            "fingerprint": self.resume_fingerprint(),
             "messages": messages,
         });
         let body = serde_json::to_string(&doc).map_err(|e| Error::Io {
@@ -268,6 +318,11 @@ impl Session {
         }
         self.messages = messages;
         self.estimator = TokenEstimator::new();
+        self.state_saved = doc
+            .get("state_saved")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        self.saved_fingerprint = doc.get("fingerprint").and_then(serde_json::Value::as_u64);
         Ok(count)
     }
 

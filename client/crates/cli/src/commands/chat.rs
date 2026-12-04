@@ -20,6 +20,8 @@ pub struct Options {
     pub temperature: f32,
     pub max_tokens: u32,
     pub reuse_cache: bool,
+    /// Load `sessions/latest.json` (and the engine state when it matches) at start (issue #101).
+    pub resume: bool,
 }
 
 impl Default for Options {
@@ -28,6 +30,7 @@ impl Default for Options {
             temperature: 0.7,
             max_tokens: 4096,
             reuse_cache: true,
+            resume: false,
         }
     }
 }
@@ -125,6 +128,39 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
     session.seed_system_prompt().await;
     session.report.start_clock();
 
+    if options.resume {
+        match session.load_from_disk() {
+            Ok(count) => match session.try_resume_state().await {
+                Some(line) => {
+                    println!("{}", ui::silk_dim(&format!("sesi dimuat: {count} pesan")));
+                    println!("{}", ui::silk_dim(&line));
+                    println!(
+                        "{}",
+                        ui::silk_dim(
+                            "resume via state engine — giliran berikutnya tanpa prefill ulang"
+                        )
+                    );
+                }
+                None => {
+                    let wait = session
+                        .prefill_estimate_seconds()
+                        .map(|s| format!(", estimasi prefill ulang ~{s} s"))
+                        .unwrap_or_default();
+                    println!(
+                        "{}",
+                        ui::silk_dim(&format!(
+                            "sesi dimuat: {count} pesan{wait} (resume via transkrip)"
+                        ))
+                    );
+                }
+            },
+            Err(e) => {
+                println!("{}", ui::fault(&format!("resume gagal: {e}")));
+                println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+            }
+        }
+    }
+
     let info = session.info.clone();
     println!(
         "{}",
@@ -160,7 +196,34 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
             continue;
         }
         if input == "/quit" || input == "/exit" {
-            match session.save_to_disk() {
+            // State save on exit (issue #101): bounded; the transcript alone is the fallback.
+            let state_saved = if session.messages.is_empty() {
+                false
+            } else {
+                match tokio::time::timeout(
+                    std::time::Duration::from_secs(60),
+                    session.client.save_state(),
+                )
+                .await
+                {
+                    Ok(Ok(line)) => {
+                        println!("{}", ui::silk_dim(&line));
+                        true
+                    }
+                    Ok(Err(e)) => {
+                        println!("{}", ui::fault(&format!("state tidak disimpan: {e}")));
+                        false
+                    }
+                    Err(_) => {
+                        println!(
+                            "{}",
+                            ui::silk_dim("state tidak selesai dalam 60 s — cukup transkrip")
+                        );
+                        false
+                    }
+                }
+            };
+            match session.save_to_disk(state_saved) {
                 Ok(path) => println!(
                     "{}",
                     ui::silk_dim(&format!("sesi disimpan ke {}", path.display()))
@@ -175,14 +238,28 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
         if input == "/resume" {
             match session.load_from_disk() {
                 Ok(count) => {
-                    let wait = session
-                        .prefill_estimate_seconds()
-                        .map(|s| format!(", estimasi prefill ulang ~{s} s"))
-                        .unwrap_or_default();
-                    println!(
-                        "{}",
-                        ui::silk_dim(&format!("sesi dimuat: {count} pesan{wait}"))
-                    );
+                    match session.try_resume_state().await {
+                        Some(line) => {
+                            println!("{}", ui::silk_dim(&format!("sesi dimuat: {count} pesan")));
+                            println!("{}", ui::silk_dim(&line));
+                            println!(
+                            "{}",
+                            ui::silk_dim("resume via state engine — giliran berikutnya tanpa prefill ulang")
+                        );
+                        }
+                        None => {
+                            let wait = session
+                                .prefill_estimate_seconds()
+                                .map(|s| format!(", estimasi prefill ulang ~{s} s"))
+                                .unwrap_or_default();
+                            println!(
+                                "{}",
+                                ui::silk_dim(&format!(
+                                    "sesi dimuat: {count} pesan{wait} (resume via transkrip)"
+                                ))
+                            );
+                        }
+                    }
                 }
                 Err(e) => {
                     println!("{}", ui::fault(&format!("resume gagal: {e}")));
