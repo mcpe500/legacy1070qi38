@@ -284,6 +284,25 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
             reply_order.pop_front();
         }
     };
+    // Issue #101: the state file keeps the replies, so a resumed engine repeats the same tokens. The map of the
+    // server and the copy of the generator are the same list in two shapes.
+    auto replies_to_records = [&]() {
+        std::vector<ReplyRecord> out;
+        std::lock_guard<std::mutex> lk(reply_mtx);
+        out.reserve(replies.size());
+        for (const auto & kv : replies) out.push_back(ReplyRecord{kv.second.thinking, kv.first, kv.second.ids});
+        return out;
+    };
+    auto restore_replies = [&]() {
+        std::lock_guard<std::mutex> lk(reply_mtx);
+        replies.clear();
+        reply_order.clear();
+        for (const ReplyRecord & r : gen.replies()) {
+            if (!replies.count(r.text)) reply_order.push_back(r.text);
+            replies[r.text] = ReplyIds{r.thinking, r.ids};
+        }
+    };
+    restore_replies();   // a state loaded at startup (--state-load) brings its replies with it
     // The ids of a reply and the text they decode to. When a stop string cut the reply, the text is not the text of
     // those ids: the reply is then not remembered, and the next turn renders it as text again.
     auto reply_tokens = [&](const GenStats & st, bool closed) {
@@ -410,6 +429,7 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
     // Writes the model state (cached tokens + KV + recurrent state) to the --state-save path given at startup.
     auto save_now = [&]() -> json {
         const auto t0 = Clock::now();
+        gen.set_replies(replies_to_records());   // the replies travel with the state (issue #101)
         const size_t b = gen.save_state(opt.state_save);
         const double s = secs(t0, Clock::now());
         std::fprintf(stderr, "state-save: %zu tokens, %.1f MiB in %.2f s to %s\n", gen.cached_tokens(), static_cast<double>(b) / 1048576.0, s,
@@ -444,6 +464,7 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         try {
             const auto t0 = Clock::now();
             const size_t b = gen.load_state(path);
+            restore_replies();   // the state brings the replies of the session with it (issue #101)
             const double s = secs(t0, Clock::now());
             std::fprintf(stderr, "state-load: %zu tokens, %.1f MiB in %.2f s from %s\n", gen.cached_tokens(),
                          static_cast<double>(b) / 1048576.0, s, path.c_str());
