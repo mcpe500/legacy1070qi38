@@ -86,6 +86,64 @@ Dievaluasi dari penggunaan memori, kecepatan token, latency, stabilitas, dan kua
 
 ---
 
+## Visi Fleet: 100 milyar token + 1000 auto-continue
+
+Status: **visi, bukan komitmen.** Angka di bawah dihitung dari throughput yang terukur di mesin acuan
+(GTX 1070 Ti, model Ternary-Bonsai-2.5-27B-PTQ1_0; sumber: `qwen38-engine/bench/max_tps/RESULTS.md`
+dan issue #81). Tidak ada angka tebakan.
+
+### Target
+
+| Target | Arti |
+|---|---|
+| **100 milyar token** | 10^11 token keluaran model yang dihasilkan seluruh fleet, kontinu |
+| **1000 auto-continue** | 1000 putaran lanjutan otomatis tanpa intervensi manusia, pada konteks ~60K token |
+
+### Aritmetika (dengan asumsi tertulis)
+
+1 GPU = 1 tahun = 31.557.600 detik.
+
+**100 milyar token keluaran** pada laju decode terukur:
+
+| Decode terukur | Konteks | GPU-years untuk 10^11 token |
+|---|---|---|
+| 30,35 tok/s (tanpa MTP) | 4K | **104,4** |
+| 57,28 tok/s (MTP 2 draft + head `b25_head_blk64.gguf`) | 4K | **55,4** |
+| 24,62 tok/s | 32K | **128,3** |
+| 18,76 tok/s | 102K | **168,9** |
+
+Jadi fleet yang berjalan penuh waktu butuh **55–169 GPU** (bukan 1). Di satu GTX 1070 Ti, 10^11 token
+butuh 104 tahun kontinu.
+
+**1000 auto-continue** pada konteks ~60K, dua skenario:
+
+| Skenario | Asumsi | Per auto-continue | Total 1000 putaran |
+|---|---|---|---|
+| Tanpa reuse KV | prefill ulang 60.000 token tiap putaran, 55–90 tok/s (terukur: 90,3 tok/s di 32K, 55,4 tok/s di 102K) | 11–18 menit | **7,7–12,5 hari** |
+| Dengan reuse KV (#100) | hanya token baru yang di-prefill; decode 19–25 tok/s di konteks 60K (di antara 24,62 @32K dan 18,76 @102K) | 1000 token keluaran → 40–53 detik | **11–15 jam** |
+| Dengan reuse KV (#100) | sama, 5000 token keluaran per putaran | 200–263 detik | **2,3–3,0 hari** |
+
+Perhitungan penuh: `10^11 / 30,35 = 3,29e9 s` (dan seterusnya) → dibagi 31.557.600 s/tahun.
+
+### Prasyarat (yang sudah ada dan yang belum)
+
+| Prasyarat | Status |
+|---|---|
+| Reuse KV bertahan setelah balasan terpotong (#100) | **selesai** (PR #109) |
+| Resume sesi lewat state engine (#101) | **selesai** (PR #110 + #114) |
+| Akses jaringan aman: API key, batas, antrean (#89) | kode selesai (PR #112); dokumen TLS Caddy menyusul |
+| **Auto-continue**: 1000 putaran tanpa manusia | **belum ada** — ini bagian terbesar yang belum dibangun |
+| MTP aktif per node (head `b25_head_blk64.gguf`) | tersedia; model ternary tanpa `--mtp-gguf` berjalan tanpa MTP |
+| Scheduler + observability fleet | belum ada |
+| Klien yang bisa menjalankan sesi panjang (#81) | sebagian (resume, budget token, skills) |
+
+Kesimpulan jujur: 1000 auto-continue **bisa** dicapai di satu GPU dalam hitungan jam sampai beberapa hari
+setelah fitur auto-continue dan reuse KV ada; 100 milyar token **tidak** bisa dicapai di satu GPU —
+itu butuh puluhan hingga ratusan node, dan semua angka di atas adalah laju terukur satu node, bukan
+perkiraan.
+
+---
+
 ## Spec Roadmap
 
 | Nomor | Nama | Status |

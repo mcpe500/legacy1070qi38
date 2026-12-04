@@ -139,6 +139,28 @@ log mentah di release [`evidence-2026-11-30`](https://github.com/mcpe500/legacy1
 transkrip pengukuran klien dan buku besar kriteria: [issue #81](https://github.com/mcpe500/legacy1070qi38/issues/81).
 Angka yang belum terbukti ditulis apa adanya di halaman itu; tidak ada angka rekaan di README ini.
 
+## Visi fleet
+
+Target skala yang sedang dikejar: **100 milyar token** (10^11 token keluaran) dan **1000 auto-continue**
+(1000 putaran lanjutan otomatis tanpa manusia, konteks ~60K token). Status: visi, bukan komitmen.
+
+Aritmetika dari laju terukur di mesin acuan (sumber: `qwen38-engine/bench/max_tps/RESULTS.md`):
+
+| Skenario | Hasil hitung |
+|---|---|
+| 10^11 token @ 30,35 tok/s (tanpa MTP, konteks 4K) | **104,4 GPU-years** |
+| 10^11 token @ 57,28 tok/s (MTP 2 draft, model + head `b25_head_blk64.gguf`) | **55,4 GPU-years** |
+| 10^11 token @ 18,76 tok/s (konteks 102K) | **168,9 GPU-years** |
+| 1000 auto-continue @ konteks 60K, prefill ulang tiap putaran | **7,7–12,5 hari** |
+| 1000 auto-continue @ konteks 60K, dengan reuse KV (#100), 1000 token keluaran per putaran | **11–15 jam** |
+| 1000 auto-continue @ konteks 60K, dengan reuse KV (#100), 5000 token keluaran per putaran | **2,3–3,0 hari** |
+
+Jadi 100 milyar token butuh **55–169 GPU** berjalan penuh waktu; di satu GTX 1070 Ti butuh 104 tahun
+kontinu. 1000 auto-continue masuk hitungan jam–hari **setelah** fitur auto-continue ada — bagian itu
+belum dibangun. Prasyarat yang sudah selesai: reuse KV setelah balasan terpotong (#100), resume lewat
+state engine (#101), akses jaringan dengan API key (#89). Rincian, asumsi, dan langkah yang belum:
+[`spec/specs/SPEC-000-project-charter.md`](spec/specs/SPEC-000-project-charter.md), bagian "Visi Fleet".
+
 ## Peta repo
 
 ```text
