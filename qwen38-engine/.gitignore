@@ -30,3 +30,7 @@ bench/max_tps/results/*.clk
 *.log
 *.log.server
 *.err
+
+# raw per-run results of the Inkling 2 Mini campaign stay out of the tree; archived in release/tag
+# data-inkling2-mini-2026-11-30 (the scripts still write them here locally)
+bench/inkling2_mini/results/
