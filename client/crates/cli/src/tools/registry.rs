@@ -83,7 +83,7 @@ pub fn execute(name: &str, args: &Value, ctx: &Ctx) -> ToolResult {
         "git_status" => git_status(ctx),
         "git_diff" => git_diff(args, ctx),
         "skill" => load_skill(args, ctx),
-        _ => ToolResult::fail(format!("tool {name} tidak ada.")),
+        _ => ToolResult::fail(format!("tool {name} is missing.")),
     };
     tracing::debug!("tool {name} took {:?}", started.elapsed());
     result
@@ -95,8 +95,7 @@ pub async fn execute_with_mcp(name: &str, args: &Value, ctx: &Ctx) -> ToolResult
     if mcp::McpManager::is_mcp_tool(name) {
         let Some(manager) = &ctx.mcp else {
             return ToolResult::fail(format!(
-                "tool {name} perlu server MCP, tapi tidak ada mcp.json yang terbaca. \
-                 Setujuannya: buat mcp.json di folder kerja ini, lalu mulai sesi baru."
+                "Tool {name} requires an MCP server, but no mcp.json could be read. Add mcp.json to this workspace and start a new session."
             ));
         };
         return match manager.call(name, args).await {
@@ -108,8 +107,7 @@ pub async fn execute_with_mcp(name: &str, args: &Value, ctx: &Ctx) -> ToolResult
                 }
             }
             Err(why) => ToolResult::fail(format!(
-                "panggilan MCP {name} gagal: {why}. Setujuannya: cek `qwen38-client doctor`, \
-                 lalu ulangi tool yang sama."
+                "MCP call {name} failed: {why}. Run `qwen38-client doctor`, then retry."
             )),
         };
     }
@@ -118,20 +116,20 @@ pub async fn execute_with_mcp(name: &str, args: &Value, ctx: &Ctx) -> ToolResult
 
 fn read_file(args: &Value, ctx: &Ctx) -> ToolResult {
     let Some(path) = s(args, "path") else {
-        return ToolResult::fail("read_file butuh path.");
+        return ToolResult::fail("read_file needs path.");
     };
     let full = resolve(&ctx.workdir, path);
     let text = match std::fs::read_to_string(&full) {
         Ok(t) => t,
         Err(e) => {
             return ToolResult::fail(format!(
-                "tidak bisa baca {}: {e}. Setujuannya: periksa path dengan glob dulu.",
+                "Cannot read {}: {e}. Check the path with glob first.",
                 full.display()
             ))
         }
     };
     if text.contains('\u{0}') {
-        return ToolResult::fail(format!("{} bukan berkas teks.", full.display()));
+        return ToolResult::fail(format!("{} is not a text file.", full.display()));
     }
     let lines: Vec<&str> = text.lines().collect();
     let offset = u(args, "offset").unwrap_or(1).saturating_sub(1);
@@ -148,7 +146,7 @@ fn read_file(args: &Value, ctx: &Ctx) -> ToolResult {
     let body = window.join("\n");
     let shown_end = (offset + window.len()).min(lines.len());
     let mut header = format!(
-        "{} ({} baris; menampilkan {}..{})",
+        "{} ({} lines; showing {}–{})",
         full.display(),
         lines.len(),
         offset + 1,
@@ -156,59 +154,58 @@ fn read_file(args: &Value, ctx: &Ctx) -> ToolResult {
     );
     if lines.len() > offset + window.len() {
         header.push_str(&format!(
-            " — sisa {} baris, pakai offset/limit",
+            " — {} lines remaining; use offset/limit",
             lines.len() - shown_end
         ));
     }
     if body.is_empty() {
-        header.push_str(" — rentang kosong");
+        header.push_str(" — empty range");
     }
     ToolResult::ok(format!("{header}\n{body}"))
 }
 
 fn write_file(args: &Value, ctx: &Ctx) -> ToolResult {
     let (Some(path), Some(content)) = (s(args, "path"), s(args, "content")) else {
-        return ToolResult::fail("write_file butuh path dan content.");
+        return ToolResult::fail("write_file needs path and content.");
     };
     let full = resolve(&ctx.workdir, path);
     if let Some(parent) = full.parent() {
         if let Err(e) = std::fs::create_dir_all(parent) {
-            return ToolResult::fail(format!("tidak bisa buat folder {}: {e}", parent.display()));
+            return ToolResult::fail(format!("cannot create folder {}: {e}", parent.display()));
         }
     }
     match std::fs::write(&full, content) {
         Ok(()) => ToolResult::ok(format!(
-            "tulis {} ({} byte, {} baris)",
+            "Wrote {} ({} bytes, {} lines)",
             full.display(),
             content.len(),
             content.lines().count()
         )),
-        Err(e) => ToolResult::fail(format!("tidak bisa tulis {}: {e}", full.display())),
+        Err(e) => ToolResult::fail(format!("cannot write {}: {e}", full.display())),
     }
 }
 
 fn edit_file(args: &Value, ctx: &Ctx) -> ToolResult {
     let (Some(path), Some(new_text)) = (s(args, "path"), s(args, "new_text")) else {
-        return ToolResult::fail("edit_file butuh path dan new_text.");
+        return ToolResult::fail("edit_file needs path and new_text.");
     };
     let start = match u(args, "start_line") {
         Some(n) if n >= 1 => n,
-        _ => return ToolResult::fail("edit_file butuh start_line (1-based)."),
+        _ => return ToolResult::fail("edit_file requires start_line (1-based)."),
     };
     let end = u(args, "end_line").unwrap_or(start);
     if end < start {
-        return ToolResult::fail("end_line lebih kecil dari start_line.");
+        return ToolResult::fail("end_line is smaller than start_line.");
     }
     let full = resolve(&ctx.workdir, path);
     let old = match std::fs::read_to_string(&full) {
         Ok(t) => t,
-        Err(e) => return ToolResult::fail(format!("tidak bisa baca {}: {e}", full.display())),
+        Err(e) => return ToolResult::fail(format!("cannot read {}: {e}", full.display())),
     };
     let lines: Vec<&str> = old.lines().collect();
     if start > lines.len() || end > lines.len() {
         return ToolResult::fail(format!(
-            "rentang {start}..{end} di luar berkas ({} baris). Setujuannya: baca ulang lalu \
-             pilih rentang yang ada.",
+            "Range {start}..{end} is outside the file ({} lines). Read the file again and choose a valid range.",
             lines.len()
         ));
     }
@@ -226,12 +223,12 @@ fn edit_file(args: &Value, ctx: &Ctx) -> ToolResult {
     let preview = edit_preview(&full, start, end, new_text);
     match std::fs::write(&full, &payload) {
         Ok(()) => ToolResult::ok(format!(
-            "edit {} baris {}..{}\n{preview}",
+            "Edited {} lines {}..{}\n{preview}",
             full.display(),
             start,
             end
         )),
-        Err(e) => ToolResult::fail(format!("tidak bisa tulis {}: {e}", full.display())),
+        Err(e) => ToolResult::fail(format!("cannot write {}: {e}", full.display())),
     }
 }
 
@@ -239,12 +236,12 @@ fn edit_file(args: &Value, ctx: &Ctx) -> ToolResult {
 /// changes, with real before/after lines.
 pub fn edit_preview(path: &Path, start: usize, end: usize, new_text: &str) -> String {
     let Ok(old) = std::fs::read_to_string(path) else {
-        return format!("(berkas baru: {})", path.display());
+        return format!("(new file: {})", path.display());
     };
     let lines: Vec<&str> = old.lines().collect();
     if start > lines.len() || end > lines.len() || end < start {
         return format!(
-            "(rentang {start}..{end} di luar berkas, {} baris)",
+            "(range {start}..{end} is outside the file, {} lines)",
             lines.len()
         );
     }
@@ -287,11 +284,11 @@ pub fn diff_text(before: &str, after: &str) -> String {
 /// in the system prompt; only the used skill pays its tokens.
 fn load_skill(args: &Value, ctx: &Ctx) -> ToolResult {
     let Some(name) = s(args, "name") else {
-        return ToolResult::fail("skill butuh name.");
+        return ToolResult::fail("skill needs a name.");
     };
     match skills::find(&ctx.skills, name) {
         Some(skill) => ToolResult::ok(format!(
-            "--- skill {} (dari {}) ---\n{}",
+            "--- skill {} (from {}) ---\n{}",
             skill.name,
             skill.path.display(),
             skills::body(skill)
@@ -299,8 +296,7 @@ fn load_skill(args: &Value, ctx: &Ctx) -> ToolResult {
         None => {
             let names: Vec<&str> = ctx.skills.iter().map(|s| s.name.as_str()).collect();
             ToolResult::fail(format!(
-                "skill {name} tidak ada. Setujuannya: pakai salah satu dari [{}], atau /skills \
-                 untuk daftar lengkap.",
+                "Skill {name} not found. Choose from [{}], or run /skills for the full list.",
                 names.join(", ")
             ))
         }
@@ -309,7 +305,7 @@ fn load_skill(args: &Value, ctx: &Ctx) -> ToolResult {
 
 fn glob_files(args: &Value, ctx: &Ctx) -> ToolResult {
     let Some(pattern) = s(args, "pattern") else {
-        return ToolResult::fail("glob butuh pattern.");
+        return ToolResult::fail("glob needs pattern.");
     };
     let pattern = if Path::new(pattern).is_absolute() {
         pattern.to_string()
@@ -326,23 +322,23 @@ fn glob_files(args: &Value, ctx: &Ctx) -> ToolResult {
                 hits.push(entry.to_string_lossy().to_string());
             }
         }
-        Err(e) => return ToolResult::fail(format!("pola glob tidak sah: {e}")),
+        Err(e) => return ToolResult::fail(format!("invalid glob pattern: {e}")),
     }
     if hits.is_empty() {
-        return ToolResult::ok(format!("tidak ada yang cocok {pattern}"));
+        return ToolResult::ok(format!("No matches for {pattern}"));
     }
     hits.sort();
     let list = hits.join("\n");
-    ToolResult::ok(format!("{} hasil:\n{list}", hits.len()))
+    ToolResult::ok(format!("{} results:\n{list}", hits.len()))
 }
 
 fn grep_files(args: &Value, ctx: &Ctx) -> ToolResult {
     let Some(pattern) = s(args, "pattern") else {
-        return ToolResult::fail("grep butuh pattern.");
+        return ToolResult::fail("grep needs patterns.");
     };
     let re = match Regex::new(pattern) {
         Ok(r) => r,
-        Err(e) => return ToolResult::fail(format!("regex tidak sah: {e}")),
+        Err(e) => return ToolResult::fail(format!("invalid regex: {e}")),
     };
     let root = s(args, "path")
         .map(|p| resolve(&ctx.workdir, p))
@@ -366,23 +362,20 @@ fn grep_files(args: &Value, ctx: &Ctx) -> ToolResult {
         }
     });
     if hits.is_empty() {
-        return ToolResult::ok(format!(
-            "tidak ada yang cocok {pattern} di {}",
-            root.display()
-        ));
+        return ToolResult::ok(format!("No matches for {pattern} in {}", root.display()));
     }
     let mut out = hits.join("\n");
     if hits.len() >= MAX_SEARCH_HITS {
         out.push_str(&format!(
-            "\n... berhenti di {MAX_SEARCH_HITS} hasil, perketat pola"
+            "\n… stopped at {MAX_SEARCH_HITS} results; narrow the pattern"
         ));
     }
-    ToolResult::ok(format!("{} hasil:\n{out}", hits.len()))
+    ToolResult::ok(format!("{} results:\n{out}", hits.len()))
 }
 
 fn run_command(args: &Value, ctx: &Ctx) -> ToolResult {
     let Some(command) = s(args, "command") else {
-        return ToolResult::fail("run_command butuh command.");
+        return ToolResult::fail("run_command requires command.");
     };
     let timeout_s = u(args, "timeout_s").unwrap_or(120).min(600);
     let shell = if cfg!(windows) { "cmd" } else { "sh" };
@@ -404,16 +397,16 @@ fn run_command(args: &Value, ctx: &Ctx) -> ToolResult {
             let status = if out.status.success() {
                 "sukses"
             } else {
-                "gagal"
+                "failed"
             };
             let handle_note = handle
-                .map(|h| format!(" — isi lengkap: {h}"))
+                .map(|h| format!(" — full output: {h}"))
                 .unwrap_or_default();
             ToolResult::ok(format!(
-                "perintah {status} (kode {code}, batas {timeout_s}s){handle_note}\n{text}"
+                "Command {status} (exit {code}, timeout {timeout_s}s){handle_note}\n{text}"
             ))
         }
-        Err(e) => ToolResult::fail(format!("tidak bisa jalankan perintah: {e}")),
+        Err(e) => ToolResult::fail(format!("cannot execute command: {e}")),
     }
 }
 
@@ -436,12 +429,12 @@ fn git(workdir: &Path, args: &[&str]) -> ToolResult {
         Ok(out) => {
             let text = String::from_utf8_lossy(&out.stdout).to_string();
             if text.trim().is_empty() {
-                ToolResult::ok("(tidak ada keluarannya)")
+                ToolResult::ok("(no output)")
             } else {
                 ToolResult::ok(text)
             }
         }
-        Err(e) => ToolResult::fail(format!("git tidak bisa dijalankan: {e}")),
+        Err(e) => ToolResult::fail(format!("git could not be started: {e}")),
     }
 }
 
@@ -579,7 +572,7 @@ mod tests {
             &c,
         );
         assert!(page.text.contains("2: dua"), "{}", page.text);
-        assert!(page.text.contains("sisa 1 baris"), "{}", page.text);
+        assert!(page.text.contains("1 lines remaining"), "{}", page.text);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -643,7 +636,7 @@ mod tests {
         let ok = execute("run_command", &json!({"command":"echo hai"}), &c);
         assert!(ok.ok && ok.text.contains("hai"), "{}", ok.text);
         let bad = execute("run_command", &json!({"command":"exit 3"}), &c);
-        assert!(bad.text.contains("kode 3"), "{}", bad.text);
+        assert!(bad.text.contains("exit 3"), "{}", bad.text);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -84,7 +84,7 @@ impl Session {
             return;
         }
         tracing::info!(
-            "mcp: {} server dari {}",
+            "MCP: {} servers from {}",
             config.servers.len(),
             config
                 .source
@@ -114,12 +114,12 @@ impl Session {
         prompt.push_str(&crate::skills::index_block(&self.skills));
         prompt.push_str(&self.mcp_prompt_block().await);
         if !self.memory.is_empty() {
-            prompt.push_str("\nInstruksi proyek (di bawah ini mengatur gaya jawaban).\n");
+            prompt.push_str("\nProject instructions (these govern how to respond).\n");
             prompt.push_str(self.memory.text.trim());
             prompt.push('\n');
             if self.memory.cut {
                 prompt.push_str(&format!(
-                    "Catatan: instruksi proyek dipotong pada {} token.\n",
+                    "Note: Project instructions were truncated at {} tokens.\n",
                     crate::memory::MEMORY_BUDGET_TOKENS
                 ));
             }
@@ -223,16 +223,16 @@ impl Session {
             || self.messages.is_empty()
             || self.saved_fingerprint != Some(self.resume_fingerprint())
         {
-            self.report.note_resume("transkrip");
+            self.report.note_resume("transcript");
             return None;
         }
         match self.client.load_state().await {
             Ok(line) => {
-                self.report.note_resume("state engine");
+                self.report.note_resume("engine state");
                 Some(line)
             }
             Err(_) => {
-                self.report.note_resume("transkrip");
+                self.report.note_resume("transcript");
                 None
             }
         }
@@ -246,7 +246,7 @@ impl Session {
     pub fn save_to_disk(&self, state_saved: bool) -> Result<PathBuf, Error> {
         let dir = profile::config_dir()?.join("sessions");
         std::fs::create_dir_all(&dir).map_err(|e| Error::Io {
-            action: "menyiapkan folder sesi".to_string(),
+            action: "prepare session directory".to_string(),
             path: dir.display().to_string(),
             cause: e.to_string(),
         })?;
@@ -268,12 +268,12 @@ impl Session {
             "messages": messages,
         });
         let body = serde_json::to_string(&doc).map_err(|e| Error::Io {
-            action: "menyusun sesi".to_string(),
+            action: "serialize session".to_string(),
             path: path.display().to_string(),
             cause: e.to_string(),
         })?;
         std::fs::write(&path, body).map_err(|e| Error::Io {
-            action: "menulis sesi".to_string(),
+            action: "write session".to_string(),
             path: path.display().to_string(),
             cause: e.to_string(),
         })?;
@@ -286,12 +286,12 @@ impl Session {
     pub fn load_from_disk(&mut self) -> Result<usize, Error> {
         let path = profile::config_dir()?.join("sessions").join("latest.json");
         let text = std::fs::read_to_string(&path).map_err(|e| Error::Io {
-            action: "membaca sesi tersimpan".to_string(),
+            action: "read saved session".to_string(),
             path: path.display().to_string(),
             cause: e.to_string(),
         })?;
         let doc: serde_json::Value = serde_json::from_str(&text).map_err(|e| Error::Io {
-            action: "membaca sesi tersimpan".to_string(),
+            action: "read saved session".to_string(),
             path: path.display().to_string(),
             cause: e.to_string(),
         })?;
@@ -311,9 +311,9 @@ impl Session {
         let count = messages.len();
         if count == 0 {
             return Err(Error::Io {
-                action: "memuat sesi".to_string(),
+                action: "load session".to_string(),
                 path: path.display().to_string(),
-                cause: "berkas tidak berisi pesan".to_string(),
+                cause: "file contains no messages".to_string(),
             });
         }
         self.messages = messages;
@@ -368,10 +368,10 @@ impl Session {
         let margin = total.map(crate::context::reply_margin).unwrap_or(0);
         let used = system + rest;
         let mut out = vec![
-            format!("prompt sistem (tool, skill, memori, MCP) {system} token"),
-            format!("riwayat giliran {rest} token"),
-            format!("cadangan jawaban {margin} token"),
-            format!("dipakai {used} token"),
+            format!("system prompt (tools, skills, memory, MCP): {system} tokens"),
+            format!("conversation history: {rest} tokens"),
+            format!("reply allowance: {margin} tokens"),
+            format!("{used} tokens used"),
         ];
         if let Some(line) = self.attachment_note() {
             out.insert(1, line);
@@ -379,15 +379,17 @@ impl Session {
         match total {
             Some(total) => {
                 let left = total.saturating_sub((used + margin) as u64);
-                out.push(format!("sisa {left} token dari {total}"));
+                out.push(format!("{left} of {total} tokens remaining"));
                 let now = format!("{:.0}%", self.budget().pct());
                 out.push(format!(
-                    "kompaksi di {}% → {}% ({now} token dipakai sekarang)",
+                    "compaction threshold: {}% → {}% ({now} tokens used)",
                     crate::context::COMPACT_AT_PCT,
                     crate::context::COMPACT_TARGET_PCT
                 ));
             }
-            None => out.push("server tidak menyebut n_ctx; anggaran memakai estimasi".to_string()),
+            None => out.push(
+                "The server did not report n_ctx; the context budget is estimated".to_string(),
+            ),
         }
         out
     }
@@ -408,12 +410,12 @@ impl Session {
             .map(|a| a.label.clone())
             .collect();
         Some(format!(
-            "lampiran sesi: {} berkas, {}, terakhir {}{}",
+            "Session attachments: {} files, {}, last {}{}",
             self.attachments.len(),
             crate::attach::fit_bytes(bytes),
             labels.join(" "),
             if clipped > 0 {
-                format!(" ({clipped} dipotong)")
+                format!(" ({clipped} truncated)")
             } else {
                 String::new()
             }

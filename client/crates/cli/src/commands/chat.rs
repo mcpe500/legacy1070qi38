@@ -60,7 +60,7 @@ pub async fn session_for_tui(options: &Options) -> Result<Session, i32> {
                     apply_options(&mut session, options);
                     Ok(session)
                 }
-                Err(e) => Err(fail(&format!("URL tidak dipakai: {e}"), &e.next_step())),
+                Err(e) => Err(fail(&format!("Invalid server URL: {e}"), &e.next_step())),
             }
         }
     }
@@ -80,7 +80,9 @@ fn apply_options(session: &mut Session, options: &Options) {
 async fn ask_url_plain() -> String {
     println!(
         "{}",
-        ui::silk_dim("Belum ada server. Tempel URL engine (contoh http://192.168.1.10:8080):")
+        ui::silk_dim(
+            "No server configured. Paste the engine URL (for example, http://192.168.1.10:8080):"
+        )
     );
     let mut line_editor = reedline::Reedline::create();
     match line_editor.read_line(&reedline::DefaultPrompt::default()) {
@@ -94,7 +96,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
     let mut session = match first_url {
         Some(url) => match Session::connect(&url, None).await {
             Ok(s) => s,
-            Err(e) => return fail(&format!("URL tidak dipakai: {e}"), &e.next_step()),
+            Err(e) => return fail(&format!("Invalid server URL: {e}"), &e.next_step()),
         },
         None => match Session::from_saved_profile().await {
             Ok(s) => s,
@@ -102,8 +104,8 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
                 let url = ask_url_plain().await;
                 if url.is_empty() {
                     return fail(
-                        "URL kosong",
-                        "Tempel URL engine saat diminta, contoh http://192.168.1.10:8080.",
+                        "Empty URL",
+                        "Paste the engine URL when prompted, example http://192.168.1.10:8080.",
                     );
                 }
                 match Session::connect(&url, None).await {
@@ -114,11 +116,11 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
                         };
                         println!(
                             "{}",
-                            ui::silk_dim(&format!("server disimpan di {}", path.display()))
+                            ui::silk_dim(&format!("Server profile saved to {}", path.display()))
                         );
                         s
                     }
-                    Err(e) => return fail(&format!("URL tidak dipakai: {e}"), &e.next_step()),
+                    Err(e) => return fail(&format!("Invalid server URL: {e}"), &e.next_step()),
                 }
             }
         },
@@ -132,31 +134,32 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
         match session.load_from_disk() {
             Ok(count) => match session.try_resume_state().await {
                 Some(line) => {
-                    println!("{}", ui::silk_dim(&format!("sesi dimuat: {count} pesan")));
+                    println!(
+                        "{}",
+                        ui::silk_dim(&format!("Session loaded: {count} messages"))
+                    );
                     println!("{}", ui::silk_dim(&line));
                     println!(
                         "{}",
-                        ui::silk_dim(
-                            "resume via state engine — giliran berikutnya tanpa prefill ulang"
-                        )
+                        ui::silk_dim("Resumed from engine state — no re-prefill on the next turn")
                     );
                 }
                 None => {
                     let wait = session
                         .prefill_estimate_seconds()
-                        .map(|s| format!(", estimasi prefill ulang ~{s} s"))
+                        .map(|s| format!(", estimated prefill ~{s} s"))
                         .unwrap_or_default();
                     println!(
                         "{}",
                         ui::silk_dim(&format!(
-                            "sesi dimuat: {count} pesan{wait} (resume via transkrip)"
+                            "Session loaded: {count} messages{wait} (resumed from transcript)"
                         ))
                     );
                 }
             },
             Err(e) => {
-                println!("{}", ui::fault(&format!("resume gagal: {e}")));
-                println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+                println!("{}", ui::fault(&format!("resume failed: {e}")));
+                println!("{}", ui::silk_dim(&format!("Next step: {}", e.next_step())));
             }
         }
     }
@@ -165,7 +168,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
     println!(
         "{}",
         ui::silk_dim(&format!(
-            "server {} · model {} · konteks {} token · /quit keluar · /permission ask|auto|read-only",
+            "server {} · model {} · context {} tokens · /quit to exit · /permission ask|auto|read-only",
             session.client.base_url(),
             info.model.clone().unwrap_or_else(|| "-".to_string()),
             info.n_ctx.map(|n| n.to_string()).unwrap_or_else(|| "?".to_string())
@@ -211,13 +214,13 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
                         true
                     }
                     Ok(Err(e)) => {
-                        println!("{}", ui::fault(&format!("state tidak disimpan: {e}")));
+                        println!("{}", ui::fault(&format!("state not saved: {e}")));
                         false
                     }
                     Err(_) => {
                         println!(
                             "{}",
-                            ui::silk_dim("state tidak selesai dalam 60 s — cukup transkrip")
+                            ui::silk_dim("State save exceeded 60 s — saved transcript only")
                         );
                         false
                     }
@@ -226,44 +229,47 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
             match session.save_to_disk(state_saved) {
                 Ok(path) => println!(
                     "{}",
-                    ui::silk_dim(&format!("sesi disimpan ke {}", path.display()))
+                    ui::silk_dim(&format!("Session saved to {}", path.display()))
                 ),
                 Err(_) => println!(
                     "{}",
-                    ui::silk_dim("sesi tidak disimpan (folder konfigurasi tidak bisa ditulis)")
+                    ui::silk_dim("Session not saved: configuration directory is not writable")
                 ),
             }
             break;
         }
         if input == "/resume" {
             match session.load_from_disk() {
-                Ok(count) => {
-                    match session.try_resume_state().await {
-                        Some(line) => {
-                            println!("{}", ui::silk_dim(&format!("sesi dimuat: {count} pesan")));
-                            println!("{}", ui::silk_dim(&line));
-                            println!(
+                Ok(count) => match session.try_resume_state().await {
+                    Some(line) => {
+                        println!(
                             "{}",
-                            ui::silk_dim("resume via state engine — giliran berikutnya tanpa prefill ulang")
+                            ui::silk_dim(&format!("Session loaded: {count} messages"))
                         );
-                        }
-                        None => {
-                            let wait = session
-                                .prefill_estimate_seconds()
-                                .map(|s| format!(", estimasi prefill ulang ~{s} s"))
-                                .unwrap_or_default();
-                            println!(
-                                "{}",
-                                ui::silk_dim(&format!(
-                                    "sesi dimuat: {count} pesan{wait} (resume via transkrip)"
-                                ))
-                            );
-                        }
+                        println!("{}", ui::silk_dim(&line));
+                        println!(
+                            "{}",
+                            ui::silk_dim(
+                                "Resumed from engine state — no re-prefill on the next turn"
+                            )
+                        );
                     }
-                }
+                    None => {
+                        let wait = session
+                            .prefill_estimate_seconds()
+                            .map(|s| format!(", estimated prefill ~{s} s"))
+                            .unwrap_or_default();
+                        println!(
+                            "{}",
+                            ui::silk_dim(&format!(
+                                "Session loaded: {count} messages{wait} (resumed from transcript)"
+                            ))
+                        );
+                    }
+                },
                 Err(e) => {
-                    println!("{}", ui::fault(&format!("resume gagal: {e}")));
-                    println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+                    println!("{}", ui::fault(&format!("resume failed: {e}")));
+                    println!("{}", ui::silk_dim(&format!("Next step: {}", e.next_step())));
                 }
             }
             continue;
@@ -272,7 +278,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
             session.clear();
             session.start_mcp().await;
             session.seed_system_prompt().await;
-            println!("{}", ui::silk_dim("riwayat dibuang"));
+            println!("{}", ui::silk_dim("history discarded"));
             continue;
         }
         if input == "/compact" {
@@ -280,14 +286,13 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
                 Ok(Some(dropped)) => println!(
                     "{}",
                     ui::silk_dim(&format!(
-                        "konteks diringkas ({dropped} token jadi satu ringkasan); giliran \
-                         berikutnya memuat ulang KV dari awal"
+                        "Context compacted ({dropped} tokens replaced by a summary); the next turn rebuilds the KV cache"
                     ))
                 ),
-                Ok(None) => println!("{}", ui::silk_dim("tidak ada yang perlu diringkas")),
+                Ok(None) => println!("{}", ui::silk_dim("Nothing to summarize")),
                 Err(e) => {
-                    println!("{}", ui::fault(&format!("ringkasan gagal: {e}")));
-                    println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+                    println!("{}", ui::fault(&format!("Summarization failed: {e}")));
+                    println!("{}", ui::silk_dim(&format!("Next step: {}", e.next_step())));
                 }
             }
             continue;
@@ -296,7 +301,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
             if session.skills.is_empty() {
                 println!(
                     "{}",
-                    ui::silk_dim("tidak ada skill yang terdaftar di folder ini")
+                    ui::silk_dim("there are no skills listed in this folder")
                 );
             }
             for skill in &session.skills {
@@ -317,10 +322,10 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
             }
             let names = session.mcp.tool_names().await;
             if names.is_empty() {
-                println!("{}", ui::silk_dim("tidak ada tool MCP yang siap dipakai"));
+                println!("{}", ui::silk_dim("there is no MCP tool ready to use"));
             } else {
                 let joined = names.join(", ");
-                println!("{}", ui::silk_dim(&format!("tool MCP siap: {joined}")));
+                println!("{}", ui::silk_dim(&format!("MCP tools ready: {joined}")));
             }
             continue;
         }
@@ -345,23 +350,29 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
             if path.exists() {
                 println!(
                     "{}",
-                    ui::silk_dim(&format!("{} sudah ada; tidak ditimpa", path.display()))
+                    ui::silk_dim(&format!(
+                        "{} already exists; not overwritten",
+                        path.display()
+                    ))
                 );
                 continue;
             }
-            let template = "# Instruksi proyek\n\nTulis aturan untuk agen coding di folder ini:                 gaya kode, cara menjalankan tes, dan apa yang tidak boleh disentuh.\n";
+            let template = "# Project instructions\n\nWrite the rules for the coding agent in this folder: code style, how to run tests, and what not to touch.\n";
             match std::fs::write(&path, template) {
                 Ok(()) => {
                     session.memory = crate::memory::load(&session.workdir);
                     session.seed_system_prompt().await;
                     println!(
                         "{}",
-                        ui::silk_dim(&format!("{} dibuat dan sudah masuk prompt", path.display()))
+                        ui::silk_dim(&format!(
+                            "{} created and added to the prompt",
+                            path.display()
+                        ))
                     );
                 }
                 Err(e) => println!(
                     "{}",
-                    ui::fault(&format!("tidak bisa menulis {}: {e}", path.display()))
+                    ui::fault(&format!("cannot write {}: {e}", path.display()))
                 ),
             }
             continue;
@@ -370,15 +381,18 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
             match session.client.save_state().await {
                 Ok(line) => println!("{}", ui::silk_dim(&line)),
                 Err(e) => {
-                    println!("{}", ui::fault(&format!("simpan state gagal: {e}")));
-                    println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+                    println!("{}", ui::fault(&format!("Could not save state: {e}")));
+                    println!("{}", ui::silk_dim(&format!("Next step: {}", e.next_step())));
                 }
             }
             continue;
         }
         if let Some(mode) = permission_command(input) {
             agent.mode = mode;
-            println!("{}", ui::silk_dim(&format!("mode izin: {}", mode.label())));
+            println!(
+                "{}",
+                ui::silk_dim(&format!("permission mode: {}", mode.label()))
+            );
             continue;
         }
 
@@ -391,7 +405,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
             if command.is_empty() {
                 println!(
                     "{}",
-                    ui::silk_dim("! butuh perintah shell, misalnya !git status")
+                    ui::silk_dim("! requires a shell command, for example !git status")
                 );
                 continue;
             }
@@ -403,7 +417,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
                 }
                 println!(
                     "{}",
-                    ui::silk_dim("perintah keluar bukan nol; tidak dikirim ke model")
+                    ui::silk_dim("command exited nonzero; not sent to the model")
                 );
                 continue;
             }
@@ -417,7 +431,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
                     None => (rest, ""),
                 };
                 if let Some(command) = commands.iter().find(|c| c.name == name) {
-                    echoed.push(format!("perintah /{name} dari {}", command.path.display()));
+                    echoed.push(format!("command /{name} from {}", command.path.display()));
                     line = attach::render(command, args);
                 }
             }
@@ -448,8 +462,8 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
             Ok(s) => s,
             Err(e) => {
                 session.pop_user();
-                println!("{}", ui::fault(&format!("permintaan gagal: {e}")));
-                println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+                println!("{}", ui::fault(&format!("request failed: {e}")));
+                println!("{}", ui::silk_dim(&format!("Next step: {}", e.next_step())));
                 continue;
             }
         };
@@ -461,7 +475,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
                 _ = tokio::signal::ctrl_c() => {
                     cancelled = true;
                     println!();
-                    println!("{}", ui::silk_dim("dibatalkan — sesi tetap jalan, ketik lagi"));
+                    println!("{}", ui::silk_dim("Cancelled — the session is still active"));
                     break;
                 }
                 event = stream.next() => match event {
@@ -503,7 +517,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
                     Some(ChatEvent::Error(msg)) => {
                         println!();
                         println!("{}", ui::fault(&format!("server: {msg}")));
-                        println!("{}", ui::silk_dim("langkah: periksa panjang konteks (qwen38-client doctor), lalu ulangi."));
+                        println!("{}", ui::silk_dim("Next step: check context length with `qwen38-client doctor`, then retry."));
                         break;
                     }
                 }
@@ -521,7 +535,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
         if let Some(s) = &summary {
             let reuse = reuse_pct(s);
             let tail = format!(
-                "{:.1} tok/s · prefill {:.0} token baru dalam {:.1} s · TTFT {:.1} s · kv dipakai ulang {reuse:.0}% · selesai: {}",
+                "{:.1} tok/s · prefilled {:.0} new tokens in {:.1} s · TTFT {:.1} s · KV reuse {reuse:.0}% · finish: {}",
                 s.tok_s,
                 s.fresh_tokens,
                 s.prefill_s,
@@ -547,7 +561,7 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
         loop {
             guard += 1;
             if guard > 12 {
-                println!("{}", ui::silk_dim("terlalu banyak langkah tool — berhenti"));
+                println!("{}", ui::silk_dim("too many tool steps — stop"));
                 break;
             }
             let finish = summary
@@ -602,12 +616,11 @@ pub async fn run(options: Options, first_url: Option<String>) -> i32 {
                 Ok(Some(dropped)) => println!(
                     "{}",
                     ui::silk_dim(&format!(
-                        "konteks diringkas ({dropped} token jadi satu ringkasan); giliran \
-                         berikutnya memuat ulang KV dari awal"
+                        "Context compacted ({dropped} tokens replaced by a summary); the next turn rebuilds the KV cache"
                     ))
                 ),
                 Ok(None) => {}
-                Err(e) => println!("{}", ui::silk_dim(&format!("ringkasan dilewati: {e}"))),
+                Err(e) => println!("{}", ui::silk_dim(&format!("summary skipped: {e}"))),
             }
         }
     }
@@ -692,7 +705,7 @@ async fn run_plain_calls_from(
             println!(
                 "{}",
                 ui::gold(&format!(
-                    "izin {} {} ?",
+                    "Allow {} {}?",
                     planned.call.name,
                     short_args(&planned.call.arguments)
                 ))
@@ -704,7 +717,7 @@ async fn run_plain_calls_from(
             }
             println!(
                 "{}",
-                ui::silk_dim("[y] terima  [n] tolak  [a] terima semua sesi ini")
+                ui::silk_dim("[y] Allow  [n] Deny  [a] Allow all for this session")
             );
             let answer = match line_editor.read_line(&reedline::DefaultPrompt::default()) {
                 Ok(reedline::Signal::Success(line)) => line.trim().to_lowercase(),
@@ -716,7 +729,7 @@ async fn run_plain_calls_from(
                 _ => {
                     session.push_tool_result(agent::denial_message("denied by the user"));
                     session.report.note_denial();
-                    println!("{}", ui::silk_dim("ditolak"));
+                    println!("{}", ui::silk_dim("rejected"));
                     index += 1;
                     continue;
                 }
@@ -735,9 +748,9 @@ async fn run_plain_calls_from(
         println!(
             "{}",
             ui::silk_dim(&format!(
-                "tool {} selesai ({})",
+                "Tool {} finished ({})",
                 planned.call.name,
-                if ok { "ok" } else { "gagal" }
+                if ok { "ok" } else { "failed" }
             ))
         );
         index += 1;
@@ -748,21 +761,21 @@ async fn run_plain_calls_from(
 /// The `/help` text of the plain REPL.
 fn help_lines() -> Vec<String> {
     vec![
-        "/help — daftar perintah ini".to_string(),
-        "/quit, /exit — keluar, cetak laporan sesi".to_string(),
-        "/clear — buang riwayat giliran".to_string(),
+        "/help — lists these commands".to_string(),
+        "/quit, /exit — exit, print session report".to_string(),
+        "/clear — clear conversation history".to_string(),
         "/context — rincian pemakaian token".to_string(),
-        "/compact — pangkas konteks sekarang".to_string(),
-        "/report — laporan sesi".to_string(),
-        "/state save — simpan state di engine".to_string(),
-        "/permission ask|auto|read-only — mode izin tool".to_string(),
-        "/skills — daftar skill terdaftar".to_string(),
-        "/mcp — status server MCP dan tool-nya".to_string(),
-        "/server http://ip:port — ganti server (jalankan qwen38-client set-server)".to_string(),
-        "/init — buat AGENTS.md di folder ini".to_string(),
-        "!perintah — jalankan shell, output masuk konteks".to_string(),
-        "@berkas — lampirkan berkas atau folder ke prompt".to_string(),
-        "tidak ada slash command kustom? taruh .md di .agents/commands/".to_string(),
+        "/compact — summarize the current context".to_string(),
+        "/report — session report".to_string(),
+        "/state save — save engine state".to_string(),
+        "/permission ask|auto|read-only — tool permission mode".to_string(),
+        "/skills — list available skills".to_string(),
+        "/mcp — status of the MCP server and its tools".to_string(),
+        "/server http://ip:port — change server (run qwen38-client set-server)".to_string(),
+        "/init — create AGENTS.md in this workspace".to_string(),
+        "!command — run a shell command and add its output to the prompt".to_string(),
+        "@file — attach a file or folder to the prompt".to_string(),
+        "no custom slash command? put .md in .agents/commands/".to_string(),
     ]
 }
 
@@ -771,8 +784,8 @@ async fn continue_after_tools(session: &mut Session) -> Result<(String, TurnSumm
     let mut stream = match session.send().await {
         Ok(s) => s,
         Err(e) => {
-            println!("{}", ui::fault(&format!("permintaan gagal: {e}")));
-            println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+            println!("{}", ui::fault(&format!("request failed: {e}")));
+            println!("{}", ui::silk_dim(&format!("Next step: {}", e.next_step())));
             return Err(e.exit_code());
         }
     };
@@ -829,7 +842,7 @@ async fn continue_after_tools(session: &mut Session) -> Result<(String, TurnSumm
             println!(
                 "{}",
                 ui::amber(format!(
-                    "{:.1} tok/s · prefill {:.0} token baru dalam {:.1} s · TTFT {:.1} s · kv dipakai ulang {reuse:.0}% · selesai: {}",
+                    "{:.1} tok/s · prefilled {:.0} new tokens in {:.1} s · TTFT {:.1} s · KV reuse {reuse:.0}% · finish: {}",
                     s.tok_s, s.fresh_tokens, s.prefill_s, s.ttft_ms / 1000.0, s.finish_reason
                 ))
             );
@@ -900,7 +913,7 @@ fn clear_status() {
 
 fn fail(problem: &str, next_step: &str) -> i32 {
     println!("{}", ui::fault(problem));
-    println!("{}", ui::silk_dim(&format!("langkah: {next_step}")));
+    println!("{}", ui::silk_dim(&format!("Next step: {next_step}")));
     1
 }
 
