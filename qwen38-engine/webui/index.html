@@ -502,7 +502,8 @@ ReplyState.prototype.push = function (chunk, final) {
       .then(function (j) {
         if (!j) return;
         $('t_vram').textContent = fmt(j.vram_mib, 0); $('t_rss').textContent = fmt(j.rss_mib, 0);
-        if (j.model_name && $('sub_model')) $('sub_model').textContent = j.model_name + ' · GTX 1070 Ti';
+        var mname = j.model_name || j.model_file;
+        if (mname && $('sub_model')) $('sub_model').textContent = mname + ' · GTX 1070 Ti';
         updateStatsPill(j);
         if (!running) setState(j.busy ? 'busy (another client)' : 'idle', !!j.busy);
       })
