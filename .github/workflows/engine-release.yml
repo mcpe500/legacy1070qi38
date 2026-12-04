@@ -42,6 +42,11 @@ jobs:
           sudo sh "${CUDA_RUNFILE}" --toolkit --silent --no-opengl-libs
           rm -f "${CUDA_RUNFILE}"
 
+      - name: Put nvcc on PATH
+        run: |
+          echo "/usr/local/cuda-12.6/bin" >> "$GITHUB_PATH"
+          echo "CUDA_HOME=/usr/local/cuda-12.6" >> "$GITHUB_ENV"
+
       - name: Build ggml (CPU, shared) from the pinned llama.cpp
         run: |
           cmake -S engine/llama.cpp -B llama-build -G Ninja \
