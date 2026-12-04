@@ -159,6 +159,8 @@ canvas.spark{display:block;width:100%;height:48px;margin-top:6px}
 (function () {
   // Key injected by the server, or from ?k= / localStorage.
   var KEY = "__API_KEY_PLACEHOLDER__";
+  // The admin key (issue #89): the state buttons need it. Empty when the server has no --admin-key.
+  var ADMIN_KEY = "__ADMIN_KEY_PLACEHOLDER__";
   var LS_KEY = "qwen38.api_key";
   if (!KEY) {
     try {
@@ -178,15 +180,17 @@ canvas.spark{display:block;width:100%;height:48px;margin-top:6px}
     try { localStorage.setItem(LS_KEY, KEY); } catch (e) {}
   }
   var $ = function (id) { return document.getElementById(id); };
-  var PORT = location.port || "8080";
+  // The port is empty for the default of the scheme (80 for http, 443 for https); then it stays out of the URL.
+  var PORT = location.port || (location.protocol === "https:" ? "" : "8080");
   var HOST = location.hostname;
-  var BASE = location.protocol + "//" + HOST + ":" + PORT;
+  var BASE = location.protocol + "//" + HOST + (PORT ? ":" + PORT : "");
   var setupUrl = BASE + (KEY ? "/?k=" + encodeURIComponent(KEY) : "/");
   var lanApplied = false;
 
   function authHeaders() {
     var h = { "Content-Type": "application/json" };
     if (KEY) h["Authorization"] = "Bearer " + KEY;
+    if (ADMIN_KEY) h["X-Admin-Key"] = ADMIN_KEY;
     return h;
   }
 
@@ -257,7 +261,7 @@ canvas.spark{display:block;width:100%;height:48px;margin-top:6px}
     $("a_uptime2").textContent = fmtUp(j.uptime_s);
     if (!lanApplied && j.lan_ips && j.lan_ips.length > 0 && (HOST === "127.0.0.1" || HOST === "localhost" || HOST === "::1")) {
       lanApplied = true;
-      BASE = location.protocol + "//" + j.lan_ips[0] + ":" + PORT;
+      BASE = location.protocol + "//" + j.lan_ips[0] + (PORT ? ":" + PORT : "");
       setupUrl = BASE + (KEY ? "/?k=" + encodeURIComponent(KEY) : "/");
       $("a_lan_url").textContent = BASE;
       if (KEY) renderQR(setupUrl, $("qr_svg"));
