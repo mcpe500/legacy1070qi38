@@ -10,6 +10,7 @@
 #                                   # keys, body/timeout/token caps; the engine stays on 127.0.0.1
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SELF="$ROOT/$(basename "${BASH_SOURCE[0]}")"   # resolve before the cd: --help reads the file via an absolute path
 cd "$ROOT"
 
 MODE="lan"
@@ -18,7 +19,7 @@ for arg in "$@"; do
         --public) MODE="public" ;;
         --lan) MODE="lan" ;;
         -h|--help)
-            sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,11p' "$SELF" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *) echo "ERROR: unknown argument: $arg"; echo "NEXT STEP: use ./start.sh or ./start.sh --public"; exit 1 ;;
