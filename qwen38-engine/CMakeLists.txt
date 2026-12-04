@@ -85,7 +85,20 @@ add_executable(qwen38-engine
   src/cpu/cpu_ops.cpp)
 target_include_directories(qwen38-engine PRIVATE src/engine src/cpu src/packer src/cuda third_party third_party/cpp-httplib "${LLAMA_SRC}/ggml/include")
 target_link_libraries(qwen38-engine PRIVATE gpu_cuda qmat gguf_index ${GGML_CPU_LIB} ${GGML_LIB} ${GGML_BASE_LIB} CUDA::cudart pthread)
-set_target_properties(qwen38-engine PROPERTIES BUILD_RPATH "${LLAMA_BUILD}/bin")
+# BUILD_RPATH finds the ggml libraries in the llama.cpp build tree during development. The install
+# step skips the RPATH rewrite on purpose (SKIP_INSTALL_RPATH): cmake's RPATH_CHANGE rejects the
+# multi-entry RUNPATH, and the release workflow (issue #87) points the binary at $ORIGIN/lib with
+# patchelf after copying the versioned ggml libraries.
+set_target_properties(qwen38-engine PROPERTIES BUILD_RPATH "${LLAMA_BUILD}/bin" SKIP_INSTALL_RPATH ON)
+
+# Release tarball layout (issue #87): the binary at the root, the model downloader next to it.
+# The binary is copied with install(FILES) on purpose: cmake's install-time RPATH_CHANGE rejects
+# the multi-entry RUNPATH even with SKIP_INSTALL_RPATH, and the release workflow points the
+# binary at $ORIGIN/lib with patchelf afterwards. The ggml libraries are copied with their
+# version symlinks by the workflow too (install(FILES) would flatten them to unversioned names).
+# install(PROGRAMS) keeps the executable bit on both files (install(FILES) strips it).
+install(PROGRAMS "$<TARGET_FILE:qwen38-engine>" DESTINATION .)
+install(PROGRAMS scripts/get_models.sh DESTINATION .)
 
 # Optional Rust host prototype (tools/rust_host, max-tps FEAT-002): C ABI over Engine / Tokenizer / Sampler.
 # Not part of the default build: `ninja -C build qwen38_rust_ffi`, then `cargo build --release -j 4` in tools/rust_host.
