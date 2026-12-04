@@ -13,10 +13,13 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <fstream>
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "httplib.h"
@@ -154,10 +157,18 @@ void split_think(Msg & m) {
     m.content = m.content.substr(e + 8);
 }
 
-struct Piece { std::string text; bool special; };
+struct Piece { std::string text; bool special; std::vector<int32_t> ids{}; };
+
+// Issue #100: the exact token ids of a reply this engine produced. The generated text is not always the canonical
+// BPE segmentation of that text, so tokenizing it again can change the ids and break the KV prefix of the next turn
+// (measured: cached id 47 against prompt id 198701 at the same position). Keeping the ids lets the next prompt
+// repeat the reply token for token.
+struct ReplyIds { bool thinking = false; std::vector<int32_t> ids; };
+using ReplyMap = std::unordered_map<std::string, ReplyIds>;
 
 // Qwen3.8 chat template (the jinja template of the GGUF, text-only, no tools). preserve_thinking is on (template default).
-std::vector<Piece> build_pieces(const std::vector<Msg> & msgs, bool thinking, const std::string & effort_in) {
+std::vector<Piece> build_pieces(const std::vector<Msg> & msgs, bool thinking, const std::string & effort_in,
+                                 const ReplyMap * replies) {
     std::vector<Piece> out;
     size_t first = 0;
     std::string sys;
@@ -193,12 +204,41 @@ std::vector<Piece> build_pieces(const std::vector<Msg> & msgs, bool thinking, co
             out.push_back({trim(m.content), false});
             out.push_back({"<|im_end|>\n", true});
         } else if (m.role == "assistant") {
-            split_think(m);
-            out.push_back({"<|im_start|>assistant\n<think>\n", true});
-            out.push_back({trim(m.reasoning), false});
-            out.push_back({"\n</think>\n\n", true});
-            out.push_back({trim(m.content), false});
-            out.push_back({"<|im_end|>\n", true});
+            // A reply this engine produced: repeat its tokens instead of its text (issue #100). The ids are the
+            // exact tokens the model generated, so this turn continues the token stream of the last turn and the KV
+            // of the whole conversation stays reusable. A reply from another client (or another engine run) falls
+            // through to the text rendering below.
+            if (replies) {
+                const auto it = replies->find(m.content);
+                if (it != replies->end() && it->second.thinking == thinking) {
+                    out.push_back({thinking ? "<|im_start|>assistant\n<think>\n" : "<|im_start|>assistant\n<think>\n\n</think>\n\n", true});
+                    out.push_back({"", false, it->second.ids});
+                    out.push_back({"<|im_end|>\n", true});
+                    continue;
+                }
+            }
+            const size_t te = m.content.find("<think>");
+            const size_t tc = m.content.find("</think>");
+            if (te != std::string::npos && tc != std::string::npos && te < tc) {
+                // The raw streamed text of the reply. It is rendered verbatim, so the history tokenizes exactly like the reply
+                // the model produced and the next turn reuses the KV of the whole conversation instead of prefilling it again
+                // (issue #100). The newline right after the opening tag belongs to the generation prefix, not to the reply.
+                std::string r = m.content.substr(te + 7, tc - te - 7);
+                if (!r.empty() && r[0] == '\n') r.erase(0, 1);
+                const std::string a = m.content.substr(tc + 8);   // the newlines the model wrote after the closing tag
+                out.push_back({"<|im_start|>assistant\n<think>\n", true});
+                out.push_back({r, false});
+                out.push_back({"</think>", true});
+                out.push_back({a, false});
+                out.push_back({"<|im_end|>\n", true});
+            } else {
+                split_think(m);
+                out.push_back({"<|im_start|>assistant\n<think>\n", true});
+                out.push_back({trim(m.reasoning), false});
+                out.push_back({"\n</think>\n\n", true});
+                out.push_back({trim(m.content), false});
+                out.push_back({"<|im_end|>\n", true});
+            }
         } else {
             throw std::runtime_error("Unexpected message role: " + m.role);
         }
@@ -230,6 +270,34 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
 
     httplib::Server svr;
     std::mutex gen_mtx;
+    // Issue #100: the replies this engine produced, with their exact token ids. The next prompt repeats those ids
+    // instead of tokenizing the text again, so the KV prefix of the conversation survives every turn.
+    std::mutex reply_mtx;
+    ReplyMap replies;
+    std::deque<std::string> reply_order;
+    auto remember_reply = [&](const std::string & key, bool thinking, const std::vector<int32_t> & ids) {
+        std::lock_guard<std::mutex> lk(reply_mtx);
+        if (!replies.count(key)) reply_order.push_back(key);
+        replies[key] = ReplyIds{thinking, ids};
+        while (reply_order.size() > 8) {   // a handful of recent replies is enough for a conversation
+            replies.erase(reply_order.front());
+            reply_order.pop_front();
+        }
+    };
+    // The ids of a reply and the text they decode to. When a stop string cut the reply, the text is not the text of
+    // those ids: the reply is then not remembered, and the next turn renders it as text again.
+    auto reply_tokens = [&](const GenStats & st, bool closed) {
+        std::vector<int32_t> ids = st.ids;
+        std::string text;
+        for (int32_t t : st.ids) text += eng.tok.piece(t, true);
+        if (closed) {
+            const std::string tag = ThinkTracker::close_tag();
+            const std::vector<int32_t> tail = eng.tok.encode(tag, true);
+            ids.insert(ids.end(), tail.begin(), tail.end());
+            text += tag;
+        }
+        return std::make_pair(ids, text);
+    };
     std::atomic<bool> busy{false};
     std::atomic<long long> n_requests{0};
     std::atomic<double> last_tg_tok_s{-1.0};
@@ -467,13 +535,22 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
             // Markup pieces are tokenized with special tokens enabled, client text without (it can never become <|im_end|> etc.).
             // Empty client text is dropped and neighbouring markup is merged first, so "<think>\n" + "" + "\n</think>" tokenizes like the
             // text the model generated ("\n\n" is one token), which keeps the cached prefix of the previous turn valid.
+            ReplyMap snapshot;
+            {
+                std::lock_guard<std::mutex> lk(reply_mtx);
+                snapshot = replies;
+            }
             std::vector<Piece> merged;
-            for (const Piece & p : build_pieces(msgs, thinking, effort)) {
-                if (p.text.empty()) continue;
+            for (const Piece & p : build_pieces(msgs, thinking, effort, &snapshot)) {
+                if (p.text.empty() && p.ids.empty()) continue;
                 if (p.special && !merged.empty() && merged.back().special) merged.back().text += p.text;
                 else merged.push_back(p);
             }
             for (const Piece & p : merged) {
+                if (!p.ids.empty()) {   // the exact tokens of a reply of this engine (issue #100)
+                    ids.insert(ids.end(), p.ids.begin(), p.ids.end());
+                    continue;
+                }
                 const std::vector<int32_t> t = eng.tok.encode(p.text, p.special);
                 ids.insert(ids.end(), t.begin(), t.end());
             }
@@ -492,25 +569,43 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
             GenStats st;
             std::string text, pending;
             StopFilter sf(stops, thinking);
+            ThinkTracker tt(thinking);
             try {
                 gen.run(ids, gp, [&](int32_t t) {
                     pending += eng.tok.piece(t, true);
                     const size_t n = utf8_complete_prefix(pending);
-                    text += sf.push(pending.substr(0, n));
+                    const std::string piece = pending.substr(0, n);
+                    tt.feed(piece);
+                    text += sf.push(piece);
                     pending.erase(0, n);
                     return !sf.hit();
                 }, st);
             } catch (const std::exception & e) { busy = false; fail(500, e.what(), "server_error"); return; }
             busy = false;
-            if (!sf.hit()) text += sf.push(pending) + sf.flush();
+            if (!sf.hit()) {
+                tt.feed(pending);
+                text += sf.push(pending) + sf.flush();
+            }
+            // The reply was cut inside the think block (max_tokens reached, client gone): close the block, so the history of the
+            // next turn is the same conversation the model saw and the KV of the reply stays reusable (issue #100).
+            const bool cut_think = tt.open();
+            if (cut_think) text += ThinkTracker::close_tag();
             std::string full = thinking ? "<think>\n" + text : text;
             json msg = {{"role", "assistant"}};
             const size_t e = full.find("</think>");
-            if (thinking && e != std::string::npos) {
+            if (thinking && e != std::string::npos && !cut_think) {
                 msg["reasoning_content"] = trim(full.substr(8, e - 8));
                 msg["content"] = trim(full.substr(e + 8));
             } else {
                 msg["content"] = full;
+            }
+            // Remember the reply when the client got the whole raw text: the next prompt can then repeat its tokens
+            // instead of tokenizing the text again (issue #100). With reasoning_content the client holds only the
+            // answer, so there is nothing to remember.
+            if (!thinking || cut_think) {
+                const auto rt = reply_tokens(st, cut_think);
+                const std::string body = thinking ? full.substr(8) : full;
+                if (rt.second == body) remember_reply(full, thinking, rt.first);
             }
             const double final_tg = st.decode_s > 0 ? st.generated / st.decode_s : 0.0;
             last_tg_tok_s = final_tg;
@@ -546,10 +641,12 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
                 return send(j);
             };
             chunk(json{{"role", "assistant"}, {"content", ""}}, nullptr, nullptr);
-            if (thinking) chunk(json{{"content", "<think>\n"}}, nullptr, nullptr);   // the template already put it into the prompt
+            std::string sent;   // exactly what the client received as content (issue #100: the reply is remembered by this text)
+            if (thinking) { sent += "<think>\n"; chunk(json{{"content", "<think>\n"}}, nullptr, nullptr); }   // the template already put it into the prompt
             GenStats st;
             std::string pending;
             StopFilter sf(stops, thinking);
+            ThinkTracker tt(thinking);
             const auto t0 = Clock::now();
             auto t_last = t0;
             Clock::time_point t_first = t0;
@@ -582,9 +679,12 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
                                           {"pld_hits", st.pld_hits}, {"mtp_fills", st.mtp_fills}, {"cycles", st.cycles}});
                         ex = &extra;
                     }
-                    const std::string out = sf.push(pending.substr(0, n));
+                    const std::string piece = pending.substr(0, n);
+                    tt.feed(piece);
+                    const std::string out = sf.push(piece);
                     pending.erase(0, n);
                     bool ok = open;
+                    if (!out.empty()) sent += out;
                     if (!out.empty() || ex) ok = chunk(out.empty() ? json::object() : json{{"content", out}}, nullptr, ex);
                     return ok && !sf.hit();
                 }, st, [&](int done, int total) {
@@ -595,8 +695,22 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
                 send(error_body(e.what(), "server_error"));
             }
             if (!sf.hit()) {
+                tt.feed(pending);
                 const std::string rest = sf.push(pending) + sf.flush();
-                if (!rest.empty()) chunk(json{{"content", rest}}, nullptr, nullptr);
+                if (!rest.empty()) { sent += rest; chunk(json{{"content", rest}}, nullptr, nullptr); }
+            }
+            // The reply was cut inside the think block (max_tokens reached, client gone): close the block, so the history of the
+            // next turn is the same conversation the model saw and the KV of the reply stays reusable (issue #100).
+            const bool cut_think = tt.open();
+            if (cut_think) { sent += ThinkTracker::close_tag(); chunk(json{{"content", ThinkTracker::close_tag()}}, nullptr, nullptr); }
+            // Remember the reply when the client received exactly the text of these tokens: the next prompt repeats the
+            // tokens, so the KV prefix of the conversation survives the turn (issue #100).
+            if (open) {
+                const auto rt = reply_tokens(st, cut_think);
+                const std::string prefix = thinking ? "<think>\n" : "";
+                if (sent.size() >= prefix.size() && sent.compare(0, prefix.size(), prefix) == 0 &&
+                    rt.second == sent.substr(prefix.size()))
+                    remember_reply(sent, thinking, rt.first);
             }
             busy = false;
             const double final_tg = st.decode_s > 0 ? st.generated / st.decode_s : 0.0;
