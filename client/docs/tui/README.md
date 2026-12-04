@@ -1,9 +1,10 @@
-what you see when you run `qwen38-client chat` — real captures against a scripted engine (numbers in the mock rows are the mock's, not the engine's):
+# TUI captures
 
-**Main screen** (`client/docs/tui/tui-main.png`): header line (client · server · model · permission mode), the streamed answer, the per-turn stats line (`tok/s · prefill N token baru · TTFT · kv dipakai ulang · selesai`), tool rows with status (`[ok 5.0s]`), `/context` breakdown including the attachment line, the status bar (context %, kv reuse, `siap`, mode, cancel hints), and the input line with a typed `@f` token before Tab completion.
+What you see when you run `qwen38-client chat` — real captures against the live engine
+(model `qwen3.8-27b`, context 4096, 4 Dec 2026):
 
-**Approval prompt** (`client/docs/tui/tui-ask.png`): a tool call that needs permission shows `izin <tool> <args>?` with `[y] terima  [n] tolak  [a] terima semua sesi ini`. Esc cancels a running tool instead.
+**Main screen** (`client/docs/tui/tui-main.png`): header line (client · server · model · permission mode), the streamed answer including the `<think>` block, the per-turn stats line (`tok/s · prefilled N new tokens · TTFT · KV reuse · finish`), the summarizer note, the status bar (context %, reply reserve, kv reuse, `ready`, mode, cancel hints), and the `message` input line.
 
-**`/help`** (`client/docs/tui/tui-help.png`): every slash command, `!perintah` shell escapes, `@berkas` attachments, and custom project commands (here `/ping` from `.agents/commands/ping.md`).
+**`/help`** (`client/docs/tui/tui-help.png`): every slash command, `!command` shell escapes, `@file` attachments, and custom project commands.
 
 Plain terminal alternative: `qwen38-client chat --plain` prints the same transcript as text (streaming, tok/s line, notes) without the full-screen UI. One prompt without a session: `qwen38-client -p "..."` or `--output json` for scripts.

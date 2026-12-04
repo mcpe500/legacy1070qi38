@@ -72,7 +72,11 @@ impl Report {
 }
 
 /// Run every check against `base_url`, or the saved profile when `base_url` is `None`.
-pub async fn run(base_url: Option<String>, api_key: Option<String>, ca_cert: Option<String>) -> Report {
+pub async fn run(
+    base_url: Option<String>,
+    api_key: Option<String>,
+    ca_cert: Option<String>,
+) -> Report {
     let saved = if base_url.is_none() {
         profile::load().ok().flatten()
     } else {
@@ -122,9 +126,7 @@ pub async fn run_with_profile(
     checks.push(Check::ok("active server", url.clone()));
     let has_key = key.as_ref().is_some_and(|k| !k.trim().is_empty());
 
-    let client = match EngineClient::new(url.clone(), key)
-        .and_then(|c| c.with_ca_cert(ca))
-    {
+    let client = match EngineClient::new(url.clone(), key).and_then(|c| c.with_ca_cert(ca)) {
         Ok(c) => c,
         Err(e) => {
             if let Error::Auth { .. } = e {

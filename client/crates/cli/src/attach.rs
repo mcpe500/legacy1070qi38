@@ -82,7 +82,7 @@ pub fn expand_attachments(line: &str, workdir: &Path) -> (String, Vec<Attachment
             match std::fs::metadata(&full) {
                 Ok(meta) if meta.is_dir() => {
                     let listing = folder_listing(&full);
-                    let text = format!("Isi folder {}:\n{listing}", full.display());
+                    let text = format!("Contents of folder {}:\n{listing}", full.display());
                     let (text, clipped) = clip(&text);
                     attachments.push(Attachment {
                         bytes: text.len(),
@@ -90,7 +90,7 @@ pub fn expand_attachments(line: &str, workdir: &Path) -> (String, Vec<Attachment
                         clipped,
                         text,
                     });
-                    notes.push(format!("melampirkan folder {path}"));
+                    notes.push(format!("attaching folder {path}"));
                 }
                 Ok(_) => match std::fs::read_to_string(&full) {
                     Ok(text) => {
@@ -159,7 +159,7 @@ fn glob_attachments(pattern: &Path, workdir: &Path) -> (Vec<Attachment>, usize, 
         let text = if full.is_dir() {
             let listing = folder_listing(full);
             raw = listing.len();
-            format!("Isi folder {}:\n{listing}", full.display())
+            format!("Contents of folder {}:\n{listing}", full.display())
         } else {
             match std::fs::read_to_string(full) {
                 Ok(t) => {

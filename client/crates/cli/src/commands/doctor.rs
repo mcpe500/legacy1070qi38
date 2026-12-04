@@ -7,7 +7,11 @@ use qwen38_core::run_doctor;
 use crate::mcp;
 use crate::ui;
 
-pub async fn run(base_url: Option<String>, api_key: Option<String>, ca_cert: Option<String>) -> i32 {
+pub async fn run(
+    base_url: Option<String>,
+    api_key: Option<String>,
+    ca_cert: Option<String>,
+) -> i32 {
     let report = run_doctor(base_url, api_key, ca_cert).await;
 
     if let Some(url) = &report.base_url {
@@ -45,7 +49,7 @@ pub async fn run(base_url: Option<String>, api_key: Option<String>, ca_cert: Opt
         println!(
             "{}",
             ui::silk_dim(&format!(
-                "instruksi {}   skill {} terdaftar",
+                "instructions {}   skills {} registered",
                 memory.summary(),
                 skills.len()
             ))
