@@ -54,7 +54,7 @@ jobs:
         run: |
           cmake -S engine/llama.cpp -B llama-build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=OFF -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=ON
-          ninja -C llama-build
+          ninja -C llama-build ggml ggml-base ggml-cpu
           ls llama-build/bin/libggml*.so
 
       - name: Build qwen38-engine (sm_61) and the CPU unit tests
