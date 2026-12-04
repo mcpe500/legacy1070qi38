@@ -160,6 +160,7 @@ int main(int argc, char ** argv) {
         else if (a == "--server") serve = true;
         else if (a == "--port") sopt.port = std::atoi(next().c_str());
         else if (a == "--host") sopt.host = next();
+        else if (a == "--api-key") sopt.api_key = next();
         else if (a == "--mtp-steps") cfg.mtp_steps = std::atoi(next().c_str());
         else if (a == "--gen-mtp-steps") gen_mtp_steps = std::atoi(next().c_str());   // drafts of this run (default --mtp-steps);
                                                                                    // the engine keeps the MTP block, so a --state-load
@@ -246,6 +247,7 @@ int main(int argc, char ** argv) {
             Generator gen(eng);
             gen.set_pin_loaded(true);   // a --state-load document stays reusable for every request that extends it
             sopt.state_save = state_save;
+            sopt.state_load = state_load;
             if (eng.ix.str_kv.count("general.name")) sopt.model_name = eng.ix.str_kv.at("general.name");
             auto base = [](const std::string & p) { const size_t k = p.find_last_of('/'); return k == std::string::npos ? p : p.substr(k + 1); };
             sopt.model_file = base(cfg.gguf) + (cfg.mtp_gguf.empty() ? "" : " + " + base(cfg.mtp_gguf));

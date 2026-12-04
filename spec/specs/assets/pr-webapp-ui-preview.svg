@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+  <rect width="960" height="560" fill="#0E110F"/>
+  <text x="24" y="30" fill="#E6E8DE" font-size="15" font-weight="600">Implemented UI Preview — WebUI (GET /) &amp; Admin Dashboard (GET /admin)</text>
+  <text x="24" y="48" fill="#9DA399" font-size="11">Rendered from webui/index.html &amp; webui/admin.html CSS tokens (#0E110F mask, #18201B card, #CFA44C gold, #E8863A live amber)</text>
+
+  <!-- LEFT: Desktop WebUI (GET /) -->
+  <text x="24" y="74" fill="#CFA44C" font-size="11" font-weight="600">GET / — CHAT WEBUI (DESKTOP)</text>
+  <rect x="24" y="82" width="440" height="250" rx="6" fill="#0E110F" stroke="#2A312B"/>
+  <!-- Header -->
+  <rect x="24" y="82" width="440" height="32" rx="6" fill="#18201B" stroke="#2A312B"/>
+  <text x="34" y="102" fill="#E6E8DE" font-size="12" font-weight="600">qwen38-engine</text>
+  <text x="128" y="102" fill="#9DA399" font-size="10">Qwen3.8-27B · GTX 1070 Ti</text>
+  <text x="314" y="102" fill="#E8863A" font-size="10">27.7 tok/s · 7.1G</text>
+  <text x="406" y="102" fill="#9DA399" font-size="10">idle</text>
+  <text x="430" y="102" fill="#9DA399" font-size="10">admin</text>
+  <!-- Sidebar -->
+  <rect x="334" y="114" width="130" height="176" fill="#18201B" stroke="#2A312B"/>
+  <text x="342" y="130" fill="#9DA399" font-size="9" font-weight="600">SAMPLER</text>
+  <text x="342" y="146" fill="#9DA399" font-size="9">temperature</text>
+  <rect x="342" y="152" width="114" height="4" rx="2" fill="#2A312B"/>
+  <rect x="342" y="152" width="48" height="4" rx="2" fill="#CFA44C"/>
+  <text x="342" y="172" fill="#9DA399" font-size="9">max_tokens</text>
+  <rect x="342" y="177" width="114" height="16" rx="3" fill="#0E110F" stroke="#2A312B"/>
+  <text x="348" y="188" fill="#E6E8DE" font-size="9">512</text>
+  <text x="342" y="208" fill="#9DA399" font-size="9">reasoning effort: low</text>
+  <text x="342" y="224" fill="#9DA399" font-size="9">[x] thinking</text>
+  <text x="342" y="242" fill="#9DA399" font-size="9" font-weight="600">&gt; ADVANCED</text>
+  <rect x="342" y="256" width="54" height="20" rx="4" fill="#141917" stroke="#2A312B"/>
+  <text x="350" y="269" fill="#E6E8DE" font-size="9">Clear</text>
+  <rect x="402" y="256" width="54" height="20" rx="4" fill="#141917" stroke="#2A312B"/>
+  <text x="410" y="269" fill="#E6E8DE" font-size="9">Reset</text>
+  <!-- Chat Messages -->
+  <text x="36" y="132" fill="#9DA399" font-size="8">USER</text>
+  <rect x="36" y="137" width="284" height="24" rx="5" fill="#141917" stroke="#2A312B"/>
+  <text x="44" y="153" fill="#E6E8DE" font-size="10">Explain Pascal sm_61 __dp4a in one line.</text>
+  <text x="36" y="177" fill="#9DA399" font-size="8">ASSISTANT</text>
+  <rect x="36" y="182" width="284" height="20" rx="4" fill="#0D100E" stroke="#2A312B"/>
+  <rect x="36" y="182" width="3" height="20" fill="#9DA399"/>
+  <text x="45" y="195" fill="#9DA399" font-size="9">&gt; Reasoning (1 s)</text>
+  <text x="36" y="216" fill="#E6E8DE" font-size="10">Four-way INT8 dot-product accumulate in one cycle.</text>
+  <rect x="275" y="207" width="5" height="11" fill="#CFA44C"/>
+  <!-- Composer + Telemetry -->
+  <rect x="24" y="290" width="440" height="24" fill="#18201B" stroke="#2A312B"/>
+  <rect x="30" y="294" width="368" height="16" rx="4" fill="#0E110F" stroke="#2A312B"/>
+  <text x="36" y="305" fill="#9DA399" font-size="9">Message (Enter sends, Shift+Enter = new line)</text>
+  <rect x="404" y="294" width="52" height="16" rx="4" fill="#CFA44C"/>
+  <text x="419" y="305" fill="#0E110F" font-size="9" font-weight="600">Send</text>
+  <rect x="24" y="314" width="440" height="18" rx="4" fill="#18201B" stroke="#2A312B"/>
+  <text x="34" y="326" fill="#9DA399" font-size="8">PP</text><text x="48" y="326" fill="#E8863A" font-size="8" font-weight="600">128.4</text>
+  <text x="86" y="326" fill="#9DA399" font-size="8">TG</text><text x="102" y="326" fill="#E8863A" font-size="8" font-weight="600">27.7</text>
+  <text x="138" y="326" fill="#9DA399" font-size="8">TTFT</text><text x="164" y="326" fill="#E8863A" font-size="8" font-weight="600">42</text>
+  <text x="190" y="326" fill="#9DA399" font-size="8">MTP</text><text x="212" y="326" fill="#E8863A" font-size="8" font-weight="600">68%</text>
+  <text x="246" y="326" fill="#9DA399" font-size="8">VRAM</text><text x="274" y="326" fill="#E8863A" font-size="8" font-weight="600">7100</text>
+
+  <!-- MIDDLE: Mobile WebUI (360px) -->
+  <text x="484" y="74" fill="#CFA44C" font-size="11" font-weight="600">GET / — MOBILE (360px)</text>
+  <rect x="484" y="82" width="180" height="250" rx="10" fill="#0E110F" stroke="#2A312B"/>
+  <rect x="484" y="82" width="180" height="30" rx="6" fill="#18201B" stroke="#2A312B"/>
+  <text x="492" y="101" fill="#E6E8DE" font-size="11" font-weight="600">qwen38-engine</text>
+  <text x="610" y="101" fill="#9DA399" font-size="9">admin</text>
+  <rect x="640" y="88" width="18" height="18" rx="4" fill="#0E110F" stroke="#2A312B"/>
+  <text x="645" y="100" fill="#E6E8DE" font-size="10">*</text>
+  <rect x="492" y="120" width="164" height="26" rx="5" fill="#141917" stroke="#2A312B"/>
+  <text x="498" y="136" fill="#E6E8DE" font-size="9">Hello from phone via QR!</text>
+  <rect x="492" y="154" width="164" height="18" rx="4" fill="#0D100E" stroke="#2A312B"/>
+  <text x="498" y="166" fill="#9DA399" font-size="8">&gt; Thinking...</text>
+  <text x="492" y="186" fill="#E6E8DE" font-size="9">Ready on LAN with API key.</text>
+  <rect x="484" y="294" width="180" height="38" rx="6" fill="#18201B" stroke="#2A312B"/>
+  <rect x="490" y="300" width="118" height="24" rx="4" fill="#0E110F" stroke="#2A312B"/>
+  <text x="496" y="315" fill="#9DA399" font-size="9">Message...</text>
+  <rect x="614" y="300" width="44" height="24" rx="4" fill="#CFA44C"/>
+  <text x="625" y="315" fill="#0E110F" font-size="9" font-weight="600">Send</text>
+
+  <!-- RIGHT / BOTTOM: Admin Dashboard (GET /admin) -->
+  <text x="24" y="356" fill="#CFA44C" font-size="11" font-weight="600">GET /admin — SETUP CENTER &amp; LIVE DASHBOARD</text>
+  <!-- Card 1: Status -->
+  <rect x="24" y="366" width="220" height="174" rx="8" fill="#18201B" stroke="#2A312B"/>
+  <text x="36" y="384" fill="#9DA399" font-size="10" font-weight="600">STATUS</text>
+  <text x="36" y="404" fill="#9DA399" font-size="10">model</text><text x="148" y="404" fill="#E6E8DE" font-size="10">Qwen3.8-27B</text>
+  <text x="36" y="422" fill="#9DA399" font-size="10">ctx / KV</text><text x="148" y="422" fill="#E6E8DE" font-size="10">4096 / iso3</text>
+  <text x="36" y="440" fill="#9DA399" font-size="10">state</text><text x="148" y="440" fill="#CFA44C" font-size="10" font-weight="600">ready</text>
+  <text x="36" y="458" fill="#9DA399" font-size="10">MTP</text><text x="148" y="458" fill="#E8863A" font-size="10" font-weight="600">on</text>
+  <text x="36" y="482" fill="#9DA399" font-size="9">VRAM 7100 / 8192 MiB</text>
+  <rect x="36" y="488" width="196" height="6" rx="3" fill="#262C31"/>
+  <rect x="36" y="488" width="168" height="6" rx="3" fill="#CFA44C"/>
+  <text x="36" y="510" fill="#9DA399" font-size="9">RAM 9200 MiB</text>
+  <rect x="36" y="516" width="196" height="6" rx="3" fill="#262C31"/>
+  <rect x="36" y="516" width="116" height="6" rx="3" fill="#CFA44C"/>
+
+  <!-- Card 2: Connection + QR -->
+  <rect x="256" y="366" width="228" height="174" rx="8" fill="#18201B" stroke="#2A312B"/>
+  <text x="268" y="384" fill="#9DA399" font-size="10" font-weight="600">CONNECTION</text>
+  <rect x="268" y="392" width="204" height="22" rx="4" fill="#262C31" stroke="#2A312B"/>
+  <text x="274" y="406" fill="#E6E8DE" font-size="9">http://192.168.1.42:8080</text>
+  <rect x="268" y="420" width="66" height="20" rx="4" fill="#18201B" stroke="#2A312B"/>
+  <text x="278" y="433" fill="#E6E8DE" font-size="9">Copy URL</text>
+  <rect x="340" y="420" width="96" height="20" rx="4" fill="#CFA44C"/>
+  <text x="348" y="433" fill="#0E110F" font-size="9" font-weight="600">Copy setup link</text>
+  <!-- Mock QR block -->
+  <rect x="328" y="448" width="80" height="80" rx="4" fill="#FFFFFF"/>
+  <rect x="336" y="456" width="18" height="18" fill="#0E110F"/><rect x="340" y="460" width="10" height="10" fill="#FFFFFF"/><rect x="343" y="463" width="4" height="4" fill="#0E110F"/>
+  <rect x="382" y="456" width="18" height="18" fill="#0E110F"/><rect x="386" y="460" width="10" height="10" fill="#FFFFFF"/><rect x="389" y="463" width="4" height="4" fill="#0E110F"/>
+  <rect x="336" y="502" width="18" height="18" fill="#0E110F"/><rect x="340" y="506" width="10" height="10" fill="#FFFFFF"/><rect x="343" y="509" width="4" height="4" fill="#0E110F"/>
+  <rect x="362" y="462" width="12" height="12" fill="#0E110F"/><rect x="362" y="482" width="18" height="8" fill="#0E110F"/><rect x="382" y="496" width="14" height="14" fill="#0E110F"/>
+
+  <!-- Card 3: Live Stats -->
+  <rect x="496" y="366" width="220" height="174" rx="8" fill="#18201B" stroke="#2A312B"/>
+  <text x="508" y="384" fill="#9DA399" font-size="10" font-weight="600">LIVE STATS</text>
+  <text x="508" y="416" fill="#E8863A" font-size="24" font-weight="700">27.7</text>
+  <text x="564" y="416" fill="#9DA399" font-size="10">tok/s</text>
+  <polyline points="508,454 532,448 556,436 580,442 604,428 628,432 652,424 676,426 700,424" fill="none" stroke="#E8863A" stroke-width="2"/>
+  <text x="508" y="482" fill="#9DA399" font-size="10">requests</text><text x="670" y="482" fill="#E8863A" font-size="10" font-weight="600">14</text>
+  <text x="508" y="502" fill="#9DA399" font-size="10">cached tokens</text><text x="670" y="502" fill="#E6E8DE" font-size="10">2048</text>
+  <text x="508" y="522" fill="#9DA399" font-size="10">uptime</text><text x="670" y="522" fill="#E6E8DE" font-size="10">18m 4s</text>
+
+  <!-- Card 4: Controls -->
+  <rect x="728" y="366" width="208" height="174" rx="8" fill="#18201B" stroke="#2A312B"/>
+  <text x="740" y="384" fill="#9DA399" font-size="10" font-weight="600">CONTROLS</text>
+  <rect x="740" y="398" width="184" height="28" rx="5" fill="#18201B" stroke="#2A312B"/>
+  <text x="786" y="416" fill="#E6E8DE" font-size="10">Clear KV cache</text>
+  <rect x="740" y="438" width="184" height="28" rx="5" fill="#18201B" stroke="#2A312B"/>
+  <text x="802" y="456" fill="#E6E8DE" font-size="10">Save state</text>
+  <rect x="740" y="478" width="184" height="28" rx="5" fill="#18201B" stroke="#2A312B"/>
+  <text x="802" y="496" fill="#E6E8DE" font-size="10">Load state</text>
+</svg>
