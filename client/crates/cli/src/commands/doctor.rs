@@ -7,11 +7,15 @@ use qwen38_core::run_doctor;
 use crate::mcp;
 use crate::ui;
 
-pub async fn run(base_url: Option<String>, api_key: Option<String>) -> i32 {
-    let report = run_doctor(base_url, api_key).await;
+pub async fn run(base_url: Option<String>, api_key: Option<String>, ca_cert: Option<String>) -> i32 {
+    let report = run_doctor(base_url, api_key, ca_cert).await;
 
     if let Some(url) = &report.base_url {
         println!("{}", ui::silk_dim(&format!("server   {url}")));
+        // Issue #89: a plain http URL to another machine carries the key and the chat in clear text.
+        if let Some(warning) = qwen38_core::transport::key_warning(url, report.has_key) {
+            println!("{}", ui::fault(&warning));
+        }
     }
     for check in &report.checks {
         let status = if check.status == qwen38_core::doctor::Status::Ok {

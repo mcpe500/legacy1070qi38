@@ -41,6 +41,11 @@
   </ul>
   <p class="depth-note">Decode tokens per second without MTP, at 4K, 32K and 102K context. The longer the context, the slower it gets. With MTP 2 at 4K context: 47.04 to 57.28 tok/s across three prompts. At 102K the output tokens match the reference, 256 of 256, at 19.39 tok/s in the reproduction script. Prefilling 102K takes about 31 minutes, once, and the state is then saved. Source: <a href="https://github.com/mcpe500/legacy1070qi38/blob/main/qwen38-engine/bench/max_tps/RESULTS.md"><code>bench/max_tps/RESULTS.md</code></a>.</p>
 
+  <figure class="demo">
+    <img src="media/demo-chat.gif" alt="Screen recording of the engine WebUI: a question in Indonesian about multi-token prediction, the answer streaming in, the stats bar showing TG TOK/S 25.74 and TTFT 672 ms" width="640" height="400" loading="lazy">
+    <figcaption>Live chat on the card, recorded from the built-in WebUI on this machine: 27B decoding at 25.7 tok/s, TTFT 672 ms, 6036 MiB of VRAM.</figcaption>
+  </figure>
+
   <div class="cta">
     <a class="btn btn-primary" href="#start">Start: three steps</a>
     <a href="docs/benchmark.html">All numbers and how to repeat them</a>
@@ -55,10 +60,14 @@
     <p class="note">Full commands and a check for each step are in the <a href="docs/getting-started.html">getting started guide</a>.</p>
     <ol class="lane">
       <li>
-        <h3>Build the server</h3>
-        <p>A C++/CUDA engine for SM 6.1, one binary with the WebUI inside. Needs CUDA Toolkit 12.x. Building ggml takes about 20 minutes, once.</p>
-        <p class="warn">The server binary is not released yet, so there is no download button. Follow <a href="https://github.com/mcpe500/legacy1070qi38/issues/87">#87</a>. Until then, build from source:</p>
-        <div class="row"><button class="btn btn-primary" type="button" disabled>Server binary: not released yet</button></div>
+        <h3>Get the server</h3>
+        <p>A C++/CUDA engine for SM 6.1, one binary with the WebUI inside. Ships as a self-contained tarball with every shared library bundled, so no CUDA Toolkit is needed to run it. Verify the download against <a href="https://github.com/mcpe500/legacy1070qi38/releases/download/engine-v0.1.2/SHA256SUMS">SHA256SUMS</a>.</p>
+        <div class="row"><a class="btn btn-primary" href="https://github.com/mcpe500/legacy1070qi38/releases/download/engine-v0.1.2/qwen38-engine-0.1.2-linux-x86_64-sm_61.tar.gz">Download server (Linux x86_64, SM 6.1)</a></div>
+        <p>Untar and launch:</p>
+        <pre tabindex="0"><code>tar xzf qwen38-engine-0.1.2-linux-x86_64-sm_61.tar.gz
+cd qwen38-engine
+./start.sh</code></pre>
+        <p class="note">Prefer to build from source? Needs CUDA Toolkit 12.x; building ggml takes about 20 minutes, once:</p>
         <pre tabindex="0"><code>git clone --recurse-submodules --shallow-submodules https://github.com/mcpe500/legacy1070qi38.git
 cd legacy1070qi38
 cmake -S engine/llama.cpp -B engine/llama.cpp/build-iso3 -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=61 \
@@ -77,29 +86,30 @@ ninja -C build -j4</code></pre>
       </li>
       <li>
         <h3>Run it, then chat</h3>
-        <p>Start the server. The WebUI is served at <code>http://127.0.0.1:8080/</code>, so you can already chat at this step. Use the client below if you want a terminal, or if the server is on another machine.</p>
-        <pre tabindex="0"><code>MODEL="$HOME/models/27b-bonsai-2.5/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf" \
-  scripts/serve.sh --gpu-layers auto --ctx 32768</code></pre>
+        <p>From the tarball directory, <code>./start.sh</code> checks the GPU and the model, generates an API key and an admin key into <code>~/.config/qwen38-client/keys.env</code>, and serves the WebUI — chat in the browser at <code>http://127.0.0.1:8080/</code>, or open it from your phone over the LAN. Use the client below if you want a terminal.</p>
+        <pre tabindex="0"><code>./start.sh              # LAN: engine on port 8080, auto-generated keys
+./start.sh --public     # public: HTTPS on 8443 via Caddy, admin key, request caps; the engine stays on 127.0.0.1</code></pre>
+        <p class="note">Building from source instead? Run <code>scripts/serve.sh</code> from the repo — same engine, same WebUI.</p>
         <p>The terminal client is one file per system, from the latest release. Copy the block for your system:</p>
         <p class="os">Linux x86_64</p>
-        <pre tabindex="0"><code>curl -fL -o qwen38-client https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-unknown-linux-musl
+        <pre tabindex="0"><code>curl -fL -o qwen38-client https://github.com/mcpe500/legacy1070qi38/releases/download/client-v0.7.0/qwen38-client-x86_64-unknown-linux-musl
 chmod +x qwen38-client
 sudo mv qwen38-client /usr/local/bin/
 qwen38-client</code></pre>
         <p class="os">macOS (Apple Silicon: aarch64-apple-darwin, Intel: x86_64-apple-darwin)</p>
-        <pre tabindex="0"><code>curl -fL -o qwen38-client https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-aarch64-apple-darwin
+        <pre tabindex="0"><code>curl -fL -o qwen38-client https://github.com/mcpe500/legacy1070qi38/releases/download/client-v0.7.0/qwen38-client-aarch64-apple-darwin
 chmod +x qwen38-client
 sudo mv qwen38-client /usr/local/bin/
 qwen38-client</code></pre>
         <p class="os">Windows (PowerShell)</p>
-        <pre tabindex="0"><code>Invoke-WebRequest -Uri https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-pc-windows-msvc.exe -OutFile qwen38-client.exe
+        <pre tabindex="0"><code>Invoke-WebRequest -Uri https://github.com/mcpe500/legacy1070qi38/releases/download/client-v0.7.0/qwen38-client-x86_64-pc-windows-msvc.exe -OutFile qwen38-client.exe
 .\qwen38-client.exe</code></pre>
         <p>On first run the client asks for the server URL, tests it, and saves it. Or download the file yourself:</p>
         <div class="row">
-          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-pc-windows-msvc.exe">Windows x86_64</a>
-          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-unknown-linux-musl">Linux x86_64</a>
-          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-aarch64-apple-darwin">macOS Apple Silicon</a>
-          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-apple-darwin">macOS Intel</a>
+          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/download/client-v0.7.0/qwen38-client-x86_64-pc-windows-msvc.exe">Windows x86_64</a>
+          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/download/client-v0.7.0/qwen38-client-x86_64-unknown-linux-musl">Linux x86_64</a>
+          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/download/client-v0.7.0/qwen38-client-aarch64-apple-darwin">macOS Apple Silicon</a>
+          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/download/client-v0.7.0/qwen38-client-x86_64-apple-darwin">macOS Intel</a>
         </div>
         <p class="note">The binary is unsigned, so Windows SmartScreen and macOS Gatekeeper may warn when you open a downloaded copy. There is no desktop client yet (<a href="https://github.com/mcpe500/legacy1070qi38/issues/82">#82</a>).</p>
         <details class="more">

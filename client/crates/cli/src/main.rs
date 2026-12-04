@@ -64,6 +64,10 @@ enum Command {
         /// API key for this check only (not saved).
         #[arg(long)]
         api_key: Option<String>,
+
+        /// Sertifikat root (PEM) untuk HTTPS proxy dengan CA sendiri (issue #89).
+        #[arg(long)]
+        ca_cert: Option<String>,
     },
 
     /// Test connection then save server as default.
@@ -74,6 +78,14 @@ enum Command {
         /// API key. Omit if the server does not require authentication.
         #[arg(long)]
         api_key: Option<String>,
+
+        /// Admin key engine (issue #89): untuk endpoint yang mengubah state server.
+        #[arg(long)]
+        admin_key: Option<String>,
+
+        /// Berkas sertifikat root (PEM) untuk HTTPS proxy dengan CA sendiri (issue #89).
+        #[arg(long)]
+        ca_cert: Option<String>,
     },
 
     /// Stream a chat session in the terminal.
@@ -131,11 +143,20 @@ async fn main() {
         commands::oneshot::run(&prompt, &output).await
     } else {
         match cli.command {
-            Some(Command::Doctor { base_url, api_key }) => {
-                commands::doctor::run(base_url, api_key).await
-            }
-            Some(Command::SetServer { base_url, api_key }) => {
-                commands::set_server::run(&base_url, api_key).await.0
+            Some(Command::Doctor {
+                base_url,
+                api_key,
+                ca_cert,
+            }) => commands::doctor::run(base_url, api_key, ca_cert).await,
+            Some(Command::SetServer {
+                base_url,
+                api_key,
+                admin_key,
+                ca_cert,
+            }) => {
+                commands::set_server::run(&base_url, api_key, admin_key, ca_cert)
+                    .await
+                    .0
             }
             Some(Command::Chat {
                 temp,

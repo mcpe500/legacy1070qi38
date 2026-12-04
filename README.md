@@ -183,6 +183,10 @@ tools/agent/          pemantau GitHub untuk komentar /kiro
 - Klaim faktual baru wajib punya baris di [`spec/research/CLAIMS.md`](spec/research/CLAIMS.md).
 - `main` dilindungi; merge hanya oleh pemilik repo. Semua shell repo memakai RTK; build engine `ninja -j4`.
 
+## Tim
+
+Dibangun bersama untuk Kiroween 2026 (kategori Resurrection): [@mcpe500](https://github.com/mcpe500) (submitter Devpost), [Nico (@nicostap)](https://github.com/nicostap), dan [Ibrahim (@ibrahimmuh26)](https://github.com/ibrahimmuh26). Proyek ini kerja tiga orang; kontribusi masing-masing tercatat di riwayat commit dan `spec/AGENTS/KIRO-USAGE.md`.
+
 ## Lisensi
 
 Apache 2.0. Submodule dan dependensi mengikuti lisensinya masing-masing (llama.cpp MIT, ratatui MIT).

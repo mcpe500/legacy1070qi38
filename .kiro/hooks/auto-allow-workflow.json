@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Auto-allow tool permissions (autonomous workflow)",
+      "trigger": "PermissionRequest",
+      "description": "User request 2026-11-30: approve permission prompts automatically so workflow agents run without asking. Push, force/hard reset, branch -D, sudo, rm -rf of / or ~, PR merge/release, and DELETE/PUT API calls still go to the user.",
+      "action": {
+        "type": "command",
+        "command": "python3 .kiro/hooks/auto_allow.py",
+        "timeout": 10
+      }
+    }
+  ]
+}
