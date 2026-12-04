@@ -41,6 +41,11 @@
   </ul>
   <p class="depth-note">Decode tokens per second without MTP, at 4K, 32K and 102K context. The longer the context, the slower it gets. With MTP 2 at 4K context: 47.04 to 57.28 tok/s across three prompts. At 102K the output tokens match the reference, 256 of 256, at 19.39 tok/s in the reproduction script. Prefilling 102K takes about 31 minutes, once, and the state is then saved. Source: <a href="https://github.com/mcpe500/legacy1070qi38/blob/main/qwen38-engine/bench/max_tps/RESULTS.md"><code>bench/max_tps/RESULTS.md</code></a>.</p>
 
+  <figure class="demo">
+    <img src="media/demo-chat.gif" alt="Screen recording of the engine WebUI: a question in Indonesian about multi-token prediction, the answer streaming in, the stats bar showing TG TOK/S 25.74 and TTFT 672 ms" width="640" height="400" loading="lazy">
+    <figcaption>Live chat on the card, recorded from the built-in WebUI on this machine: 27B decoding at 25.7 tok/s, TTFT 672 ms, 6036 MiB of VRAM.</figcaption>
+  </figure>
+
   <div class="cta">
     <a class="btn btn-primary" href="#start">Start: three steps</a>
     <a href="docs/benchmark.html">All numbers and how to repeat them</a>
