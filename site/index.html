@@ -56,8 +56,8 @@
     <ol class="lane">
       <li>
         <h3>Get the server</h3>
-        <p>A C++/CUDA engine for SM 6.1, one binary with the WebUI inside. Ships as a self-contained tarball with every shared library bundled, so no CUDA Toolkit is needed to run it. Verify the download against <a href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/SHA256SUMS">SHA256SUMS</a>.</p>
-        <div class="row"><a class="btn btn-primary" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-engine-0.1.0-linux-x86_64-sm_61.tar.gz">Download server (Linux x86_64, SM 6.1)</a></div>
+        <p>A C++/CUDA engine for SM 6.1, one binary with the WebUI inside. Ships as a self-contained tarball with every shared library bundled, so no CUDA Toolkit is needed to run it. Verify the download against <a href="https://github.com/mcpe500/legacy1070qi38/releases/download/engine-v0.1.0/SHA256SUMS">SHA256SUMS</a>.</p>
+        <div class="row"><a class="btn btn-primary" href="https://github.com/mcpe500/legacy1070qi38/releases/download/engine-v0.1.0/qwen38-engine-0.1.0-linux-x86_64-sm_61.tar.gz">Download server (Linux x86_64, SM 6.1)</a></div>
         <p>Untar and launch:</p>
         <pre tabindex="0"><code>tar xzf qwen38-engine-0.1.0-linux-x86_64-sm_61.tar.gz
 cd qwen38-engine
@@ -86,24 +86,24 @@ ninja -C build -j4</code></pre>
   scripts/serve.sh --gpu-layers auto --ctx 32768</code></pre>
         <p>The terminal client is one file per system, from the latest release. Copy the block for your system:</p>
         <p class="os">Linux x86_64</p>
-        <pre tabindex="0"><code>curl -fL -o qwen38-client https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-unknown-linux-musl
+        <pre tabindex="0"><code>curl -fL -o qwen38-client https://github.com/mcpe500/legacy1070qi38/releases/download/client-v0.7.0/qwen38-client-x86_64-unknown-linux-musl
 chmod +x qwen38-client
 sudo mv qwen38-client /usr/local/bin/
 qwen38-client</code></pre>
         <p class="os">macOS (Apple Silicon: aarch64-apple-darwin, Intel: x86_64-apple-darwin)</p>
-        <pre tabindex="0"><code>curl -fL -o qwen38-client https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-aarch64-apple-darwin
+        <pre tabindex="0"><code>curl -fL -o qwen38-client https://github.com/mcpe500/legacy1070qi38/releases/download/client-v0.7.0/qwen38-client-aarch64-apple-darwin
 chmod +x qwen38-client
 sudo mv qwen38-client /usr/local/bin/
 qwen38-client</code></pre>
         <p class="os">Windows (PowerShell)</p>
-        <pre tabindex="0"><code>Invoke-WebRequest -Uri https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-pc-windows-msvc.exe -OutFile qwen38-client.exe
+        <pre tabindex="0"><code>Invoke-WebRequest -Uri https://github.com/mcpe500/legacy1070qi38/releases/download/client-v0.7.0/qwen38-client-x86_64-pc-windows-msvc.exe -OutFile qwen38-client.exe
 .\qwen38-client.exe</code></pre>
         <p>On first run the client asks for the server URL, tests it, and saves it. Or download the file yourself:</p>
         <div class="row">
-          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-pc-windows-msvc.exe">Windows x86_64</a>
-          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-unknown-linux-musl">Linux x86_64</a>
-          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-aarch64-apple-darwin">macOS Apple Silicon</a>
-          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/latest/download/qwen38-client-x86_64-apple-darwin">macOS Intel</a>
+          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/download/client-v0.7.0/qwen38-client-x86_64-pc-windows-msvc.exe">Windows x86_64</a>
+          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/download/client-v0.7.0/qwen38-client-x86_64-unknown-linux-musl">Linux x86_64</a>
+          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/download/client-v0.7.0/qwen38-client-aarch64-apple-darwin">macOS Apple Silicon</a>
+          <a class="btn btn-outline" href="https://github.com/mcpe500/legacy1070qi38/releases/download/client-v0.7.0/qwen38-client-x86_64-apple-darwin">macOS Intel</a>
         </div>
         <p class="note">The binary is unsigned, so Windows SmartScreen and macOS Gatekeeper may warn when you open a downloaded copy. There is no desktop client yet (<a href="https://github.com/mcpe500/legacy1070qi38/issues/82">#82</a>).</p>
         <details class="more">
