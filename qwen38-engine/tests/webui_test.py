@@ -236,8 +236,7 @@ admin_no_ext = not re.search(r'(src|href)\s*=\s*["\']https?://', admin_html) and
 check("admin.html: no external dependency", admin_no_ext)
 check("admin.html: page size under 100 KB", len(admin_html.encode()) < 100 * 1024, str(len(admin_html.encode())))
 
-qr_code = admin_js[admin_js.index("// qrcode-generator"):]
-qr_code = qr_code[:qr_code.rindex("})();")]
+qr_code = admin_js[admin_js.index("// qrcode-generator"):admin_js.index("\n  // Connection card setup")]
 try:
     qr_ctx = quickjs.Context()
     qr_ctx.eval(qr_code)
@@ -264,6 +263,9 @@ adm_ctx.eval("(function(){" + admin_js.replace("__API_KEY_PLACEHOLDER__", "") + 
 adm_ctx.eval("els['btn_copy_url'].listeners['click'][0](); els['btn_copy_setup'].listeners['click'][0]();")
 check("admin.html: Copy URL & setup link work without navigator.clipboard (LAN fallback)",
       adm_ctx.eval("copied[0] === 'http://192.0.2.10:8080' && copied[1] === 'http://192.0.2.10:8080/?k=admkey123'"))
+qr_html = adm_ctx.eval("els['qr_svg'].innerHTML")
+check("admin.html: initial applyKeyUI() renders real QR SVG (not QR unavailable)",
+      qr_html.startswith("<svg") and "<rect" in qr_html and "QR unavailable" not in qr_html)
 
 print("\nresult: %s (%d failed)" % ("PASS" if fails == 0 else "FAIL", fails))
 sys.exit(1 if fails else 0)
