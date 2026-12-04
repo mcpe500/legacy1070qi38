@@ -276,7 +276,7 @@ async fn one_turn(session: &mut Session) -> Result<TurnOutcome, qwen38_core::Err
             }
             ChatEvent::Error(msg) => {
                 return Err(qwen38_core::Error::Io {
-                    action: "menerima jawaban".to_string(),
+                    action: "receive response".to_string(),
                     path: session.client.base_url().to_string(),
                     cause: msg,
                 });

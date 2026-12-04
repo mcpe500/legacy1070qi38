@@ -90,5 +90,5 @@ async fn bad_url_scheme_fails_before_any_request() {
     assert!(!report.ready());
     assert_eq!(report.exit_code(), 1);
     let failure = report.failures().next().expect("one failure");
-    assert_eq!(failure.name, "base URL sah");
+    assert_eq!(failure.name, "base URL");
 }

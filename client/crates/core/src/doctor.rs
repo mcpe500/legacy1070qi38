@@ -124,7 +124,7 @@ pub async fn run_with_profile(
             if let Error::Auth { .. } = e {
                 auth_failed = true;
             }
-            checks.push(Check::fail("base URL sah", e.to_string(), e.next_step()));
+            checks.push(Check::fail("base URL", e.to_string(), e.next_step()));
             return Report {
                 base_url: Some(url),
                 checks,

@@ -233,7 +233,7 @@ def compare_measured(est, measured_vram_gib=None, measured_ram_gib=None,
     if measured_tps is not None:
         pairs.append(("tps", est["tps_upper_bound"], measured_tps))
     if not pairs:
-        raise CliError("beri minimal satu --measured-vram-gib / --measured-ram-gib / --measured-tps")
+        raise CliError("Provide at least one of --measured-vram-gib, --measured-ram-gib, or --measured-tps")
     rows = []
     ok = True
     for name, e, m in pairs:
