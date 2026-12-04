@@ -133,12 +133,28 @@ std::vector<Piece> build_pieces(const std::vector<Msg> & msgs, bool thinking, co
             out.push_back({trim(m.content), false});
             out.push_back({"<|im_end|>\n", true});
         } else if (m.role == "assistant") {
-            split_think(m);
-            out.push_back({"<|im_start|>assistant\n<think>\n", true});
-            out.push_back({trim(m.reasoning), false});
-            out.push_back({"\n</think>\n\n", true});
-            out.push_back({trim(m.content), false});
-            out.push_back({"<|im_end|>\n", true});
+            const size_t te = m.content.find("<think>");
+            const size_t tc = m.content.find("</think>");
+            if (te != std::string::npos && tc != std::string::npos && te < tc) {
+                // The raw streamed text of the reply. It is rendered verbatim, so the history tokenizes exactly like the reply
+                // the model produced and the next turn reuses the KV of the whole conversation instead of prefilling it again
+                // (issue #100). The newline right after the opening tag belongs to the generation prefix, not to the reply.
+                std::string r = m.content.substr(te + 7, tc - te - 7);
+                if (!r.empty() && r[0] == '\n') r.erase(0, 1);
+                const std::string a = m.content.substr(tc + 8);   // the newlines the model wrote after the closing tag
+                out.push_back({"<|im_start|>assistant\n<think>\n", true});
+                out.push_back({r, false});
+                out.push_back({"</think>", true});
+                out.push_back({a, false});
+                out.push_back({"<|im_end|>\n", true});
+            } else {
+                split_think(m);
+                out.push_back({"<|im_start|>assistant\n<think>\n", true});
+                out.push_back({trim(m.reasoning), false});
+                out.push_back({"\n</think>\n\n", true});
+                out.push_back({trim(m.content), false});
+                out.push_back({"<|im_end|>\n", true});
+            }
         } else {
             throw std::runtime_error("Unexpected message role: " + m.role);
         }
@@ -334,21 +350,31 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
             GenStats st;
             std::string text, pending;
             StopFilter sf(stops, thinking);
+            ThinkTracker tt(thinking);
             try {
                 gen.run(ids, gp, [&](int32_t t) {
                     pending += eng.tok.piece(t, true);
                     const size_t n = utf8_complete_prefix(pending);
-                    text += sf.push(pending.substr(0, n));
+                    const std::string piece = pending.substr(0, n);
+                    tt.feed(piece);
+                    text += sf.push(piece);
                     pending.erase(0, n);
                     return !sf.hit();
                 }, st);
             } catch (const std::exception & e) { busy = false; fail(500, e.what(), "server_error"); return; }
             busy = false;
-            if (!sf.hit()) text += sf.push(pending) + sf.flush();
+            if (!sf.hit()) {
+                tt.feed(pending);
+                text += sf.push(pending) + sf.flush();
+            }
+            // The reply was cut inside the think block (max_tokens reached, client gone): close the block, so the history of the
+            // next turn is the same conversation the model saw and the KV of the reply stays reusable (issue #100).
+            const bool cut_think = tt.open();
+            if (cut_think) text += ThinkTracker::close_tag();
             std::string full = thinking ? "<think>\n" + text : text;
             json msg = {{"role", "assistant"}};
             const size_t e = full.find("</think>");
-            if (thinking && e != std::string::npos) {
+            if (thinking && e != std::string::npos && !cut_think) {
                 msg["reasoning_content"] = trim(full.substr(8, e - 8));
                 msg["content"] = trim(full.substr(e + 8));
             } else {
@@ -390,6 +416,7 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
             GenStats st;
             std::string pending;
             StopFilter sf(stops, thinking);
+            ThinkTracker tt(thinking);
             const auto t0 = Clock::now();
             auto t_last = t0;
             Clock::time_point t_first = t0;
@@ -420,7 +447,9 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
                                           {"pld_hits", st.pld_hits}, {"mtp_fills", st.mtp_fills}, {"cycles", st.cycles}});
                         ex = &extra;
                     }
-                    const std::string out = sf.push(pending.substr(0, n));
+                    const std::string piece = pending.substr(0, n);
+                    tt.feed(piece);
+                    const std::string out = sf.push(piece);
                     pending.erase(0, n);
                     bool ok = open;
                     if (!out.empty() || ex) ok = chunk(out.empty() ? json::object() : json{{"content", out}}, nullptr, ex);
@@ -433,9 +462,13 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
                 send(error_body(e.what(), "server_error"));
             }
             if (!sf.hit()) {
+                tt.feed(pending);
                 const std::string rest = sf.push(pending) + sf.flush();
                 if (!rest.empty()) chunk(json{{"content", rest}}, nullptr, nullptr);
             }
+            // The reply was cut inside the think block (max_tokens reached, client gone): close the block, so the history of the
+            // next turn is the same conversation the model saw and the KV of the reply stays reusable (issue #100).
+            if (tt.open()) chunk(json{{"content", ThinkTracker::close_tag()}}, nullptr, nullptr);
             busy = false;
             json x = stats_of(st, st.decode_s > 0 ? st.generated / st.decode_s : 0.0);
             x.update(stats_json());

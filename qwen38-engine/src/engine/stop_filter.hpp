@@ -10,6 +10,25 @@
 #include <string>
 #include <vector>
 
+// Tracks the think block of a reply. The closing tag can be split across generated pieces, so the tail of the text is kept.
+// When the generation ends inside the block (max_tokens reached, client gone), the reply is cut: the caller closes the block so
+// the history round-trips and the next turn can reuse the KV of the reply (issue #100).
+class ThinkTracker {
+public:
+    explicit ThinkTracker(bool thinking) : open_(thinking) {}
+    void feed(const std::string & s) {
+        if (!open_ || s.empty()) return;
+        watch_ += s;
+        if (watch_.find("</think>") != std::string::npos) open_ = false;
+        if (watch_.size() > 24) watch_.erase(0, watch_.size() - 16);   // keep enough tail for a split tag
+    }
+    bool open() const { return open_; }
+    static const char * close_tag() { return "</think>"; }
+private:
+    bool open_;
+    std::string watch_;
+};
+
 class StopFilter {
 public:
     StopFilter(std::vector<std::string> stops, bool after_think) : stops_(std::move(stops)), active_(!after_think) {}
