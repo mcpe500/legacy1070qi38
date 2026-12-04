@@ -196,6 +196,14 @@ void Generator::run(const std::vector<int32_t> & prompt, const GenParams & gp, c
         std::equal(cached_.begin(), cached_.end(), prompt.begin())) {
         L = cached_.size();
         st.reuse = "prefix";
+    } else if (gp.reuse && !cached_.empty() && cached_.size() < prompt.size() && std::getenv("QWEN38_DEBUG_REUSE")) {
+        // Diagnostic: where does the cached sequence stop matching the new prompt?
+        size_t i = 0;
+        while (i < cached_.size() && cached_[i] == prompt[i]) ++i;
+        const std::string a = eng_.tok.decode(std::vector<int32_t>(cached_.begin() + i, cached_.begin() + i + 4), true);
+        const std::string b = eng_.tok.decode(std::vector<int32_t>(prompt.begin() + i, prompt.begin() + i + 4), true);
+        std::fprintf(stderr, "reuse-debug: cached=%zu prompt=%zu first-mismatch=%zu cached-id=%d prompt-id=%d cached='%s' prompt='%s'\n",
+                     cached_.size(), prompt.size(), i, cached_[i], prompt[i], a.c_str(), b.c_str());
     }
     if (L == 0 && gp.reuse) {
         // The longest valid checkpoint that is a proper prefix of the prompt. Its KV positions are intact (only later positions
