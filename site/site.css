@@ -93,6 +93,10 @@ footer { padding: 1.4rem 0 3rem; color: var(--silk-dim); font-size: .9rem; }
 
 .tbl code, p code, li code { overflow-wrap: anywhere; }
 
+.demo { margin: 1.6rem 0 0; }
+.demo img { display: block; width: min(640px, 100%); height: auto; border: 1px solid var(--die); border-radius: 8px; background: #0E110F; }
+.demo figcaption { font: .88rem var(--font-silk); color: var(--silk-dim); margin-top: .5rem; max-width: 640px; }
+
 /* copy buttons: added by copy.js; the block stays readable without them */
 .cmd { position: relative; }
 .cmd pre { margin: 1rem 0; padding-right: 5.2rem; white-space: pre-wrap; overflow-wrap: anywhere; }
