@@ -182,6 +182,9 @@ pub struct Report {
     pub completion_tokens: u64,
     pub reused_tokens: u64,
     pub started: Option<Instant>,
+    /// How the session was resumed: "state engine" (KV restored, no real prefill) or
+    /// "transkrip" (history reloaded, first turn prefills) — issue #101.
+    pub resume_source: Option<&'static str>,
 }
 
 impl Report {
@@ -202,6 +205,11 @@ impl Report {
 
     pub fn note_denial(&mut self) {
         self.denials += 1;
+    }
+
+    /// Record how the session came back from disk (issue #101).
+    pub fn note_resume(&mut self, source: &'static str) {
+        self.resume_source = Some(source);
     }
 
     pub fn note_compaction(&mut self) {
@@ -226,9 +234,13 @@ impl Report {
         } else {
             0.0
         };
+        let resume = self
+            .resume_source
+            .map(|s| format!(" · resume {s}"))
+            .unwrap_or_default();
         format!(
             "sesi: {} giliran · {} token dikirim, {} dijawab · kv dipakai ulang {:.0}% · \
-             tool {} ok / {} gagal / {} ditolak · kompaksi {} · {:.0}s",
+             tool {} ok / {} gagal / {} ditolak · kompaksi {} · {:.0}s{}",
             self.turns,
             self.prompt_tokens,
             self.completion_tokens,
@@ -238,6 +250,7 @@ impl Report {
             self.denials,
             self.compactions,
             self.elapsed_s(),
+            resume,
         )
     }
 }

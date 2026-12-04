@@ -82,6 +82,10 @@ pub struct App {
     pub pending_compact: bool,
     /// set by /state save: the main loop calls the engine endpoint
     pub pending_state_save: bool,
+    /// set by /resume: the main loop loads the transcript and, when it matches, the engine state
+    pub pending_resume: bool,
+    /// set by /quit: the main loop saves the state (bounded), then the transcript, then quits
+    pub pending_state_exit: bool,
     /// `/mcp` asked for the server status; printed in the UI loop.
     pub pending_mcp: bool,
     /// `/quit` was asked: the report is on screen, the next key closes the app.
@@ -130,6 +134,8 @@ impl App {
             pending_plan: None,
             pending_compact: false,
             pending_state_save: false,
+            pending_resume: false,
+            pending_state_exit: false,
             pending_mcp: false,
             quit_pending: false,
             pending_server: None,
@@ -260,32 +266,11 @@ impl App {
         }
         match line.as_str() {
             "/quit" | "/exit" => {
-                match self.session.save_to_disk() {
-                    Ok(path) => self.note(format!("sesi disimpan ke {}", path.display())),
-                    Err(_) => {
-                        self.note("sesi tidak disimpan (folder konfigurasi tidak bisa ditulis)")
-                    }
-                }
-                self.rows.push(Row::Summary(self.session.report.line()));
-                self.quit_pending = true;
-                self.note("tekan tombol apa pun untuk keluar");
+                self.pending_state_exit = true;
                 return;
             }
             "/resume" => {
-                match self.session.load_from_disk() {
-                    Ok(count) => {
-                        let wait = self
-                            .session
-                            .prefill_estimate_seconds()
-                            .map(|s| format!(", estimasi prefill ulang ~{s} s"))
-                            .unwrap_or_default();
-                        self.note(format!("sesi dimuat: {count} pesan{wait}"));
-                    }
-                    Err(e) => {
-                        self.note(format!("resume gagal: {e}"));
-                        self.note(format!("langkah: {}", e.next_step()));
-                    }
-                }
+                self.pending_resume = true;
                 return;
             }
             "/clear" => {

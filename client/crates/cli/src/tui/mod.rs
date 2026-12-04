@@ -17,7 +17,7 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::Terminal;
 use tokio::sync::mpsc;
 
-use app::{App, StreamEvent};
+use app::{App, Row, StreamEvent};
 
 /// Run the TUI until the user quits. Returns the process exit code.
 pub async fn run(mut app: App) -> std::io::Result<i32> {
@@ -58,6 +58,68 @@ pub async fn run(mut app: App) -> std::io::Result<i32> {
                     app.note(format!("langkah: {}", e.next_step()));
                 }
             }
+        }
+        if app.pending_resume {
+            app.pending_resume = false;
+            match app.session.load_from_disk() {
+                Ok(count) => match app.session.try_resume_state().await {
+                    Some(line) => {
+                        app.note(format!("sesi dimuat: {count} pesan"));
+                        app.note(line);
+                        app.note(
+                            "resume via state engine — giliran berikutnya tanpa prefill ulang",
+                        );
+                    }
+                    None => {
+                        let wait = app
+                            .session
+                            .prefill_estimate_seconds()
+                            .map(|s| format!(", estimasi prefill ulang ~{s} s"))
+                            .unwrap_or_default();
+                        app.note(format!("sesi dimuat: {count} pesan{wait}"));
+                        app.note("resume via transkrip — state engine tidak tersedia");
+                    }
+                },
+                Err(e) => {
+                    app.note(format!("resume gagal: {e}"));
+                    app.note(format!("langkah: {}", e.next_step()));
+                }
+            }
+        }
+        if app.pending_state_exit {
+            app.pending_state_exit = false;
+            // State save on exit (issue #101): bounded, and the transcript alone is already a
+            // working fallback, so an engine without --state-save never blocks the goodbye.
+            let state_saved = if app.session.messages.is_empty() {
+                false
+            } else {
+                match tokio::time::timeout(
+                    std::time::Duration::from_secs(60),
+                    app.session.client.save_state(),
+                )
+                .await
+                {
+                    Ok(Ok(line)) => {
+                        app.note(line);
+                        true
+                    }
+                    Ok(Err(e)) => {
+                        app.note(format!("state tidak disimpan: {e}"));
+                        false
+                    }
+                    Err(_) => {
+                        app.note("state tidak selesai dalam 60 s — cukup transkrip");
+                        false
+                    }
+                }
+            };
+            match app.session.save_to_disk(state_saved) {
+                Ok(path) => app.note(format!("sesi disimpan ke {}", path.display())),
+                Err(_) => app.note("sesi tidak disimpan (folder konfigurasi tidak bisa ditulis)"),
+            }
+            app.rows.push(Row::Summary(app.session.report.line()));
+            app.quit_pending = true;
+            app.note("tekan tombol apa pun untuk keluar");
         }
         if let Some(url) = app.pending_server.take() {
             match crate::session::Session::connect(&url, None).await {

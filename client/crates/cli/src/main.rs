@@ -89,6 +89,10 @@ enum Command {
         /// Nonaktifkan pemakaian-ulang KV server (cache_prompt=false).
         #[arg(long)]
         no_reuse: bool,
+
+        /// Lanjutkan sesi terakhir: transkrip + state engine bila cocok (issue #101).
+        #[arg(long)]
+        resume: bool,
     },
 
     /// Tabel dari /v1/stats; --watch menyegarkan tiap 2 detik.
@@ -116,6 +120,7 @@ async fn main() {
             temperature: 0.7,
             max_tokens: 4096,
             reuse_cache: true,
+            resume: false,
         };
         let output = commands::oneshot::Options {
             temperature: options.temperature,
@@ -136,11 +141,13 @@ async fn main() {
                 temp,
                 max_tokens,
                 no_reuse,
+                resume,
             }) => {
                 let options = commands::chat::Options {
                     temperature: temp,
                     max_tokens,
                     reuse_cache: !no_reuse,
+                    resume,
                 };
                 chat_entry(options, cli.plain).await
             }

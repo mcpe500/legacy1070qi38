@@ -67,6 +67,9 @@ impl Error {
                 if path == "/v1/state/save" && *status == 400 {
                     "Nyalakan engine dengan `--state-save <path>` (state-save sekarang mati), lalu ulangi."
                         .to_string()
+                } else if path == "/v1/state/load" && *status == 400 {
+                    "Nyalakan engine dengan `--state-load <path>` — berkas yang sama dengan `--state-save` (state-load sekarang mati); tanpa itu resume tetap jalan lewat transkrip."
+                        .to_string()
                 } else {
                     format!("Buka {path} di browser untuk melihat jawaban server; kalau 404, engine-nya terlalu lama.")
                 }
