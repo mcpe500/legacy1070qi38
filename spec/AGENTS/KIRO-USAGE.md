@@ -33,7 +33,7 @@ Principle: only record what was actually done. Features not used are listed clea
 ## 1. Kiro CLI
 
 Every session in this project ran through `kiro-cli chat` on Linux.
-Workspace: `/home/user/kiroween-2026/legacy1070qi38`.
+Workspace: `~/kiroween-2026/legacy1070qi38`.
 
 Sessions so far (each summarised in §8 below):
 
