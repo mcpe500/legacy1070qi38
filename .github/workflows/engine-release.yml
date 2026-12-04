@@ -78,6 +78,7 @@ jobs:
           VER="${GITHUB_REF_NAME#engine-v}"
           PKG="$GITHUB_WORKSPACE/pkg/qwen38-engine"
           cmake --install build --prefix "$PKG"
+          mkdir -p "$PKG/lib"
           # ggml runtime libraries with their version symlinks (libggml.so.1 and friends), so the
           # SONAMEs the binary needs resolve inside the tarball; install(FILES) would flatten them.
           cp -a "$LLAMA_BUILD"/bin/libggml*.so* "$PKG/lib/"
