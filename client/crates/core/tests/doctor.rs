@@ -26,7 +26,7 @@ async fn healthy_server_is_ready_with_model_and_ctx() {
     let names: Vec<&str> = report.checks.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(
         names,
-        vec!["server dipakai", "sambungan server", "model dan konteks"]
+        vec!["active server", "server connection", "model and context"]
     );
     mock.handle.abort();
 }
@@ -47,7 +47,7 @@ async fn rejected_key_is_an_auth_failure_with_exit_code_two() {
     assert!(report.auth_failed);
 
     let failure = report.failures().next().expect("one failure");
-    assert_eq!(failure.name, "model dan konteks");
+    assert_eq!(failure.name, "model and context");
     assert!(failure
         .next_step
         .as_deref()
@@ -62,7 +62,7 @@ async fn no_saved_server_says_what_to_run_next() {
     assert!(!report.ready());
     assert_eq!(report.exit_code(), 1);
     let failure = report.failures().next().expect("one failure");
-    assert_eq!(failure.name, "server tersimpan");
+    assert_eq!(failure.name, "saved server");
     assert!(failure
         .next_step
         .as_deref()
@@ -81,7 +81,7 @@ async fn closed_port_is_a_connection_failure_with_exit_code_one() {
     assert_eq!(report.exit_code(), 1);
     assert!(!report.auth_failed);
     let failure = report.failures().next().expect("one failure");
-    assert_eq!(failure.name, "sambungan server");
+    assert_eq!(failure.name, "server connection");
 }
 
 #[tokio::test]
@@ -91,5 +91,5 @@ async fn bad_url_scheme_fails_before_any_request() {
     assert!(!report.ready());
     assert_eq!(report.exit_code(), 1);
     let failure = report.failures().next().expect("one failure");
-    assert_eq!(failure.name, "base URL sah");
+    assert_eq!(failure.name, "base URL");
 }

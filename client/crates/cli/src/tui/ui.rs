@@ -49,7 +49,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         Span::raw("  "),
         Span::styled(model, Style::default().fg(SILK)),
         Span::raw("  "),
-        Span::styled("mode izin: tanya", Style::default().fg(SILK_DIM)),
+        Span::styled("permission mode: ask", Style::default().fg(SILK_DIM)),
     ]);
     f.render_widget(Paragraph::new(text), area);
 }
@@ -75,7 +75,7 @@ fn draw_transcript(f: &mut Frame, app: &mut App, area: Rect) {
                     .into_iter()
                     .enumerate()
                 {
-                    let prefix = if i == 0 { "pikir " } else { "     " };
+                    let prefix = if i == 0 { "thinking " } else { "         " };
                     lines.push(Line::from(Span::styled(
                         format!("{prefix}{l}"),
                         Style::default().fg(SILK_DIM).add_modifier(Modifier::ITALIC),
@@ -95,7 +95,7 @@ fn draw_transcript(f: &mut Frame, app: &mut App, area: Rect) {
                 let mark = match status {
                     ToolStatus::Running => "…".to_string(),
                     ToolStatus::Ok => "ok".to_string(),
-                    ToolStatus::Failed => "gagal".to_string(),
+                    ToolStatus::Failed => "failed".to_string(),
                 };
                 let color = match status {
                     ToolStatus::Running => SILK_DIM,
@@ -113,7 +113,7 @@ fn draw_transcript(f: &mut Frame, app: &mut App, area: Rect) {
                 preview,
             } => {
                 lines.push(Line::from(Span::styled(
-                    format!("  izin {name} {args}?"),
+                    format!("  Allow {name} {args}?"),
                     Style::default().fg(GOLD),
                 )));
                 for l in text_wrap(preview, area.width.saturating_sub(4) as usize)
@@ -126,7 +126,7 @@ fn draw_transcript(f: &mut Frame, app: &mut App, area: Rect) {
                     )));
                 }
                 lines.push(Line::from(Span::styled(
-                    "  [y] terima  [n] tolak  [a] terima semua sesi ini",
+                    "  [y] Allow  [n] Deny  [a] Allow all for this session",
                     Style::default().fg(GOLD),
                 )));
             }
@@ -163,7 +163,7 @@ fn draw_status(f: &mut Frame, app: &App, area: Rect) {
                 format!("{frac:.0}")
             };
             let reply = if with_reply - frac >= 1.0 {
-                format!(" (+{:.0}% untuk jawaban)", with_reply - frac)
+                format!(" (+{:.0}% for the reply)", with_reply - frac)
             } else {
                 String::new()
             };
@@ -190,7 +190,7 @@ fn draw_status(f: &mut Frame, app: &App, area: Rect) {
             (None, None) => "menghubungkan".to_string(),
         }
     } else {
-        "siap".to_string()
+        "ready".to_string()
     };
     let text = Line::from(vec![
         Span::styled(ctx_text, Style::default().fg(AMBER)),
@@ -199,21 +199,18 @@ fn draw_status(f: &mut Frame, app: &App, area: Rect) {
         Span::raw("  "),
         Span::styled(tok_s, Style::default().fg(AMBER)),
         Span::raw("  "),
-        Span::styled("tanya dulu", Style::default().fg(SILK_DIM)),
+        Span::styled("ask", Style::default().fg(SILK_DIM)),
         Span::raw("  "),
-        Span::styled(
-            "esc hentikan · ctrl+c keluar",
-            Style::default().fg(SILK_DIM),
-        ),
+        Span::styled("esc stop · ctrl+c exit", Style::default().fg(SILK_DIM)),
     ]);
     f.render_widget(Paragraph::new(text), area);
 }
 
 fn draw_input(f: &mut Frame, app: &mut App, area: Rect) {
     let title = if app.streaming {
-        "menjawab (esc untuk berhenti)"
+        "responding (Esc to stop)"
     } else {
-        "pesan"
+        "message"
     };
     let block = Block::default()
         .borders(Borders::TOP)

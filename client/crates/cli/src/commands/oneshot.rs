@@ -90,9 +90,9 @@ pub async fn run(prompt: &str, options: &Options) -> i32 {
     session.note_attachments(&attachments);
     if expanded.trim().is_empty() && attachments.is_empty() {
         return fail(&qwen38_core::Error::Io {
-            action: "menyiapkan prompt".to_string(),
+            action: "prepare prompt".to_string(),
             path: "-".to_string(),
-            cause: "prompt kosong setelah ekspansi @berkas".to_string(),
+            cause: "Prompt is empty after expanding attachments".to_string(),
         });
     }
     let mut message = expanded.clone();
@@ -194,7 +194,9 @@ pub async fn run(prompt: &str, options: &Options) -> i32 {
     });
 
     if denied_note {
-        eprintln!("catatan: ada call yang dilewati karena butuh izin (lihat riwayat di JSON).");
+        eprintln!(
+            "Some tool calls were skipped because they require permission (see the JSON output)."
+        );
     }
     if options.json {
         let attached: Vec<serde_json::Value> = session
@@ -244,10 +246,10 @@ fn apply_options(session: &mut Session, options: &Options) {
 fn fail(e: &qwen38_core::Error) -> i32 {
     if !ui::plain() {
         println!("{}", ui::fault(&e.to_string()));
-        println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+        println!("{}", ui::silk_dim(&format!("Next step: {}", e.next_step())));
     } else {
         eprintln!("{}", e);
-        eprintln!("langkah: {}", e.next_step());
+        eprintln!("Next step: {}", e.next_step());
     }
     e.exit_code()
 }
@@ -274,7 +276,7 @@ async fn one_turn(session: &mut Session) -> Result<TurnOutcome, qwen38_core::Err
             }
             ChatEvent::Error(msg) => {
                 return Err(qwen38_core::Error::Io {
-                    action: "menerima jawaban".to_string(),
+                    action: "receive response".to_string(),
                     path: session.client.base_url().to_string(),
                     cause: msg,
                 });

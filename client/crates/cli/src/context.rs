@@ -239,8 +239,7 @@ impl Report {
             .map(|s| format!(" · resume {s}"))
             .unwrap_or_default();
         format!(
-            "sesi: {} giliran · {} token dikirim, {} dijawab · kv dipakai ulang {:.0}% · \
-             tool {} ok / {} gagal / {} ditolak · kompaksi {} · {:.0}s{}",
+            "session: {} turns · {} tokens sent, {} generated · KV reuse {:.0}% · tools {} ok / {} failed / {} denied · compactions {} · {:.0}s{}",
             self.turns,
             self.prompt_tokens,
             self.completion_tokens,
@@ -364,9 +363,9 @@ mod tests {
         r.note_tool(false);
         r.note_denial();
         let line = r.line();
-        assert!(line.contains("2 giliran"), "{line}");
-        assert!(line.contains("2000 token dikirim"), "{line}");
-        assert!(line.contains("kv dipakai ulang 62%"), "{line}");
-        assert!(line.contains("tool 1 ok / 1 gagal / 1 ditolak"), "{line}");
+        assert!(line.contains("2 turns"), "{line}");
+        assert!(line.contains("2000 tokens sent"), "{line}");
+        assert!(line.contains("KV reuse 62%"), "{line}");
+        assert!(line.contains("tools 1 ok / 1 failed / 1 denied"), "{line}");
     }
 }

@@ -1,6 +1,6 @@
 //! `qwen38-client doctor`: one line per check, then the verdict.
 //!
-//! Exit codes: 0 healthy ("SIAP"), 1 connection or config, 2 auth.
+//! Exit codes: 0 healthy ("READY"), 1 connection or config, 2 auth.
 
 use qwen38_core::run_doctor;
 
@@ -21,23 +21,23 @@ pub async fn run(base_url: Option<String>, api_key: Option<String>, ca_cert: Opt
         let status = if check.status == qwen38_core::doctor::Status::Ok {
             "ok"
         } else {
-            "gagal"
+            "failed"
         };
         println!("{}", ui::check_row(status, &check.name, &check.detail));
     }
 
     if report.ready() {
         if let Some(info) = &report.info {
-            let mut summary = String::from("SIAP");
+            let mut summary = String::from("READY");
             if let Some(model) = &info.model {
                 summary.push_str(&format!(" — {model}"));
             }
             if let Some(n_ctx) = info.n_ctx {
-                summary.push_str(&format!(", konteks {n_ctx} token"));
+                summary.push_str(&format!(", context {n_ctx} tokens"));
             }
             println!("{}", ui::gold(&summary));
         } else {
-            println!("{}", ui::gold("SIAP"));
+            println!("{}", ui::gold("READY"));
         }
         let workdir = std::env::current_dir().unwrap_or_else(|_| ".".into());
         let memory = crate::memory::load(&workdir);
@@ -60,18 +60,18 @@ pub async fn run(base_url: Option<String>, api_key: Option<String>, ca_cert: Opt
         return 0;
     }
 
-    println!("{}", ui::fault("belum siap"));
+    println!("{}", ui::fault("NOT READY"));
     let mut shown = 0usize;
     for check in report.failures() {
         if let Some(step) = &check.next_step {
-            println!("{}", ui::silk_dim(&format!("langkah: {step}")));
+            println!("{}", ui::silk_dim(&format!("Next step: {step}")));
             shown += 1;
         }
     }
     if shown == 0 {
         println!(
             "{}",
-            ui::silk_dim("langkah: jalankan ulangi dengan --verbose, lalu laporkan di issue.")
+            ui::silk_dim("Next step: retry with --verbose, then report the issue.")
         );
     }
     report.exit_code()

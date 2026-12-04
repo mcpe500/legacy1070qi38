@@ -194,7 +194,7 @@ try:
         r.readline()
 except Exception:
     pass
-check("server clamped max_tokens (log)", "dijepit" in open(LOG).read(), "log")
+check("server clamped max_tokens (log)", "clamped to" in open(LOG).read(), "log")
 
 
 def wait_idle(timeout_s):
