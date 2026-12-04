@@ -47,7 +47,7 @@ fn clip(text: &str) -> (String, bool) {
         .rev()
         .collect();
     (
-        format!("{head}\n…dipotong: lampiran melebihi {MAX_ATTACH_BYTES} byte.…\n{tail}"),
+        format!("{head}\n…truncated: attachment exceeds {MAX_ATTACH_BYTES} bytes.…\n{tail}"),
         true,
     )
 }
@@ -68,10 +68,10 @@ pub fn expand_attachments(line: &str, workdir: &Path) -> (String, Vec<Attachment
             if path.contains('*') || path.contains('?') {
                 let (found, clipped, bytes) = glob_attachments(&full, workdir);
                 notes.push(if found.is_empty() {
-                    format!("tidak ada berkas yang cocok dengan @{path}")
+                    format!("no files matching @{path}")
                 } else {
                     format!(
-                        "melampirkan {} berkas cocok @{path} ({}); {clipped} dipotong",
+                        "Attached {} files matching @{path} ({}); {clipped} truncated",
                         found.len(),
                         fit_bytes(bytes)
                     )
@@ -101,11 +101,11 @@ pub fn expand_attachments(line: &str, workdir: &Path) -> (String, Vec<Attachment
                             clipped,
                             text: format!("--- {} ---\n{body}", full.display()),
                         });
-                        notes.push(format!("melampirkan berkas {path}"));
+                        notes.push(format!("Attached {path}"));
                     }
-                    Err(e) => notes.push(format!("{path} bukan berkas teks: {e}")),
+                    Err(e) => notes.push(format!("{path} is not a text file: {e}")),
                 },
-                Err(e) => notes.push(format!("{path} tidak ditemukan: {e}")),
+                Err(e) => notes.push(format!("{path} not found: {e}")),
             }
             continue;
         }
@@ -117,7 +117,7 @@ pub fn expand_attachments(line: &str, workdir: &Path) -> (String, Vec<Attachment
 /// The files of a folder, one per line, capped.
 fn folder_listing(dir: &Path) -> String {
     let Ok(entries) = std::fs::read_dir(dir) else {
-        return "(tidak bisa dibaca)".to_string();
+        return "(unreadable)".to_string();
     };
     let mut names: Vec<String> = entries
         .flatten()
@@ -134,7 +134,7 @@ fn folder_listing(dir: &Path) -> String {
     let shown: Vec<String> = names.iter().take(MAX_FOLDER_ENTRIES).cloned().collect();
     let mut out = shown.join("\n");
     if names.len() > shown.len() {
-        out.push_str(&format!("\n… dan {} lagi", names.len() - shown.len()));
+        out.push_str(&format!("\n… and {} more", names.len() - shown.len()));
     }
     out
 }
@@ -225,16 +225,13 @@ pub fn run_shell(command: &str, workdir: &Path) -> (String, bool) {
             }
             let took = started.elapsed().as_secs_f64();
             let header = format!(
-                "$ {command}\n(keluar {} dalam {took:.1}s)\n",
+                "$ {command}\n(exit {} in {took:.1}s)\n",
                 out.status.code().unwrap_or(-1)
             );
             let (body, _) = clip(&text);
             (format!("{header}{body}"), out.status.success())
         }
-        Err(e) => (
-            format!("$ {command}\nperintah tidak bisa dijalankan: {e}"),
-            false,
-        ),
+        Err(e) => (format!("$ {command}\nCannot run command: {e}"), false),
     }
 }
 
@@ -367,7 +364,7 @@ mod tests {
         let (text, attachments, notes) = expand_attachments("baca @nope.rs", &d);
         assert_eq!(text, "baca");
         assert!(attachments.is_empty());
-        assert!(notes[0].contains("tidak ditemukan"), "{notes:?}");
+        assert!(notes[0].contains("not found"), "{notes:?}");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -389,7 +386,7 @@ mod tests {
         let (_, attachments, _) = expand_attachments("baca @big.txt", &d);
         assert!(attachments[0].text.len() < MAX_ATTACH_BYTES * 2);
         assert!(
-            attachments[0].text.contains("dipotong"),
+            attachments[0].text.contains("truncated"),
             "{:?}",
             attachments
         );
@@ -409,7 +406,7 @@ mod tests {
         assert!(attachments[1].text.contains("BBB"), "{attachments:?}");
         assert_eq!(attachments[0].bytes, 3);
         assert!(!attachments[0].clipped);
-        assert!(notes[0].contains("2 berkas cocok"), "{notes:?}");
+        assert!(notes[0].contains("Attached 2 files matching"), "{notes:?}");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -419,10 +416,7 @@ mod tests {
         std::fs::write(d.join("x.md"), "x").unwrap();
         let (_, attachments, notes) = expand_attachments("lihat @*.rs", &d);
         assert!(attachments.is_empty());
-        assert!(
-            notes[0].contains("tidak ada berkas yang cocok"),
-            "{notes:?}"
-        );
+        assert!(notes[0].contains("no files matching"), "{notes:?}");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -462,7 +456,7 @@ mod tests {
         let (text, ok) = run_shell("echo hai", &d);
         assert!(ok);
         assert!(text.starts_with("$ echo hai"), "{text}");
-        assert!(text.contains("keluar 0"), "{text}");
+        assert!(text.contains("exit 0"), "{text}");
         assert!(text.contains("hai"), "{text}");
         let (_, failed) = run_shell("exit 3", &d);
         assert!(!failed);

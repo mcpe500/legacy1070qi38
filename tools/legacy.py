@@ -61,15 +61,15 @@ class EnvError(CliError):
 
 def _positive(name, value):
     if value is None or not isinstance(value, (int, float)) or isinstance(value, bool):
-        raise CliError(f"{name} harus berupa angka")
+        raise CliError(f"{name} must be a number")
     if not math.isfinite(value) or value <= 0:
-        raise CliError(f"{name} harus > 0 (dapat: {value})")
+        raise CliError(f"{name} must be > 0 (got {value})")
     return value
 
 
 def _non_negative(name, value):
     if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value) or value < 0:
-        raise CliError(f"{name} harus >= 0 (dapat: {value})")
+        raise CliError(f"{name} must be >= 0 (got {value})")
     return value
 
 
@@ -84,12 +84,12 @@ def _non_negative(name, value):
 # (ggml-common.h block_iso3_0), i.e. 3.125 bits/value.
 KV_TYPE_FACTOR = {"f16": 1.0, "q8_0": 34.0 / 64.0, "q4_0": 18.0 / 64.0, "iso3": 50.0 / 256.0}
 
-# State rekuren Gated DeltaNet (ukuran tetap, tidak tumbuh dengan konteks), Qwen3.8-27B:
-# 48 layer x (48 head V x 128 x 128 x 4 B + konv 3 x 10240 x 4 B) = 149.6 MiB.
-# Rumus diverifikasi persis pada Qwen3.5-0.8B (log "RS buffer size = 77.06 MiB" untuk 4 sekuens).
+# Gated DeltaNet recurrent state has a fixed size independent of context, for Qwen3.8-27B:
+# 48 layers x (48 V heads x 128 x 128 x 4 B + convolution 3 x 10240 x 4 B) = 149.6 MiB.
+# Formula verified on Qwen3.5-0.8B ("RS buffer size = 77.06 MiB" for 4 sequences).
 DEFAULT_RS_GIB = 0.146
 
-# Qwen3.8-27B, kartu resmi Qwen/Qwen3.8-27B: 16 layer Gated Attention, 4 head KV, head dim 256
+# Official Qwen/Qwen3.8-27B model card: 16 gated attention layers, 4 KV heads, head dimension 256.
 # -> 16 x 2 x 4 x 256 x 2 B = 64 KiB per token (FP16).
 DEFAULT_KV_LAYERS = 16
 DEFAULT_KV_HEADS = 4
@@ -105,7 +105,7 @@ def kv_bytes_per_token(kv_layers, kv_heads, head_dim, kv_type="f16"):
     _positive("kv_heads", kv_heads)
     _positive("head_dim", head_dim)
     if kv_type not in KV_TYPE_FACTOR:
-        raise CliError(f"kv_type tidak dikenal: {kv_type} (pilihan: {', '.join(KV_TYPE_FACTOR)})")
+        raise CliError(f"Unknown kv_type: {kv_type} (choices: {', '.join(KV_TYPE_FACTOR)})")
     return 2 * kv_layers * kv_heads * head_dim * 2 * KV_TYPE_FACTOR[kv_type]
 
 
@@ -186,11 +186,11 @@ def estimate(file_gib, vram_gib=8.0, ram_gib=16.0, ctx=4096,
         "risk": risk,
         "risk_label": RISK_LABEL[risk],
         "assumptions": [
-            "ASSUMPTION: compute buffer, CUDA context dan OS/runtime adalah tebakan, belum terukur",
+            "ASSUMPTION: Compute buffer, CUDA context, and OS/runtime overhead are estimates, not measurements",
             "kv_layers/kv_heads/head_dim default = kartu resmi Qwen3.8-27B (16 x 4 x 256)",
-            "ASSUMPTION: KV dan state Gated DeltaNet semua di GPU; state 27B = 0.146 GiB (turunan "
-            "kartu resmi, rumus terverifikasi pada 0.8B; ukur di 27B)",
-            "TPS adalah batas atas teoritis berbasis bandwidth, bukan hasil ukur",
+            "ASSUMPTION: All KV cache and Gated DeltaNet state are on the GPU. 27B state = 0.146 GiB (derived from the "
+            "official model card, verified on 0.8B; measure on 27B)",
+            "TPS is a theoretical upper limit based on bandwidth, not a measurement result",
         ],
     }
 
@@ -212,7 +212,7 @@ def suggest_ngl(file_gib, layers=DEFAULT_TOTAL_LAYERS, **kwargs):
         "per_layer_gib": round(per_layer, 4),
         "weights_capacity_gib": est["vram"]["weights_capacity_gib"],
         "estimate": est,
-        "assumptions": ["ASSUMPTION: ukuran layer seragam; cek `gguf tensors` untuk angka nyata"],
+        "assumptions": ["ASSUMPTION: uniform layer size; check `gguf tensors` for real numbers"],
     }
 
 
@@ -233,7 +233,7 @@ def compare_measured(est, measured_vram_gib=None, measured_ram_gib=None,
     if measured_tps is not None:
         pairs.append(("tps", est["tps_upper_bound"], measured_tps))
     if not pairs:
-        raise CliError("beri minimal satu --measured-vram-gib / --measured-ram-gib / --measured-tps")
+        raise CliError("Provide at least one of --measured-vram-gib, --measured-ram-gib, or --measured-tps")
     rows = []
     ok = True
     for name, e, m in pairs:
@@ -242,10 +242,10 @@ def compare_measured(est, measured_vram_gib=None, measured_ram_gib=None,
         if name == "tps":
             # Upper bound: measurement should be <= estimate. Far below is normal.
             within = e is None or m <= e * (1 + tolerance_pct / 100.0)
-            verdict = "ok (di bawah batas atas)" if within else "model salah (hasil ukur melampaui batas atas)"
+            verdict = "ok (below upper limit)" if within else "estimate invalid (measurement exceeds upper bound)"
         else:
             within = diff_pct is None or abs(diff_pct) <= tolerance_pct
-            verdict = "ok" if within else "di luar toleransi"
+            verdict = "ok" if within else "outside tolerance"
         ok = ok and within
         rows.append({"metric": name, "estimate": e, "measured": m,
                      "diff_pct": None if diff_pct is None else round(diff_pct, 2),
@@ -264,11 +264,11 @@ def run_capture(argv, timeout=15):
                               stderr=subprocess.PIPE, universal_newlines=True, timeout=timeout,
                               shell=False)
     except FileNotFoundError:
-        raise EnvError(f"program tidak ditemukan: {argv[0]}")
+        raise EnvError(f"program not found: {argv[0]}")
     except subprocess.TimeoutExpired:
-        raise CliError(f"{argv[0]} melewati batas waktu {timeout}s")
+        raise CliError(f"{argv[0]} timed out after {timeout}s")
     if proc.returncode != 0:
-        raise CliError(f"{argv[0]} gagal (kode {proc.returncode}): {proc.stderr.strip()[:300]}")
+        raise CliError(f"{argv[0]} failed (code {proc.returncode}): {proc.stderr.strip()[:300]}")
     return proc.stdout
 
 
@@ -285,18 +285,18 @@ def _num(text):
 NVIDIA_QUERY = ("name,memory.total,memory.used,memory.free,temperature.gpu,power.draw,"
                 "utilization.gpu,clocks.sm,clocks.mem,clocks_throttle_reasons.active")
 
-# Bit topeng dari nvidia-smi (NVML clocksThrottleReason*).
+# Bit masks from nvidia-smi (NVML clocksThrottleReason*).
 THROTTLE_BITS = {
     0x1: "gpu_idle", 0x2: "applications_clocks_setting", 0x4: "sw_power_cap",
     0x8: "hw_slowdown", 0x10: "sync_boost", 0x20: "sw_thermal_slowdown",
     0x40: "hw_thermal_slowdown", 0x80: "hw_power_brake_slowdown", 0x100: "display_clock_setting",
 }
-# Hanya alasan ini yang berarti GPU benar-benar ditahan (idle dan setelan aplikasi bukan masalah).
+# Only these reasons indicate throttling; idle state and application clock settings are normal.
 THROTTLE_LIMITING = 0x4 | 0x8 | 0x20 | 0x40 | 0x80
 
 
 def decode_throttle(value):
-    """Hex/int bitmask -> (daftar nama, apakah ada yang membatasi). None bila tak terbaca."""
+    """Return reason names and whether they limit clocks, or None for an invalid bit mask."""
     if value is None:
         return None, None
     try:
@@ -315,7 +315,7 @@ def parse_nvidia_csv(text):
             continue
         parts = [p.strip() for p in line.split(",")]
         if len(parts) not in (7, 10):
-            raise CliError(f"keluaran nvidia-smi tidak dikenali: {line!r}")
+            raise CliError(f"nvidia-smi output not recognized: {line!r}")
         total, used, free = _num(parts[1]), _num(parts[2]), _num(parts[3])
         gpus.append({
             "name": parts[0],
@@ -329,7 +329,7 @@ def parse_nvidia_csv(text):
             gpus[-1].update({"sm_clock_mhz": _num(parts[7]), "mem_clock_mhz": _num(parts[8]),
                              "throttle_reasons": names, "throttle_limiting": limiting})
     if not gpus:
-        raise CliError("nvidia-smi tidak mengembalikan GPU")
+        raise CliError("nvidia-smi did not report a GPU")
     return gpus
 
 
@@ -346,7 +346,7 @@ def parse_meminfo(text):
             kb[m.group(1)] = int(m.group(2))
     for key in ("MemTotal", "MemAvailable"):
         if key not in kb:
-            raise CliError(f"/proc/meminfo tidak memuat {key}")
+            raise CliError(f"/proc/meminfo does not contain {key}")
 
     def gib(k):
         return round(kb.get(k, 0) * 1024 / GIB, 3)
@@ -365,7 +365,7 @@ def read_ram():
         with open("/proc/meminfo", "r", encoding="ascii", errors="replace") as fh:
             return parse_meminfo(fh.read())
     except OSError as exc:
-        raise EnvError(f"tidak bisa membaca /proc/meminfo: {exc}")
+        raise EnvError(f"cannot read /proc/meminfo: {exc}")
 
 
 def parse_cpuinfo(text):
@@ -411,7 +411,7 @@ def read_cpu():
         with open("/proc/cpuinfo", "r", encoding="utf-8", errors="replace") as fh:
             return parse_cpuinfo(fh.read())
     except OSError as exc:
-        raise EnvError(f"tidak bisa membaca /proc/cpuinfo: {exc}")
+        raise EnvError(f"cannot read /proc/cpuinfo: {exc}")
 
 
 def parse_vmstat(text):
@@ -429,7 +429,7 @@ def read_vmstat():
         with open("/proc/vmstat", "r", encoding="ascii", errors="replace") as fh:
             return parse_vmstat(fh.read())
     except OSError as exc:
-        raise EnvError(f"tidak bisa membaca /proc/vmstat: {exc}")
+        raise EnvError(f"cannot read /proc/vmstat: {exc}")
 
 
 def vmstat_delta(before, after, seconds):
@@ -448,7 +448,7 @@ def vmstat_delta(before, after, seconds):
 def summarize_samples(samples):
     """samples: list of dicts with vram_used_mib, temp_c, power_w, util_pct (any may be None)."""
     if not samples:
-        raise CliError("tidak ada sampel")
+        raise CliError("no samples")
 
     def peak(key):
         vals = [s[key] for s in samples if s.get(key) is not None]
@@ -494,7 +494,7 @@ def headroom_check(free_vram_gib, avail_ram_gib, need_vram_gib, need_ram_gib,
 
 
 def _copy_once(size_bytes, threads, src, dst):
-    """Satu salinan memori dibagi ke `threads` thread. ctypes.memmove melepas GIL."""
+    """Split a memory copy among `threads` workers. ctypes.memmove releases the GIL."""
     import ctypes
     import threading
     src_addr = ctypes.addressof((ctypes.c_char * size_bytes).from_buffer(src))
@@ -515,20 +515,20 @@ def _copy_once(size_bytes, threads, src, dst):
 
 
 def measure_membw(size_mib=256, repeats=5, threads=1):
-    """Bandwidth salin memori (memmove) dengan `threads` thread; ambil waktu terbaik.
+    """Return the best memory copy bandwidth across repeated trials.
 
-    Mengukur laju salin satu arah (byte yang dipindah per detik). Lalu lintas memori sebenarnya
-    sekitar dua kali lipat (baca + tulis), jadi angka ini batas bawah konservatif untuk laju baca.
-    Tidak membedakan single/dual channel; bandingkan dengan spesifikasi RAM untuk itu.
+    The copy rate counts bytes once. Actual memory traffic is about double because
+    every byte is read and written. The rate is a conservative lower bound on read
+    bandwidth and does not distinguish single-channel from dual-channel RAM.
     """
     if not 16 <= size_mib <= 2048:
-        raise CliError("--size-mib harus antara 16 dan 2048")
+        raise CliError("--size-mib must be between 16 and 2048")
     if not 1 <= repeats <= 50:
-        raise CliError("--repeats harus antara 1 dan 50")
+        raise CliError("--repeats must be between 1 and 50")
     if not 1 <= threads <= 64:
-        raise CliError("--threads harus antara 1 dan 64")
+        raise CliError("--threads must be between 1 and 64")
     size = size_mib * MIB
-    src = bytearray(b"\xa5") * size   # nilai bukan nol: memaksa halaman benar-benar dipetakan
+    src = bytearray(b"\xa5") * size   # Nonzero data forces physical page allocation.
     dst = bytearray(b"\x5a") * size
     best = None
     for _ in range(repeats):
@@ -536,11 +536,11 @@ def measure_membw(size_mib=256, repeats=5, threads=1):
         best = dt if best is None else min(best, dt)
     return {"size_mib": size_mib, "repeats": repeats, "threads": threads,
             "copy_gb_per_s": round(size / best / 1e9, 2),
-            "note": "laju salin satu arah (memmove); lalu lintas memori nyata ~2x; batas bawah laju baca"}
+            "note": "One-way copy rate (memmove); actual memory traffic is about 2×; this is a lower bound on read bandwidth"}
 
 
 def measure_membw_sweep(size_mib=256, repeats=5, max_threads=None):
-    """Ulangi untuk 1,2,4,.. thread; hasil terbaik dilaporkan sebagai perkiraan bandwidth."""
+    """Try 1, 2, 4, and more threads; report the best bandwidth estimate."""
     cap = max(1, min(max_threads or (os.cpu_count() or 1), 16))
     counts, n = [], 1
     while n < cap:
@@ -587,7 +587,7 @@ GGML_TYPES = {
 def _read(fh, n):
     data = fh.read(n)
     if len(data) != n:
-        raise CliError("file GGUF terpotong atau rusak")
+        raise CliError("GGUF file is truncated or corrupted")
     return data
 
 
@@ -602,7 +602,7 @@ def _u64(fh):
 def _gstr(fh):
     n = _u64(fh)
     if n > MAX_STR:
-        raise CliError(f"string GGUF terlalu panjang ({n})")
+        raise CliError(f"GGUF string too long ({n})")
     return _read(fh, n).decode("utf-8", "replace")
 
 
@@ -614,11 +614,11 @@ def _gvalue(fh, vtype, depth=0):
         return _gstr(fh)
     if vtype == 9:
         if depth >= 3:
-            raise CliError("array GGUF bersarang terlalu dalam")
+            raise CliError("GGUF array nesting is too deep")
         etype = _u32(fh)
         n = _u64(fh)
         if n > MAX_ARRAY:
-            raise CliError(f"array GGUF terlalu besar ({n})")
+            raise CliError(f"GGUF array is too large ({n})")
         keep = n <= ARRAY_KEEP
         items = []
         for _ in range(n):
@@ -626,7 +626,7 @@ def _gvalue(fh, vtype, depth=0):
             if keep:
                 items.append(v)
         return items if keep else {"array_len": n, "elem_type": etype}
-    raise CliError(f"tipe nilai GGUF tidak dikenal: {vtype}")
+    raise CliError(f"unknown GGUF value type: {vtype}")
 
 
 def tensor_nbytes(dims, type_id):
@@ -645,17 +645,17 @@ def tensor_nbytes(dims, type_id):
 def parse_gguf(path):
     """Parse the GGUF header and tensor table (v2/v3, little endian)."""
     if not os.path.isfile(path):
-        raise EnvError(f"file tidak ditemukan: {path}")
+        raise EnvError(f"file not found: {path}")
     with open(path, "rb") as fh:
         if _read(fh, 4) != GGUF_MAGIC:
-            raise CliError("bukan file GGUF (magic salah)")
+            raise CliError("Not a GGUF file (invalid magic number)")
         version = _u32(fh)
         if version not in (2, 3):
-            raise CliError(f"versi GGUF {version} tidak didukung (hanya 2 dan 3)")
+            raise CliError(f"GGUF version {version} is not supported (only 2 and 3)")
         n_tensors = _u64(fh)
         n_kv = _u64(fh)
         if n_kv > MAX_KV or n_tensors > MAX_TENSORS:
-            raise CliError("jumlah kv/tensor GGUF tidak masuk akal")
+            raise CliError("Invalid GGUF metadata or tensor count")
         metadata = {}
         for _ in range(n_kv):
             key = _gstr(fh)
@@ -666,7 +666,7 @@ def parse_gguf(path):
             name = _gstr(fh)
             n_dims = _u32(fh)
             if not 1 <= n_dims <= 8:
-                raise CliError(f"jumlah dimensi tensor tidak valid: {n_dims}")
+                raise CliError(f"invalid number of tensor dimensions: {n_dims}")
             dims = [_u64(fh) for _ in range(n_dims)]
             type_id = _u32(fh)
             offset = _u64(fh)
@@ -694,7 +694,7 @@ def summarize_gguf(g):
         kv_layers = sum(1 for h in kv_heads if h)
         kv_source = "head_count_kv array"
     elif isinstance(interval, int) and interval > 0 and isinstance(block_count, int):
-        # Hibrida (Gated DeltaNet): hanya tiap layer ke-`interval` memakai full attention + KV cache.
+        # Hybrid Gated DeltaNet models use full attention and a KV cache every `interval` layers.
         kv_layers = block_count // interval
         kv_source = "block_count // full_attention_interval"
     elif isinstance(block_count, int):
@@ -721,9 +721,9 @@ def summarize_gguf(g):
         "tensor_bytes_gib": round(total / GIB, 4),
         "file_size_gib": round(g["file_size"] / GIB, 4),
         "notes": [
-            "kv_layers_estimate: entri head_count_kv > 0 bila array; bila ada "
-            "<arch>.full_attention_interval maka block_count // interval (terverifikasi pada "
-            "Qwen3.8-9B arsitektur qwen35: 32 // 4 = 8); selain itu block_count.",
+            "kv_layers_estimate: count positive head_count_kv entries when it is an array; "
+            "otherwise, divide block_count by <arch>.full_attention_interval when present "
+            "(verified on Qwen3.8-9B, qwen35: 32 // 4 = 8), or use block_count.",
         ],
     }
 
@@ -800,12 +800,12 @@ class InferenceLock:
                     with contextlib.suppress(FileNotFoundError):
                         os.remove(self.path)
                     continue
-                raise CliError(f"inference lain sedang berjalan (lock: {self.path})")
+                raise CliError(f"Another inference run is active (lock: {self.path})")
             with os.fdopen(fd, "w", encoding="ascii") as fh:
                 fh.write(str(os.getpid()))
             self._held = True
             return self
-        raise CliError(f"tidak bisa mengambil lock: {self.path}")
+        raise CliError(f"Could not acquire lock: {self.path}")
 
     def __exit__(self, *exc):
         if self._held:
@@ -817,18 +817,18 @@ class InferenceLock:
 
 def resolve_bin(bin_dir, name):
     if name not in ALLOWED_BINS:
-        raise CliError(f"binary tidak diizinkan: {name} (allowlist: {', '.join(ALLOWED_BINS)})")
+        raise CliError(f"binary not allowed: {name} (allowlist: {', '.join(ALLOWED_BINS)})")
     path = os.path.join(bin_dir, name)
     if not (os.path.isfile(path) and os.access(path, os.X_OK)):
-        raise EnvError(f"binary tidak ditemukan atau tidak executable: {path}")
+        raise EnvError(f"binary not found or not executable: {path}")
     return path
 
 
 def check_model(path):
     if not path.lower().endswith(".gguf"):
-        raise CliError("model harus berekstensi .gguf")
+        raise CliError("The model file must have a .gguf extension")
     if not os.path.isfile(path):
-        raise EnvError(f"model tidak ditemukan: {path}")
+        raise EnvError(f"model not found: {path}")
     return os.path.abspath(path)
 
 
@@ -847,7 +847,7 @@ def build_run_argv(bin_path, model, ctx=4096, ngl=None, prompt="", n_predict=64,
         argv += ["-ngl", str(int(ngl))]
     if kv_type:
         if kv_type not in KV_TYPE_FACTOR:
-            raise CliError(f"kv_type tidak dikenal: {kv_type}")
+            raise CliError(f"unknown kv_type: {kv_type}")
         argv += ["-ctk", kv_type, "-ctv", kv_type]
     if single_turn:
         argv.append("-st")
@@ -872,7 +872,7 @@ def build_cmake_argv(src, build_dir="build", backend="cuda", jobs=None, targets=
             "vulkan": ["-DGGML_VULKAN=ON"],
             "cpu": ["-DGGML_CUDA=OFF", "-DGGML_VULKAN=OFF"]}.get(backend)
     if flag is None:
-        raise CliError("backend harus cuda, vulkan, atau cpu")
+        raise CliError("backend must be cuda, vulkan, or cpu")
     jobs = jobs or os.cpu_count() or 1
     _positive("jobs", jobs)
     configure = ["cmake", "-B", build_dir] + flag + ["-DCMAKE_BUILD_TYPE=Release"]
@@ -880,7 +880,7 @@ def build_cmake_argv(src, build_dir="build", backend="cuda", jobs=None, targets=
     if targets:
         for t in targets:
             if not re.fullmatch(r"[A-Za-z0-9_.-]+", t):
-                raise CliError(f"nama target tidak valid: {t!r}")
+                raise CliError(f"invalid target name: {t!r}")
         build += ["--target"] + list(targets)
     return [configure, build]
 
@@ -920,9 +920,9 @@ def parse_bench_json(text):
     try:
         rows = json.loads(text)
     except ValueError:
-        raise CliError("keluaran llama-bench bukan JSON valid")
+        raise CliError("llama-bench output is not valid JSON")
     if not isinstance(rows, list):
-        raise CliError("keluaran llama-bench tidak berbentuk list")
+        raise CliError("llama-bench output is not in list form")
     result = []
     for r in rows:
         if not isinstance(r, dict) or "avg_ts" not in r:
@@ -943,56 +943,56 @@ def parse_placement(text):
     for m in _RE_BUFFER.finditer(text):
         buffers[m.group(1)] = buffers.get(m.group(1), 0.0) + float(m.group(2))
     if not offload and not buffers:
-        raise CliError("tidak ada baris penempatan layer yang dikenali di log")
+        raise CliError("no layer placement lines recognized in the log")
     return {
         "layers_on_gpu": int(offload.group(1)) if offload else None,
         "layers_total_reported": int(offload.group(2)) if offload else None,
         "buffers_mib": {k: round(v, 2) for k, v in buffers.items()},
-        "note": "pola dicocokkan dengan string di src/llama-model.cpp fork 08e025c ('offloaded %d/%d layers "
-                "to GPU', 'model buffer size') dan log CPU asli; log GPU asli belum diuji. "
-                "Total yang dilaporkan bisa menghitung output layer",
+        "note": "Pattern based on fork 08e025c src/llama-model.cpp ('offloaded %d/%d layers "
+                "to GPU', 'model buffer size') and actual CPU logs; GPU logs have not been tested. "
+                "The reported total may include the output layer",
     }
 
 
 def _run_logged(argv, timeout, cwd=None):
     try:
-        # stdin ditutup: llama-cli tanpa -st menunggu input selamanya (terbukti di build fork).
+        # Close stdin: this llama-cli fork can wait indefinitely for input without -st.
         proc = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, universal_newlines=True, timeout=timeout,
                               shell=False, cwd=cwd)
     except subprocess.TimeoutExpired:
-        raise CliError(f"proses melewati batas waktu {timeout}s dan dihentikan")
+        raise CliError(f"process exceeded timeout {timeout}s and was terminated")
     except OSError as exc:
-        raise EnvError(f"gagal menjalankan {argv[0]}: {exc}")
+        raise EnvError(f"failed to run {argv[0]}: {exc}")
     return proc
 
 
 # --------------------------------------------------------------------------
-# C3. bench analyze / llama compare  (murni: hanya membaca hasil yang sudah ada)
+# C3. bench analyze / llama compare (read-only analysis of existing results)
 # --------------------------------------------------------------------------
 
 GTX_1070TI_BW_GBS = 256.0   # spesifikasi pabrik, bukan hasil ukur
 
 
 def load_bench_rows(path):
-    """Baca keluaran `llama bench --json` (dict dengan results) atau list mentah llama-bench."""
+    """Read `llama bench --json` results or a raw llama-bench list."""
     if not os.path.isfile(path):
-        raise EnvError(f"berkas tidak ditemukan: {path}")
+        raise EnvError(f"file not found: {path}")
     if os.path.getsize(path) > 10 * MIB:
-        raise CliError(f"{path} lebih dari 10 MiB")
+        raise CliError(f"{path} is more than 10 MiB")
     with open(path, "r", encoding="utf-8") as fh:
         try:
             data = json.load(fh)
         except ValueError:
-            raise CliError(f"{path} bukan JSON valid")
+            raise CliError(f"{path} is not valid JSON")
     rows = data.get("results") if isinstance(data, dict) else data
     if not isinstance(rows, list):
-        raise CliError(f"{path}: tidak ada daftar hasil (results)")
+        raise CliError(f"{path}: no results list")
     return [r for r in rows if isinstance(r, dict) and isinstance(r.get("avg_ts"), (int, float))]
 
 
 def decode_rows(rows):
-    """Pilih tokens/s generasi dan prompt dari baris llama-bench."""
+    """Select decode and prompt processing rates from llama-bench rows."""
     gen = [r for r in rows if (r.get("n_gen") or 0) > 0 and not r.get("n_prompt")]
     prompt = [r for r in rows if (r.get("n_prompt") or 0) > 0 and not r.get("n_gen")]
     return {"gen_tps": gen[0]["avg_ts"] if gen else None,
@@ -1003,46 +1003,49 @@ def decode_rows(rows):
 
 
 def weights_read_per_token(g):
-    """Byte bobot yang dibaca per token decode. token_embd hanya dibaca satu baris per token,
-    jadi dikeluarkan bila model punya output.weight terpisah (bila di-tie, dipakai sebagai output)."""
+    """Estimate weight bytes read per generated token.
+
+    Only one embedding row is read per token, so exclude token_embd when a separate
+    output.weight tensor exists. Keep it when the model ties it to the output weights.
+    """
     total = sum(t["nbytes"] for t in g["tensors"] if t["nbytes"] is not None)
     names = {t["name"]: t["nbytes"] for t in g["tensors"] if t["nbytes"] is not None}
     if "output.weight" in names and "token_embd.weight" in names:
         return total - names["token_embd.weight"], "total - token_embd (output.weight terpisah)"
-    return total, "total (token_embd di-tie sebagai output)"
+    return total, "total (token_embd is tied to the output weights)"
 
 
 def analyze_bandwidth(gen_tps, read_bytes, gpu_fraction=1.0, gpu_bw_gbs=GTX_1070TI_BW_GBS,
                       ram_bw_gbs=None):
-    """Bandingkan TPS terukur dengan batas atas dari bandwidth.
+    """Compare measured throughput with its bandwidth-derived upper bound.
 
-    Model: waktu per token = byte_GPU/bw_GPU + byte_CPU/bw_RAM (sisi GPU dan CPU berjalan
-    berurutan per token pada layer yang berbeda). Itu batas atas; efisiensi = terukur / batas.
+    GPU and CPU layers run in sequence for each token. Add each device's bytes
+    divided by its bandwidth. Efficiency is measured throughput divided by the bound.
     """
     if not isinstance(gen_tps, (int, float)) or gen_tps <= 0:
-        raise CliError("gen_tps harus > 0")
+        raise CliError("gen_tps must be > 0")
     if not read_bytes or read_bytes <= 0:
-        raise CliError("jumlah byte bobot harus > 0")
+        raise CliError("number of weight bytes must be > 0")
     if not 0.0 <= gpu_fraction <= 1.0:
-        raise CliError("--gpu-fraction harus 0..1")
+        raise CliError("--gpu-fraction should be 0..1")
     _positive("gpu_bw_gbs", gpu_bw_gbs)
     gpu_bytes, cpu_bytes = read_bytes * gpu_fraction, read_bytes * (1 - gpu_fraction)
     if cpu_bytes > 0 and not ram_bw_gbs:
-        raise CliError("ada bobot di CPU: beri --ram-bw-gbs (ukur dengan `hw membw`)")
+        raise CliError("Some weights are on the CPU: supply --ram-bw-gbs (measure with `hw membw`)")
     t_token = gpu_bytes / (gpu_bw_gbs * 1e9) + (cpu_bytes / (ram_bw_gbs * 1e9) if cpu_bytes else 0.0)
     ceiling = 1.0 / t_token
     eff = gen_tps / ceiling
     if eff > 1.05:
-        verdict = ("lewat batas yang diasumsikan: bandwidth yang diberikan terlalu rendah "
+        verdict = ("exceeded the assumed limit: the provided bandwidth is too low "
                    f"(bandwidth efektif minimal {read_bytes * gen_tps / 1e9:.1f} GB/s); "
-                   "ukur ulang atau naikkan asumsi")
+                   "measure again or revise the assumption")
     elif eff >= 0.7:
-        verdict = "dekat batas bandwidth: kurangi byte yang dibaca per token (quant lebih kecil, MTP)"
+        verdict = "near bandwidth limit: reduce bytes read per token (smaller quant, MTP)"
     elif eff >= 0.4:
-        verdict = "sedang: ada ruang, tetapi bukan sekadar bandwidth; cek kernel dan transfer"
+        verdict = "below the bandwidth limit: check the kernels and transfers"
     else:
-        verdict = ("jauh di bawah batas: kernel (dequant/DeltaNet), transfer PCIe, sinkronisasi, "
-                   "throttle, atau KV/konteks besar menahan")
+        verdict = ("is well below the limit: kernel (dequant/DeltaNet), PCIe transfer, sync, "
+                   "throttling, or a large KV cache/context may be limiting throughput")
     return {
         "read_gib_per_token": round(read_bytes / GIB, 4),
         "gpu_fraction": gpu_fraction,
@@ -1053,15 +1056,15 @@ def analyze_bandwidth(gen_tps, read_bytes, gpu_fraction=1.0, gpu_bw_gbs=GTX_1070
         "gpu_bw_gb_per_s_assumed": gpu_bw_gbs,
         "ram_bw_gb_per_s_assumed": ram_bw_gbs,
         "verdict": verdict,
-        "note": "efisiensi > 1 berarti asumsi bandwidth terlalu rendah atau bobot di-cache "
-                "(L2/cache CPU); cek input sebelum percaya",
+        "note": "efficiency > 1 means assumed bandwidth is too low or weights are cached "
+                "(L2/CPU cache); verify the inputs first",
     }
 
 
 def compare_bench(base_rows, cand_rows, tolerance_pct=5.0):
-    """Cocokkan baris menurut (n_prompt, n_gen); beri rasio dan putusan dengan memperhitungkan stddev."""
+    """Compare rows with matching (n_prompt, n_gen), allowing for standard deviation."""
     if tolerance_pct < 0:
-        raise CliError("--tolerance-pct tidak boleh negatif")
+        raise CliError("--tolerance-pct cannot be negative")
     key = lambda r: (r.get("n_prompt") or 0, r.get("n_gen") or 0)  # noqa: E731
     base = {key(r): r for r in base_rows}
     out = []
@@ -1075,22 +1078,22 @@ def compare_bench(base_rows, cand_rows, tolerance_pct=5.0):
         delta = c["avg_ts"] - b["avg_ts"]
         pct = (ratio - 1) * 100 if ratio is not None else None
         if pct is None or (abs(pct) <= tolerance_pct) or abs(delta) <= noise:
-            verdict = "sama (dalam toleransi/noise)"
+            verdict = "equivalent (within tolerance or noise)"
         else:
-            verdict = "lebih cepat" if delta > 0 else "lebih lambat"
+            verdict = "faster" if delta > 0 else "slower"
         out.append({"n_prompt": k[0], "n_gen": k[1], "base_tps": b["avg_ts"], "cand_tps": c["avg_ts"],
                     "ratio": None if ratio is None else round(ratio, 3),
                     "change_pct": None if pct is None else round(pct, 1), "verdict": verdict})
     if not out:
-        raise CliError("tidak ada baris (n_prompt, n_gen) yang sama di kedua berkas")
+        raise CliError("No matching (n_prompt, n_gen) rows in both files")
     return out
 
 
 # --------------------------------------------------------------------------
-# C4. quality  (membungkus llama-perplexity dan llama-cli; protokol dicatat di keluaran)
+# C4. quality (wrap llama-perplexity and llama-cli; record the protocol in the output)
 # --------------------------------------------------------------------------
 
-_PM = r"(?:\+/-|±)"   # llama-perplexity memakai "+/-" untuk PPL dan "±" untuk KLD (terukur di fork)
+_PM = r"(?:\+/-|±)"   # The tested llama-perplexity fork uses "+/-" for PPL and "±" for KLD.
 _RE_PPL = re.compile(r"Final estimate:\s*PPL\s*=\s*([\d.]+)\s*" + _PM + r"\s*([\d.]+)")
 _RE_KLD = re.compile(r"Mean\s+KLD:\s*(-?[\d.]+)\s*" + _PM + r"\s*([\d.]+)")
 _RE_KLD99 = re.compile(r"^99\.0%\s+KLD:\s*(-?[\d.]+)", re.M)
@@ -1100,14 +1103,14 @@ _RE_SAMETOP = re.compile(r"Same top p:\s*([\d.]+)\s*" + _PM + r"\s*([\d.]+)\s*%"
 def parse_ppl(text):
     m = _RE_PPL.search(text)
     if not m:
-        raise CliError("baris 'Final estimate: PPL = ...' tidak ditemukan di keluaran llama-perplexity")
+        raise CliError("line 'Final estimate: PPL = ...' not found in llama-perplexity output")
     return {"ppl": float(m.group(1)), "ppl_stderr": float(m.group(2))}
 
 
 def parse_kld(text):
     m = _RE_KLD.search(text)
     if not m:
-        raise CliError("baris 'Mean KLD' tidak ditemukan di keluaran llama-perplexity")
+        raise CliError("'Mean KLD' line not found in llama-perplexity output")
     out = {"mean_kld": float(m.group(1)), "mean_kld_stderr": float(m.group(2))}
     t = _RE_SAMETOP.search(text)
     out["same_top_p_pct"] = float(t.group(1)) if t else None
@@ -1132,7 +1135,7 @@ def build_ppl_argv(bin_path, model, text_file, ctx=512, chunks=None, ngl=None, t
         argv += ["-t", str(int(threads))]
     if kv_type:
         if kv_type not in KV_TYPE_FACTOR:
-            raise CliError(f"kv_type tidak dikenal: {kv_type}")
+            raise CliError(f"unknown kv_type: {kv_type}")
         argv += ["-ctk", kv_type, "-ctv", kv_type]
     return argv + list(extra or [])
 
@@ -1143,7 +1146,7 @@ def text_similarity(a, b):
 
 
 def compare_prompt_runs(base, cand):
-    """base/cand: hasil `quality prompts`. Cocokkan menurut teks prompt."""
+    """Match base and candidate `quality prompts` results by prompt text."""
     cmap = {r["prompt"]: r for r in cand.get("results", [])}
     rows = []
     for r in base.get("results", []):
@@ -1153,25 +1156,25 @@ def compare_prompt_runs(base, cand):
         rows.append({"prompt": r["prompt"][:60], "identical": r["output"] == c["output"],
                      "similarity": text_similarity(r["output"], c["output"])})
     if not rows:
-        raise CliError("tidak ada prompt yang sama di kedua berkas")
+        raise CliError("No matching prompts in both files")
     return {"prompts": len(rows), "identical": sum(1 for x in rows if x["identical"]),
             "mean_similarity": round(sum(x["similarity"] for x in rows) / len(rows), 4), "rows": rows}
 
 
 def load_prompts(path):
     if not os.path.isfile(path):
-        raise EnvError(f"berkas prompt tidak ditemukan: {path}")
+        raise EnvError(f"prompt file not found: {path}")
     with open(path, "r", encoding="utf-8") as fh:
         prompts = [ln.rstrip("\n") for ln in fh if ln.strip() and not ln.startswith("#")]
     if not prompts:
-        raise CliError("berkas prompt kosong")
+        raise CliError("prompt file is empty")
     if len(prompts) > 200:
         raise CliError("maksimum 200 prompt")
     return prompts
 
 
 def strip_cli_noise(stdout):
-    """Ambil jawaban dari keluaran llama-cli -st: buang banner, echo prompt, dan baris timing."""
+    """Extract the answer from llama-cli -st, omitting its banner, prompt echo, and timings."""
     text = re.sub(r".\x08", "", stdout)       # animasi spinner llama-cli: "|\b-\b\\\b"
     text = text.replace("\x08", "")
     text = _RE_BRACKET.sub("", text)
@@ -1200,13 +1203,13 @@ def repo_root():
 def _spec_dir(root):
     d = os.path.join(root, "spec")
     if not os.path.isdir(d):
-        raise EnvError(f"folder spec/ tidak ada di {root}")
+        raise EnvError(f"spec/ folder is missing in {root}")
     return d
 
 
 def _check_slug(slug):
     if not SLUG_RE.match(slug):
-        raise CliError("nama harus huruf kecil, angka, dan tanda hubung (contoh: cli-tooling)")
+        raise CliError("Name must contain only lowercase letters, digits, and hyphens (example: cli-tooling)")
 
 
 def _next_number(names, regex):
@@ -1220,7 +1223,7 @@ def scaffold_spec(root, slug, title=None):
     specs = os.path.join(_spec_dir(root), "specs")
     tmpl = os.path.join(specs, "_TEMPLATE-feature-spec")
     if not os.path.isdir(tmpl):
-        raise EnvError("template _TEMPLATE-feature-spec tidak ditemukan")
+        raise EnvError("template _TEMPLATE-feature-spec not found")
     number = _next_number(os.listdir(specs), re.compile(r"^SPEC-(\d{3})-"))
     spec_id = f"SPEC-{number:03d}"
     target = os.path.join(specs, f"{spec_id}-{slug}")
@@ -1242,7 +1245,7 @@ def scaffold_session(root, slug, title=None, on=None):
     handoff = os.path.join(_spec_dir(root), "handoff")
     tmpl = os.path.join(handoff, "_TEMPLATE-session.md")
     if not os.path.isfile(tmpl):
-        raise EnvError("template _TEMPLATE-session.md tidak ditemukan")
+        raise EnvError("template _TEMPLATE-session.md not found")
     number = _next_number(os.listdir(handoff), re.compile(r"^SESSION-(\d{3})-"))
     sid = f"SESSION-{number:03d}"
     with open(tmpl, "r", encoding="utf-8") as fh:
@@ -1260,17 +1263,17 @@ def append_handoff(root, entry_type, text, session=None, on=None):
     """Append one entry to HANDOFF-LOG.md. The log is append-only: mode 'a' only."""
     entry_type = entry_type.upper()
     if entry_type not in HANDOFF_TYPES:
-        raise CliError(f"tipe tidak dikenal: {entry_type} (pilihan: {', '.join(HANDOFF_TYPES)})")
+        raise CliError(f"unknown type: {entry_type} (option: {', '.join(HANDOFF_TYPES)})")
     text = text.strip()
     if not text or len(text) > 2000:
-        raise CliError("teks harus 1-2000 karakter")
+        raise CliError("Text must contain 1–2000 characters")
     if "\n" in text or "\r" in text or "```" in text:
-        raise CliError("teks harus satu baris dan tanpa ``` (merusak blok kode log)")
+        raise CliError("text must be one line and without ``` (breaks log code blocks)")
     if session is not None and not re.match(r"^SESSION-\d{3}$", session):
-        raise CliError("--session harus berformat SESSION-NNN")
+        raise CliError("--session must be in SESSION-NNN format")
     log = os.path.join(_spec_dir(root), "handoff", "HANDOFF-LOG.md")
     if not os.path.isfile(log):
-        raise EnvError("HANDOFF-LOG.md tidak ditemukan")
+        raise EnvError("HANDOFF-LOG.md not found")
     label = f"[{on or date.today().isoformat()}]" + (f" [{session}]" if session else "") + f" [{entry_type}]"
     block = f"\n```\n{label} {text}\n```\n"
     with open(log, "rb") as fh:
@@ -1363,7 +1366,7 @@ def validate_spec(root):
                 continue
             for fname in SPEC_FILES:
                 if not os.path.isfile(os.path.join(d, fname)):
-                    errors.append(f"{name}: file {fname} tidak ada")
+                    errors.append(f"{name}: file {fname} does not exist")
             req = os.path.join(d, "requirements.md")
             if os.path.isfile(req):
                 with open(req, "r", encoding="utf-8", errors="replace") as fh:
@@ -1371,14 +1374,14 @@ def validate_spec(root):
                 for prefix in ("FR", "NFR"):
                     bad = check_numbering(body, prefix)
                     if bad:
-                        errors.append(f"{name}/requirements.md: penomoran {prefix} tidak berurutan "
+                        errors.append(f"{name}/requirements.md: {prefix} numbering is not sequential "
                                       f"(ada {bad['found']}, seharusnya {bad['expected']})")
     for dirpath, _dirs, files in sorted(os.walk(spec)):
         for fname in sorted(files):
             if fname.endswith(".md"):
                 for p in check_links(os.path.join(dirpath, fname)):
                     rel = os.path.relpath(p["file"], root)
-                    errors.append(f"{rel}:{p['line']}: tautan rusak -> {p['target']}")
+                    errors.append(f"{rel}:{p['line']}: broken link -> {p['target']}")
     log = os.path.join(spec, "handoff", "HANDOFF-LOG.md")
     if os.path.isfile(log):
         with open(log, "r", encoding="utf-8", errors="replace") as fh:
@@ -1389,9 +1392,9 @@ def validate_spec(root):
                     seen[row.group(1)] = seen.get(row.group(1), 0) + 1
         for oq, n in sorted(seen.items()):
             if n > 1:
-                warnings.append(f"HANDOFF-LOG.md: {oq} muncul {n}x di tabel")
+                warnings.append(f"HANDOFF-LOG.md: {oq} appears {n} times in the table")
     else:
-        warnings.append("HANDOFF-LOG.md tidak ditemukan")
+        warnings.append("HANDOFF-LOG.md not found")
     return {"ok": not errors, "errors": errors, "warnings": warnings}
 
 
@@ -1471,9 +1474,9 @@ def cmd_hw_faults(a):
 
 def cmd_hw_sample(a):
     if not 1 <= a.count <= 3600:
-        raise CliError("--count harus 1..3600")
+        raise CliError("--count should be 1..3600")
     if not 0.1 <= a.interval <= 60:
-        raise CliError("--interval harus 0.1..60")
+        raise CliError("--interval should be 0.1..60")
     samples = []
     for i in range(a.count):
         g = read_gpu()[0]
@@ -1494,7 +1497,7 @@ def cmd_hw_sample(a):
 def cmd_hw_headroom(a):
     if a.need_vram_gib is None or a.need_ram_gib is None:
         if a.file_gib is None:
-            raise CliError("beri --file-gib, atau keduanya: --need-vram-gib dan --need-ram-gib")
+            raise CliError("Provide --file-gib, or both --need-vram-gib and --need-ram-gib")
         est = estimate(a.file_gib, ctx=a.ctx)
         need_vram = est["vram"]["used_gib"] if a.need_vram_gib is None else a.need_vram_gib
         # Available RAM already excludes the OS, so only model weights count here.
@@ -1520,7 +1523,7 @@ def cmd_gguf_tensors(a):
 def cmd_llama_build(a):
     src = os.path.abspath(a.src)
     if not os.path.isfile(os.path.join(src, "CMakeLists.txt")):
-        raise EnvError(f"CMakeLists.txt tidak ada di {src}")
+        raise EnvError(f"CMakeLists.txt is missing in {src}")
     cmds = build_cmake_argv(src, a.build_dir, a.backend, a.jobs, a.target)
     if a.dry_run:
         return {"dry_run": True, "cwd": src, "commands": cmds}, EXIT_OK
@@ -1575,16 +1578,16 @@ def cmd_bench_analyze(a):
     rows = decode_rows(load_bench_rows(a.bench_json)) if a.bench_json else {}
     gen_tps = a.gen_tps if a.gen_tps is not None else rows.get("gen_tps")
     if gen_tps is None:
-        raise CliError("beri --bench-json yang berisi baris generasi atau --gen-tps")
+        raise CliError("Provide --bench-json with a decode row, or specify --gen-tps")
     if a.gguf:
         g = parse_gguf(a.gguf)
         read_bytes, how = weights_read_per_token(g)
     elif a.weights_gib:
         read_bytes, how = a.weights_gib * GIB, "diberikan lewat --weights-gib"
     elif rows.get("model_size_bytes"):
-        read_bytes, how = rows["model_size_bytes"], "model_size dari llama-bench"
+        read_bytes, how = rows["model_size_bytes"], "model_size from llama-bench"
     else:
-        raise CliError("beri --gguf, --weights-gib, atau bench-json yang memuat model_size")
+        raise CliError("Provide --gguf, --weights-gib, or a benchmark JSON file with model_size")
     res = analyze_bandwidth(gen_tps, read_bytes, a.gpu_fraction, a.gpu_bw_gbs, a.ram_bw_gbs)
     res["bytes_source"] = how
     if a.sample_json:
@@ -1594,7 +1597,7 @@ def cmd_bench_analyze(a):
                                "samples_throttled": smp.get("samples_throttled"),
                                "min_sm_clock_mhz_when_busy": smp.get("min_sm_clock_mhz_when_busy")}
         if smp.get("samples_throttled"):
-            res["verdict"] += "; GPU di-throttle selama sampel, perbaiki itu dulu"
+            res["verdict"] += "; GPU throttling detected during sampling; resolve it first"
     return res, EXIT_OK
 
 
@@ -1605,7 +1608,7 @@ def _quality_bin(a, name):
 def cmd_quality_ppl(a):
     model = check_model(a.model)
     if not os.path.isfile(a.file):
-        raise EnvError(f"berkas teks tidak ditemukan: {a.file}")
+        raise EnvError(f"text file not found: {a.file}")
     argv = build_ppl_argv(_quality_bin(a, "llama-perplexity"), model, os.path.abspath(a.file),
                           a.ctx, a.chunks, a.ngl, a.threads, kv_type=a.kv_type)
     protocol = {"file": os.path.abspath(a.file), "ctx": a.ctx, "chunks": a.chunks, "ngl": a.ngl,
@@ -1624,7 +1627,7 @@ def cmd_quality_kld(a):
     base = check_model(a.base_model)
     cand = check_model(a.model)
     if not os.path.isfile(a.file):
-        raise EnvError(f"berkas teks tidak ditemukan: {a.file}")
+        raise EnvError(f"text file not found: {a.file}")
     binp = _quality_bin(a, "llama-perplexity")
     text = os.path.abspath(a.file)
     # --base-kv-type: KV cache model referensi; --kv-type: KV cache kandidat (mengukur dampak KV quant).
@@ -1659,12 +1662,12 @@ def cmd_quality_prompts(a):
         loaded = []
         for path in a.compare:
             if not os.path.isfile(path):
-                raise EnvError(f"berkas tidak ditemukan: {path}")
+                raise EnvError(f"file not found: {path}")
             with open(path, "r", encoding="utf-8") as fh:
                 loaded.append(json.load(fh))
         return compare_prompt_runs(loaded[0], loaded[1]), EXIT_OK
     if not (a.model and a.prompts and a.out):
-        raise CliError("jalankan dengan --model, --prompts, --out; atau --compare A.json B.json")
+        raise CliError("run with --model, --prompts, --out; or --compare A.json B.json")
     model = check_model(a.model)
     prompts = load_prompts(a.prompts)
     binp = _quality_bin(a, "llama-cli")
@@ -1691,9 +1694,9 @@ def cmd_quality_prompts(a):
 
 def cmd_llama_placement(a):
     if not os.path.isfile(a.log):
-        raise EnvError(f"log tidak ditemukan: {a.log}")
+        raise EnvError(f"log not found: {a.log}")
     if os.path.getsize(a.log) > 50 * MIB:
-        raise CliError("log lebih dari 50 MiB")
+        raise CliError("logs more than 50 MiB")
     with open(a.log, "r", encoding="utf-8", errors="replace") as fh:
         return parse_placement(fh.read()), EXIT_OK
 
@@ -1713,7 +1716,7 @@ def cmd_spec_handoff(a):
 def cmd_spec_questions(a):
     log = os.path.join(_spec_dir(a.root), "handoff", "HANDOFF-LOG.md")
     if not os.path.isfile(log):
-        raise EnvError("HANDOFF-LOG.md tidak ditemukan")
+        raise EnvError("HANDOFF-LOG.md not found")
     with open(log, "r", encoding="utf-8", errors="replace") as fh:
         qs = parse_questions(fh.read())
     if not a.all:
@@ -1727,11 +1730,11 @@ def cmd_spec_validate(a):
 
 
 def _add_budget_args(p):
-    p.add_argument("--file-gib", type=float, required=True, help="ukuran file GGUF (GiB)")
+    p.add_argument("--file-gib", type=float, required=True, help="GGUF file size (GiB)")
     p.add_argument("--vram-gib", type=float, default=8.0)
     p.add_argument("--ram-gib", type=float, default=16.0)
     p.add_argument("--ctx", type=int, default=4096)
-    p.add_argument("--kv-layers", type=int, default=DEFAULT_KV_LAYERS, help="layer dengan KV cache")
+    p.add_argument("--kv-layers", type=int, default=DEFAULT_KV_LAYERS, help="layer with KV cache")
     p.add_argument("--kv-heads", type=int, default=DEFAULT_KV_HEADS)
     p.add_argument("--head-dim", type=int, default=DEFAULT_HEAD_DIM)
     p.add_argument("--kv-type", choices=sorted(KV_TYPE_FACTOR), default="f16")
@@ -1739,25 +1742,25 @@ def _add_budget_args(p):
     p.add_argument("--compute-gib", type=float, default=0.5)
     p.add_argument("--os-gib", type=float, default=2.5)
     p.add_argument("--rs-gib", type=float, default=DEFAULT_RS_GIB,
-                   help="state rekuren Gated DeltaNet (0 untuk model non-hibrida)")
-    p.add_argument("--ram-bw-gbs", type=float, default=20.0, help="bandwidth RAM; ukur dengan hw membw")
+                   help="Gated DeltaNet recurrent state (0 for non-hybrid models)")
+    p.add_argument("--ram-bw-gbs", type=float, default=20.0, help="RAM bandwidth; measure with hw memw")
     p.add_argument("--gpu-bw-gbs", type=float, default=256.0)
 
 
 def _add_llama_common(p):
     p.add_argument("--model", required=True)
     p.add_argument("--bin-dir", default=os.path.join("build", "bin"))
-    p.add_argument("--ngl", type=int, default=None, help="kosongkan agar llama.cpp auto-fit")
+    p.add_argument("--ngl", type=int, default=None, help="omit to let llama.cpp fit layers automatically")
     p.add_argument("--timeout", type=int, default=600)
     p.add_argument("--lock-file", default=DEFAULT_LOCK)
-    p.add_argument("--dry-run", action="store_true", help="tampilkan argv tanpa menjalankan")
+    p.add_argument("--dry-run", action="store_true", help="show argv without executing")
 
 
 def build_parser():
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--json", action="store_true", help="keluaran JSON")
+    common.add_argument("--json", action="store_true", help="JSON output")
     spec_common = argparse.ArgumentParser(add_help=False, parents=[common])
-    spec_common.add_argument("--root", default=repo_root(), help="root repo (default: otomatis)")
+    spec_common.add_argument("--root", default=repo_root(), help="repository root (detected by default)")
 
     parser = argparse.ArgumentParser(prog="legacy.py", description="CLI tooling legacy1070qi38")
     groups = parser.add_subparsers(dest="group", required=True)
@@ -1767,86 +1770,86 @@ def build_parser():
         p.set_defaults(func=func)
         return p
 
-    g = groups.add_parser("budget", help="hitung memory budget (tanpa hardware)").add_subparsers(
+    g = groups.add_parser("budget", help="calculate memory budget (without hardware)").add_subparsers(
         dest="cmd", required=True)
-    _add_budget_args(leaf(g, "estimate", cmd_budget_estimate, "estimasi VRAM, RAM, TPS"))
-    p = leaf(g, "suggest-ngl", cmd_budget_ngl, "jumlah layer di GPU")
+    _add_budget_args(leaf(g, "estimate", cmd_budget_estimate, "Estimate VRAM, RAM, and throughput"))
+    p = leaf(g, "suggest-ngl", cmd_budget_ngl, "number of layers on the GPU")
     _add_budget_args(p)
     p.add_argument("--layers", type=int, default=DEFAULT_TOTAL_LAYERS)
-    p = leaf(g, "compare", cmd_budget_compare, "bandingkan estimasi dengan hasil ukur")
+    p = leaf(g, "compare", cmd_budget_compare, "compare estimates with measured results")
     _add_budget_args(p)
     p.add_argument("--measured-vram-gib", type=float)
     p.add_argument("--measured-ram-gib", type=float)
     p.add_argument("--measured-tps", type=float)
     p.add_argument("--tolerance-pct", type=float, default=15.0)
 
-    g = groups.add_parser("hw", help="pantau hardware").add_subparsers(dest="cmd", required=True)
-    leaf(g, "gpu", cmd_hw_gpu, "VRAM, suhu, power (nvidia-smi)")
-    leaf(g, "ram", cmd_hw_ram, "RAM dan swap")
+    g = groups.add_parser("hw", help="monitor hardware").add_subparsers(dest="cmd", required=True)
+    leaf(g, "gpu", cmd_hw_gpu, "VRAM, temperature, power (nvidia-smi)")
+    leaf(g, "ram", cmd_hw_ram, "RAM and swap")
     leaf(g, "cpu", cmd_hw_cpu, "model CPU, core, AVX2")
-    p = leaf(g, "membw", cmd_hw_membw, "bandwidth RAM kasar")
+    p = leaf(g, "membw", cmd_hw_membw, "Approximate RAM bandwidth")
     p.add_argument("--size-mib", type=int, default=256)
     p.add_argument("--repeats", type=int, default=5)
-    p.add_argument("--threads", type=int, default=0, help="0 = coba 1,2,4,.. thread dan ambil terbaik")
-    p = leaf(g, "faults", cmd_hw_faults, "page fault berat dan swap")
+    p.add_argument("--threads", type=int, default=0, help="0 = try 1, 2, 4, … threads and report the best result")
+    p = leaf(g, "faults", cmd_hw_faults, "Major page faults and swap")
     p.add_argument("--seconds", type=float, default=5.0)
-    p = leaf(g, "sample", cmd_hw_sample, "sampling puncak VRAM/suhu/power/clock + RAM terendah dan swap")
+    p = leaf(g, "sample", cmd_hw_sample, "Sample peak VRAM, temperature, power, and clock speed, as well as minimum available RAM and swap")
     p.add_argument("--count", type=int, default=10)
     p.add_argument("--interval", type=float, default=1.0)
-    p.add_argument("--no-ram", action="store_true", help="jangan catat RAM tersedia dan swap")
-    p = leaf(g, "headroom", cmd_hw_headroom, "go/no-go (exit 1 bila tidak cukup)")
+    p.add_argument("--no-ram", action="store_true", help="do not log available RAM and swap")
+    p = leaf(g, "headroom", cmd_hw_headroom, "Check resource headroom (exit 1 if insufficient)")
     p.add_argument("--file-gib", type=float)
     p.add_argument("--ctx", type=int, default=4096)
     p.add_argument("--need-vram-gib", type=float)
     p.add_argument("--need-ram-gib", type=float)
     p.add_argument("--vram-margin-gib", type=float, default=0.2)
     p.add_argument("--ram-margin-gib", type=float, default=0.5)
-    p.add_argument("--no-gpu", action="store_true", help="lewati cek VRAM")
+    p.add_argument("--no-gpu", action="store_true", help="skip VRAM check")
 
-    g = groups.add_parser("gguf", help="baca metadata GGUF").add_subparsers(dest="cmd", required=True)
-    leaf(g, "inspect", cmd_gguf_inspect, "metadata ringkas").add_argument("path")
-    leaf(g, "tensors", cmd_gguf_tensors, "ukuran tensor per layer").add_argument("path")
+    g = groups.add_parser("gguf", help="read GGUF metadata").add_subparsers(dest="cmd", required=True)
+    leaf(g, "inspect", cmd_gguf_inspect, "compact metadata").add_argument("path")
+    leaf(g, "tensors", cmd_gguf_tensors, "Tensor sizes by layer").add_argument("path")
 
-    g = groups.add_parser("llama", help="build/jalankan llama.cpp").add_subparsers(dest="cmd", required=True)
+    g = groups.add_parser("llama", help="build or run llama.cpp").add_subparsers(dest="cmd", required=True)
     p = leaf(g, "build", cmd_llama_build, "build llama.cpp (CUDA SM 61)")
     p.add_argument("--src", required=True)
     p.add_argument("--build-dir", default="build")
     p.add_argument("--backend", choices=("cuda", "vulkan", "cpu"), default="cuda")
-    p.add_argument("--target", action="append", help="target cmake (boleh diulang), mis. llama-perplexity")
+    p.add_argument("--target", action="append", help="CMake target, e.g. llama-perplexity (repeatable)")
     p.add_argument("--jobs", type=int)
     p.add_argument("--timeout", type=int, default=3600)
     p.add_argument("--dry-run", action="store_true")
-    p = leaf(g, "run", cmd_llama_run, "jalankan llama-cli satu kali")
+    p = leaf(g, "run", cmd_llama_run, "run llama-cli once")
     _add_llama_common(p)
     p.add_argument("--ctx", type=int, default=4096)
     p.add_argument("--prompt", required=True)
     p.add_argument("--n-predict", type=int, default=64)
     p.add_argument("--kv-type", choices=sorted(KV_TYPE_FACTOR))
     p.add_argument("--conversation", action="store_true",
-                   help="jangan tambah -st (hanya untuk build llama-cli lama yang tidak punya -st)")
-    p = leaf(g, "bench", cmd_llama_bench, "llama-bench dengan beberapa ulangan")
+                   help="don't add -st (only for old llama-cli builds that don't have -st)")
+    p = leaf(g, "bench", cmd_llama_bench, "llama-bench with multiple iterations")
     _add_llama_common(p)
     p.add_argument("--prompt-tokens", type=int, default=512)
     p.add_argument("--gen-tokens", type=int, default=128)
     p.add_argument("--runs", type=int, default=3)
-    leaf(g, "placement", cmd_llama_placement, "baca log: layer di GPU/CPU").add_argument("--log", required=True)
-    p = leaf(g, "compare", cmd_llama_compare, "bandingkan dua hasil `llama bench --json`")
+    leaf(g, "placement", cmd_llama_placement, "Read GPU/CPU layer placement from a log").add_argument("--log", required=True)
+    p = leaf(g, "compare", cmd_llama_compare, "Compare two `llama bench --json` outputs")
     p.add_argument("base")
     p.add_argument("cand")
     p.add_argument("--tolerance-pct", type=float, default=5.0)
 
-    g = groups.add_parser("bench", help="analisis hasil benchmark").add_subparsers(dest="cmd", required=True)
-    p = leaf(g, "analyze", cmd_bench_analyze, "efisiensi bandwidth: GPU, CPU, atau lainnya yang menahan")
-    p.add_argument("--bench-json", help="keluaran `llama bench --json` (berisi baris generasi)")
-    p.add_argument("--gen-tps", type=float, help="TPS generasi terukur, bila tanpa bench-json")
-    p.add_argument("--gguf", help="hitung byte bobot per token dari header GGUF")
+    g = groups.add_parser("bench", help="analysis of benchmark results").add_subparsers(dest="cmd", required=True)
+    p = leaf(g, "analyze", cmd_bench_analyze, "Analyze bandwidth efficiency and identify likely bottlenecks")
+    p.add_argument("--bench-json", help="output `llama bench --json` (contains generation row)")
+    p.add_argument("--gen-tps", type=float, help="Measured decode TPS (if --bench-json is omitted)")
+    p.add_argument("--gguf", help="calculate weight bytes per token from the GGUF header")
     p.add_argument("--weights-gib", type=float)
-    p.add_argument("--gpu-fraction", type=float, default=1.0, help="bagian bobot di GPU, 0..1")
+    p.add_argument("--gpu-fraction", type=float, default=1.0, help="Fraction of weights on GPU, 0..1")
     p.add_argument("--gpu-bw-gbs", type=float, default=GTX_1070TI_BW_GBS)
-    p.add_argument("--ram-bw-gbs", type=float, help="dari `hw membw` (wajib bila ada bobot di CPU)")
-    p.add_argument("--sample-json", help="keluaran `hw sample --json` untuk cek throttle")
+    p.add_argument("--ram-bw-gbs", type=float, help="from `hw membw` (required if there is weight on the CPU)")
+    p.add_argument("--sample-json", help="output `hw sample --json` for throttle check")
 
-    g = groups.add_parser("quality", help="ukur kualitas, bukan hanya kecepatan").add_subparsers(
+    g = groups.add_parser("quality", help="Measure model quality").add_subparsers(
         dest="cmd", required=True)
 
     def _quality_common(p):
@@ -1857,17 +1860,17 @@ def build_parser():
         p.add_argument("--lock-file", default=DEFAULT_LOCK)
         p.add_argument("--dry-run", action="store_true")
 
-    p = leaf(g, "ppl", cmd_quality_ppl, "perplexity pada teks tetap (llama-perplexity)")
+    p = leaf(g, "ppl", cmd_quality_ppl, "measure perplexity on a fixed text (llama-perplexity)")
     _quality_common(p)
     p.add_argument("--model", required=True)
     p.add_argument("--file", required=True, help="teks evaluasi, mis. wikitext-2 raw test")
-    p.add_argument("--chunks", type=int, default=None, help="batasi jumlah chunk agar cepat")
+    p.add_argument("--chunks", type=int, default=None, help="Limit the number of chunks to reduce runtime")
     p.add_argument("--threads", type=int, default=None)
     p.add_argument("--kv-type", choices=sorted(KV_TYPE_FACTOR), default=None, help="tipe KV cache (-ctk/-ctv)")
     p = leaf(g, "kld", cmd_quality_kld, "KL divergence kandidat terhadap model referensi")
     _quality_common(p)
-    p.add_argument("--base-model", required=True, help="quant referensi (tertinggi yang muat)")
-    p.add_argument("--model", required=True, help="quant yang diuji")
+    p.add_argument("--base-model", required=True, help="Reference quantization (highest precision that fits)")
+    p.add_argument("--model", required=True, help="Quantization under test")
     p.add_argument("--file", required=True)
     p.add_argument("--chunks", type=int, default=None)
     p.add_argument("--threads", type=int, default=None)
@@ -1875,32 +1878,32 @@ def build_parser():
                    help="tipe KV cache kandidat (-ctk/-ctv)")
     p.add_argument("--base-kv-type", choices=sorted(KV_TYPE_FACTOR), default=None,
                    help="tipe KV cache referensi")
-    p.add_argument("--kld-file", required=True, help="berkas logit referensi (BESAR; lihat docs)")
-    p.add_argument("--reuse-base", action="store_true", help="pakai ulang --kld-file yang sudah ada")
-    p = leaf(g, "prompts", cmd_quality_prompts, "jalankan set prompt tetap, simpan/bandingkan jawaban")
+    p.add_argument("--kld-file", required=True, help="reference logit file (LARGE; see docs)")
+    p.add_argument("--reuse-base", action="store_true", help="Reuse an existing --kld-file")
+    p = leaf(g, "prompts", cmd_quality_prompts, "Run a fixed prompt set and save or compare answers")
     _quality_common(p)
     p.add_argument("--model")
-    p.add_argument("--prompts", help="satu prompt per baris; # = komentar")
-    p.add_argument("--out", help="berkas JSON hasil (tidak menimpa)")
+    p.add_argument("--prompts", help="one prompt per line; # = comment")
+    p.add_argument("--out", help="result JSON file (no overwriting)")
     p.add_argument("--n-predict", type=int, default=128)
     p.add_argument("--compare", nargs=2, metavar=("A.json", "B.json"))
 
-    g = groups.add_parser("spec", help="rawat dokumen spec").add_subparsers(dest="cmd", required=True)
-    p = leaf(g, "new", cmd_spec_new, "scaffold SPEC-NNN dari template", (spec_common,))
+    g = groups.add_parser("spec", help="maintain specification documents").add_subparsers(dest="cmd", required=True)
+    p = leaf(g, "new", cmd_spec_new, "Create SPEC-NNN from a template", (spec_common,))
     p.add_argument("name")
     p.add_argument("--title")
-    p = leaf(g, "session", cmd_spec_session, "buat SESSION-NNN dari template", (spec_common,))
+    p = leaf(g, "session", cmd_spec_session, "create SESSION-NNN from template", (spec_common,))
     p.add_argument("name")
     p.add_argument("--title")
     p.add_argument("--date")
-    p = leaf(g, "handoff", cmd_spec_handoff, "tambah entri ke HANDOFF-LOG (append-only)", (spec_common,))
+    p = leaf(g, "handoff", cmd_spec_handoff, "append an entry to HANDOFF-LOG", (spec_common,))
     p.add_argument("--type", required=True, choices=[t.lower() for t in HANDOFF_TYPES] + list(HANDOFF_TYPES))
     p.add_argument("--text", required=True)
     p.add_argument("--session")
     p.add_argument("--date")
-    p = leaf(g, "questions", cmd_spec_questions, "daftar open question", (spec_common,))
+    p = leaf(g, "questions", cmd_spec_questions, "list open questions", (spec_common,))
     p.add_argument("--all", action="store_true")
-    leaf(g, "validate", cmd_spec_validate, "cek konsistensi dokumen (exit 1 bila ada error)", (spec_common,))
+    leaf(g, "validate", cmd_spec_validate, "Check documentation consistency (exit 1 on errors)", (spec_common,))
     return parser
 
 
@@ -1917,7 +1920,7 @@ def main(argv=None):
         print(f"error: {exc}", file=sys.stderr)
         return exc.exit_code
     except FileExistsError as exc:
-        msg = f"file sudah ada, tidak ditimpa: {exc.filename}"
+        msg = f"File already exists; not overwritten: {exc.filename}"
         if args.json:
             print(json.dumps({"ok": False, "error": msg}, ensure_ascii=False))
         print(f"error: {msg}", file=sys.stderr)

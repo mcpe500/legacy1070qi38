@@ -457,3 +457,9 @@ Daftar open questions yang belum terjawab (update saat resolved):
 [Post-bootstrap] [OPEN] Kualitas retrieval > 32K belum diukur; spekulasi di 102K belum menang (blok MTP tak muat VRAM); drafter DFly2 shared-KV (issue #70) masih eksperimen
   → Lihat qwen38-engine/docs/STATUS.md, spec/AGENTS/KIRO-USAGE.md E37-E48, qwen38-engine/bench/repro/
 ```
+
+### `fix/english-user-messages`: bahasa pada antarmuka (2026-12-04)
+
+```
+[Post-bootstrap] [UPDATE] SPEC-007 Task 10: help, pesan status, error, dan prompt bawaan CLI Python, klien Rust, serta engine menggunakan bahasa Inggris. WebUI chat/admin sudah berbahasa Inggris; alias lama tetap diterima.
+```
