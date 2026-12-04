@@ -51,7 +51,7 @@ jobs:
         run: |
           cmake -S engine/llama.cpp -B llama-build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=OFF -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=ON
-          ninja -C llama-build ggml ggml-base ggml-cpu
+          ninja -C llama-build ggml ggml-base ggml-cpu llama llama-common
 
       - name: Build qwen38-engine (sm_61)
         run: |
@@ -71,6 +71,7 @@ jobs:
           # ggml runtime libraries with their version symlinks (libggml.so.1 and friends), so the
           # SONAMEs the binary needs resolve inside the tarball; install(FILES) would flatten them.
           cp -a "$LLAMA_BUILD"/bin/libggml*.so* "$PKG/lib/"
+          cp -a "$LLAMA_BUILD"/bin/libllama*.so* "$PKG/lib/"
           # Every remaining non-base dependency rides along (libgomp from gcc, for one), so ldd
           # finds nothing outside the folder except the driver's own libcuda.so.1. -L resolves
           # the symlinks: a copied libgomp.so.1 -> /usr/lib/... would dangle on the user's box.
@@ -107,7 +108,7 @@ jobs:
           } || true
           # ggml must come from the bundled lib/ (the build tree is not shipped), CUDA runtime too;
           # libcuda.so.1 comes from the user's driver and is the one allowed outside.
-          env -u LD_LIBRARY_PATH ldd "$PKG/qwen38-engine" | grep -E 'ggml|cudart|cublas' | grep -v "$PKG/lib/" && {
+          env -u LD_LIBRARY_PATH ldd "$PKG/qwen38-engine" | grep -E 'ggml|llama|cudart|cublas' | grep -v "$PKG/lib/" && {
             echo "::error::a bundled library still resolves outside lib/"; exit 1;
           } || true
 
