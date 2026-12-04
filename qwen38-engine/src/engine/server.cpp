@@ -74,11 +74,15 @@ size_t utf8_complete_prefix(const std::string & s) {
     return (n - (i - 1)) >= static_cast<size_t>(need) ? n : i - 1;
 }
 
-// Generate a 32-hex-char random API key from /dev/urandom.
+// Generate a 32-hex-char random API key from /dev/urandom. Returns "" when 16 random bytes cannot be read, so the
+// caller refuses to start instead of serving with a predictable all-zero key.
 std::string gen_random_key() {
     uint8_t buf[16] = {};
     FILE * f = std::fopen("/dev/urandom", "rb");
-    if (f) { std::fread(buf, 1, 16, f); std::fclose(f); }
+    if (!f) return "";
+    const size_t got = std::fread(buf, 1, sizeof(buf), f);
+    std::fclose(f);
+    if (got != sizeof(buf)) return "";
     char out[33]; out[32] = '\0';
     static const char h[] = "0123456789abcdef";
     for (int i = 0; i < 16; ++i) { out[2 * i] = h[buf[i] >> 4]; out[2 * i + 1] = h[buf[i] & 0xf]; }
@@ -212,6 +216,10 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
     ServerOptions opt = opt_in;
     if (opt.api_key == "auto") {
         opt.api_key = gen_random_key();
+        if (opt.api_key.empty()) {
+            std::fprintf(stderr, "server: cannot read 16 bytes from /dev/urandom for --api-key auto; pass an explicit --api-key\n");
+            return 1;
+        }
         std::fprintf(stderr, "api key: %s\n", opt.api_key.c_str());
     } else if (!opt.api_key.empty()) {
         std::fprintf(stderr, "api key: (set)\n");
