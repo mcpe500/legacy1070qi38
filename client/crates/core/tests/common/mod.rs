@@ -19,6 +19,10 @@ pub enum Mode {
     Auth,
     /// `POST /v1/chat/completions` streams the engine's chunk shapes.
     Stream,
+    /// The engine was started with `--state-save` and `--state-load`: both endpoints answer 200.
+    State,
+    /// The engine runs without the state flags: both endpoints answer 400.
+    StateOff,
 }
 
 pub struct Mock {
@@ -61,7 +65,7 @@ fn route(mode: &Mode, path: &str) -> Vec<u8> {
     match path {
         "/health" => reply("200 OK", r#"{"status":"ok","busy":false}"#),
         "/v1/models" => match mode {
-            Mode::Healthy | Mode::Stream => reply(
+            Mode::Healthy | Mode::Stream | Mode::State | Mode::StateOff => reply(
                 "200 OK",
                 r#"{"object":"list","data":[{"id":"Bonsai-2.5-27B","object":"model","owned_by":"qwen38-engine","created":0,"meta":{"n_ctx":126976,"n_vocab":151936}}]}"#,
             ),
@@ -76,7 +80,37 @@ fn route(mode: &Mode, path: &str) -> Vec<u8> {
                 "401 Unauthorized",
                 r#"{"error":{"message":"unauthorized","type":"authentication_error"}}"#,
             ),
-            Mode::Healthy => reply("404 Not Found", r#"{"error":{"message":"no route"}}"#),
+            Mode::Healthy | Mode::State | Mode::StateOff => {
+                reply("404 Not Found", r#"{"error":{"message":"no route"}}"#)
+            }
+        },
+        "/v1/state/save" => match mode {
+            Mode::State => reply(
+                "200 OK",
+                r#"{"status":"ok","tokens":29927,"bytes":33554432,"seconds":28.4,"path":"/home/gpu/engine.state"}"#,
+            ),
+            Mode::Auth => reply(
+                "401 Unauthorized",
+                r#"{"error":{"message":"unauthorized","type":"authentication_error"}}"#,
+            ),
+            _ => reply(
+                "400 Bad Request",
+                r#"{"error":{"message":"the server was started without --state-save","type":"invalid_request_error"}}"#,
+            ),
+        },
+        "/v1/state/load" => match mode {
+            Mode::State => reply(
+                "200 OK",
+                r#"{"status":"ok","tokens":29927,"bytes":33554432,"seconds":22.1,"path":"/home/gpu/engine.state"}"#,
+            ),
+            Mode::Auth => reply(
+                "401 Unauthorized",
+                r#"{"error":{"message":"unauthorized","type":"authentication_error"}}"#,
+            ),
+            _ => reply(
+                "400 Bad Request",
+                r#"{"error":{"message":"the server was started without --state-load","type":"invalid_request_error"}}"#,
+            ),
         },
         _ => reply("404 Not Found", r#"{"error":{"message":"no route"}}"#),
     }
