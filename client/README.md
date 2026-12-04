@@ -5,8 +5,8 @@ runtime, no config file to edit.
 
 ## EASY TO SETUP
 
-1. Start the engine (tarball rilis: `./start.sh`; dari source: `scripts/serve.sh`).
-2. Unduh satu file dari
+1. Start the engine (release tarball: `./start.sh`; from source: `scripts/serve.sh`).
+2. Download one file from
    [`releases/latest/download`](https://github.com/mcpe500/legacy1070qi38/releases/latest):
 
    | OS | Asset |
@@ -16,69 +16,69 @@ runtime, no config file to edit.
    | macOS Apple Silicon | `qwen38-client-aarch64-apple-darwin` |
    | macOS Intel | `qwen38-client-x86_64-apple-darwin` |
 
-   Cek dengan `SHA256SUMS` di rilis.
+   Verify against `SHA256SUMS` in the release.
 
-3. `qwen38-client` — tempel URL server saat diminta, lalu chat.
+3. `qwen38-client` — paste the server URL when asked, then chat.
 
-Binary belum ditandatangan: Windows SmartScreen dan macOS Gatekeeper akan memperingatkan
-pada kali pertama. Pilih "Run anyway" / Open With yang sesuai. Tidak ada installer.
+The binaries are not signed: Windows SmartScreen and macOS Gatekeeper will warn the
+first time. Choose "Run anyway" / the matching Open With. There is no installer.
 
-## Perintah
+## Commands
 
-| Perintah | Fungsi |
+| Command | What it does |
 |---|---|
-| `qwen38-client` | sesi chat; kalau belum ada server, minta URL sekali lalu simpan |
-| `qwen38-client -p "pertanyaan" [--output json]` | satu prompt, satu jawaban, keluar; exit 0 sukses, 1 koneksi/config, 2 auth; `--output json` beri jawaban + usage + hitungan tool + daftar lampiran |
-| `qwen38-client chat [--temp T] [--max-tokens N] [--no-reuse]` | REPL streaming; Ctrl+C batalkan generasi, sesi jalan terus |
-| `qwen38-client set-server URL [--api-key K]` | tes koneksi lalu simpan profil |
-| `qwen38-client stats [--watch]` | tabel `/v1/stats`; `--watch` segarkan tiap 2 detik, Ctrl+C berhenti |
-| `qwen38-client doctor [URL] [--api-key K]` | cek URL, server, key, model, konteks; exit 0 SIAP, 1 koneksi/config, 2 auth |
+| `qwen38-client` | chat session; if no server is saved yet, asks for the URL once and stores it |
+| `qwen38-client -p "question" [--output json]` | one prompt, one answer, exit; exit 0 success, 1 connection/config, 2 auth; `--output json` adds the answer + usage + tool count + attachment list |
+| `qwen38-client chat [--temp T] [--max-tokens N] [--no-reuse]` | streaming REPL; Ctrl+C cancels the generation, the session stays open |
+| `qwen38-client set-server URL [--api-key K]` | tests the connection, then saves the profile |
+| `qwen38-client stats [--watch]` | table from `/v1/stats`; `--watch` refreshes every 2 seconds, Ctrl+C stops |
+| `qwen38-client doctor [URL] [--api-key K]` | checks URL, server, key, model, context; exit 0 READY, 1 connection/config, 2 auth |
 
-Slash di REPL dan TUI:
+Slash commands in the REPL and TUI:
 
-| Slash | Fungsi |
+| Slash | What it does |
 |---|---|
-| `/quit`, `/exit` | keluar, cetak laporan sesi |
-| `/clear` | buang riwayat giliran |
-| `/permission ask` / `/permission auto` / `/permission read-only` | mode izin tool |
-| `/compact` | pangkas konteks sekarang (75% → 35% dari `n_ctx`) |
-| `/report` | laporan sesi: giliran, token, reuse KV, tool, kompaksi, detik |
-| `/help` | daftar perintah, termasuk perintah kustom folder ini |
-| `/context` | rincian pemakaian token: prompt sistem, riwayat, lampiran sesi, cadangan jawaban, sisa |
-| `/init` | buat `AGENTS.md` di folder kerja kalau belum ada |
-| `/server http://ip:port` | ganti server tanpa keluar sesi |
-| `/resume` | muat sesi terakhir yang tersimpan saat keluar; lapor estimasi prefill ulang |
-| `/state save` | `POST /v1/state/save` di engine (butuh `--state-save`) |
-| `/skills` | daftar skill yang terdaftar (nama + keterangan) |
-| `/mcp` | status server MCP dan daftar tool `mcp_<server>_<tool>` |
+| `/quit`, `/exit` | exit, print the session report |
+| `/clear` | drop the turn history |
+| `/permission ask` / `/permission auto` / `/permission read-only` | tool permission mode |
+| `/compact` | compact the context now (75% → 35% of `n_ctx`) |
+| `/report` | session report: turns, tokens, KV reuse, tools, compaction, seconds |
+| `/help` | list commands, including custom commands from this folder |
+| `/context` | token usage breakdown: system prompt, history, session attachments, reply reserve, remaining |
+| `/init` | create `AGENTS.md` in the working folder if it does not exist |
+| `/server http://ip:port` | change server without leaving the session |
+| `/resume` | load the last saved session on exit; report the estimated prefill cost |
+| `/state save` | `POST /v1/state/save` on the engine (needs `--state-save`) |
+| `/skills` | list registered skills (name + description) |
+| `/mcp` | status of the MCP servers and the `mcp_<server>_<tool>` tool list |
 
-Skills dibaca dari `.agents/skills/<nama>/SKILL.md` dan `.claude/skills/` di folder
-proyek, lalu `~/.config/qwen38-client/skills/` (padanan per OS). Hanya nama + keterangan
-yang masuk konteks; isi skill dibaca saat tool `skill(name)` dipanggil.
+Skills are read from `.agents/skills/<name>/SKILL.md` and `.claude/skills/` in the project
+folder, then `~/.config/qwen38-client/skills/` (OS equivalent). Only the name and description
+enter the context; the skill body is read when the `skill(name)` tool is called.
 
-Server MCP dari `mcp.json` (format `mcpServers`, stdio atau HTTP) di folder proyek dan
-di folder konfigurasi pengguna:
+MCP servers come from `mcp.json` (`mcpServers` format, stdio or HTTP) in the project folder
+and in the user configuration folder:
 
 ```json
 {"mcpServers": {"file": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "."]},
-                "web": {"url": "https://contoh.test/mcp", "headers": {"Authorization": "Bearer x"}}},
+                "web": {"url": "https://example.test/mcp", "headers": {"Authorization": "Bearer x"}}},
  "limits": {"toolSchemaTokens": 1000}}
 ```
 
-Server dimuat sekali saat sesi mulai: daftar tool pendek masuk system prompt, server
-yang gagal start tidak menjatuhkan CLI (penyebabnya ada di `doctor` dan `/mcp`). Batas
-token untuk daftar tool diatur lewat `limits.toolSchemaTokens`.
+Servers load once when the session starts: the short tool list enters the system prompt, and a
+server that fails to start does not take the CLI down (the reason shows in `doctor` and `/mcp`).
+The token budget for the tool list is set through `limits.toolSchemaTokens`.
 
-Di REPL: prefill tampil sebagai `prefill done/total token (s)`, angka tok/s live berwarna
-amber di ujung barisan jawaban, lalu satu baris ringkasan per turn (tok/s terukur,
-token prefill baru, TTFT, persen KV dipakai ulang, alasan berhenti).
+In the REPL: prefill prints as `prefill done/total token (s)`, the live tok/s number is amber at
+the end of the answer line, then one summary line per turn (measured tok/s, new prefill tokens,
+TTFT, KV reuse percent, finish reason).
 
-Profil disimpan di lokasi standar OS: `~/.config/qwen38-client/` (Linux),
+Profiles are stored in the standard OS location: `~/.config/qwen38-client/` (Linux),
 `%APPDATA%\qwen38-client\` (Windows), `~/Library/Application Support/qwen38-client/` (macOS).
-Mode 0600, tanpa daemon.
+Mode 0600, no daemon.
 
-Warna mengikuti `branding/BRAND.md`: teks silkscreen, gold untuk aksi utama, amber hanya
-angka live, merah hanya untuk error. `--plain` atau `NO_COLOR` mematikan warna.
+Colors follow `branding/BRAND.md`: silkscreen text, gold for primary actions, amber only for
+live numbers, red only for errors. `--plain` or `NO_COLOR` disables color.
 
 ## Build
 
@@ -89,19 +89,19 @@ cargo test --manifest-path client/Cargo.toml --workspace
 cargo clippy --manifest-path client/Cargo.toml --workspace --all-targets -- -D warnings
 ```
 
-Toolchain di-pin di `client/rust-toolchain.toml`. Profil release: `lto=fat`,
-`codegen-units=1`, `panic=abort`, `strip`. Tanpa UPX.
+The toolchain is pinned in `client/rust-toolchain.toml`. Release profile: `lto=fat`,
+`codegen-units=1`, `panic=abort`, `strip`. No UPX.
 
-## Status fase
+## Phase status
 
-- F0: scaffold, CI 4 target, `doctor` — PR #92.
-- F1: chat streaming, profil, REPL, `stats --watch`, estimasi token + kalibrasi usage.
-- F2a: TUI penuh (transkrip, streaming cancel-safe, status bar) — PR #94.
-- F2b: alat coding agen (protokol teks, kebijakan izin, 8 tool, batas keluaran + handle)
+- F0: scaffold, CI on 4 targets, `doctor` — PR #92.
+- F1: chat streaming, profiles, REPL, `stats --watch`, token estimation + usage calibration.
+- F2a: full TUI (transcript, cancel-safe streaming, status bar) — PR #94.
+- F2b: agentic coding tools (text protocol, permission policy, 8 tools, output limits + handle)
   — PR #95.
-- F3: anggaran konteks, kompaksi 75% → 35%, laporan sesi, `/state save` — PR #96.
-- F4: skills `SKILL.md` (progressive disclosure, folder proyek + pengguna), `AGENTS.md`
-  sebagai memori proyek, client MCP stdio + HTTP dari `mcp.json`.
-- F5–F6: rasa pakai (render markdown, @file, !cmd), mode non-interaktif `-p`.
+- F3: context budget, compaction 75% → 35%, session report, `/state save` — PR #96.
+- F4: `SKILL.md` skills (progressive disclosure, project + user folders), `AGENTS.md`
+  as project memory, stdio + HTTP MCP client from `mcp.json`.
+- F5–F6: UX polish (markdown rendering, @file, !cmd), the non-interactive `-p` mode.
 
-Lihat issue #81 untuk daftar kriteria lengkap.
+See issue #81 for the full criteria list.

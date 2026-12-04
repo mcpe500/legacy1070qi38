@@ -112,8 +112,8 @@ qwen38-client -p "ringkas repo ini" --output json   # sekali jalan untuk skrip
 - **Interaktif dulu**: `qwen38-client` (tanpa argumen) langsung masuk TUI — pola yang sama seperti opencode/claude-code.
   `-p "prompt"` hanya untuk sekali jalan (`opencode run` / `codex exec` punya pola sama); semuanya tetap satu binary.
 
-Tampilan asli (capture dari client yang jalan): [`client/docs/tui/`](client/docs/tui/) — `tui-main.png`,
-`tui-ask.png` (prompt izin `[y] terima [n] tolak [a] terima semua`), `tui-help.png`. Daftar perintah lengkap:
+Tampilan asli (capture dari client yang jalan, build Inggris): [`client/docs/tui/`](client/docs/tui/) — `tui-main.png`,
+`tui-help.png`. Daftar perintah lengkap:
 [`client/README.md`](client/README.md).
 
 ## Angka terukur

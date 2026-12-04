@@ -41,7 +41,7 @@ pub async fn run(base_url: Option<String>, api_key: Option<String>) -> i32 {
         println!(
             "{}",
             ui::silk_dim(&format!(
-                "instruksi {}   skill {} terdaftar",
+                "instructions {}   skills {} registered",
                 memory.summary(),
                 skills.len()
             ))

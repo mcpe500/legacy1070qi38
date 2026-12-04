@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn no_calls_means_no_vector() {
-        assert!(parse_tool_calls("jawaban biasa", Some("stop")).is_empty());
+        assert!(parse_tool_calls("plain reply", Some("stop")).is_empty());
         assert!(parse_tool_calls("", None).is_empty());
     }
 
