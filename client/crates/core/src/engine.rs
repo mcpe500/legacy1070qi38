@@ -25,6 +25,8 @@ pub struct EngineInfo {
 pub struct EngineClient {
     base_url: String,
     api_key: Option<String>,
+    /// The engine's admin key (issue #89): the state endpoints want it in the header `X-Admin-Key`.
+    admin_key: Option<String>,
     http: Client,
 }
 
@@ -41,15 +43,56 @@ impl EngineClient {
             .timeout(REQUEST_TIMEOUT)
             .build()
             .map_err(|e| Error::Io {
-                action: "menyiapkan klien HTTP".to_string(),
+                action: "create HTTP client".to_string(),
                 path: trimmed.clone(),
                 cause: e.to_string(),
             })?;
         Ok(Self {
             base_url: trimmed,
             api_key,
+            admin_key: None,
             http,
         })
+    }
+
+    /// Add the admin key, for the endpoints that change the state of the engine (issue #89).
+    pub fn with_admin_key(mut self, admin_key: Option<String>) -> Self {
+        self.admin_key = admin_key.filter(|k| !k.trim().is_empty());
+        self
+    }
+
+    /// Trust one extra root certificate (PEM), for a self-hosted HTTPS proxy with its own local CA
+    /// (issue #89: `start.sh --public` + Caddy `tls internal`). Rebuilds the HTTP client with the
+    /// root added on top of the system store.
+    pub fn with_ca_cert(mut self, ca_path: Option<String>) -> Result<Self, Error> {
+        let Some(path) = ca_path.filter(|p| !p.trim().is_empty()) else {
+            return Ok(self);
+        };
+        let pem = std::fs::read(&path).map_err(|e| Error::Io {
+            action: "membaca sertifikat CA".to_string(),
+            path: path.clone(),
+            cause: e.to_string(),
+        })?;
+        let cert = reqwest::Certificate::from_pem(&pem).map_err(|e| Error::Io {
+            action: "membaca sertifikat CA".to_string(),
+            path: path.clone(),
+            cause: e.to_string(),
+        })?;
+        self.http = Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(REQUEST_TIMEOUT)
+            .add_root_certificate(cert)
+            .build()
+            .map_err(|e| Error::Io {
+                action: "menyiapkan klien HTTP".to_string(),
+                path,
+                cause: e.to_string(),
+            })?;
+        Ok(self)
+    }
+
+    pub fn has_admin_key(&self) -> bool {
+        self.admin_key.as_ref().is_some_and(|k| !k.is_empty())
     }
 
     pub fn base_url(&self) -> &str {
@@ -119,13 +162,26 @@ impl EngineClient {
         req
     }
 
+    /// POST builder for the endpoints that change the state of the engine: it carries the admin key
+    /// in the header `X-Admin-Key` (issue #89). The engine accepts the admin key alone, so a client
+    /// that only holds it can still save and load the state.
+    fn post_state(&self, url: &str) -> reqwest::RequestBuilder {
+        let mut req = self.post(url);
+        if let Some(key) = &self.admin_key {
+            if !key.is_empty() {
+                req = req.header("X-Admin-Key", key.as_str());
+            }
+        }
+        req
+    }
+
     /// POST `/v1/state/save`. A state save can take tens of seconds on a big context,
     /// so this one call gets its own longer timeout. The engine answers 400 when the
     /// server was started without `--state-save`.
     pub async fn save_state(&self) -> Result<String, Error> {
         let url = format!("{}/v1/state/save", self.base_url);
         let resp = self
-            .post(&url)
+            .post_state(&url)
             .timeout(Duration::from_secs(600))
             .send()
             .await
@@ -165,8 +221,53 @@ impl EngineClient {
             .unwrap_or("(server path)")
             .to_string();
         Ok(format!(
-            "state disimpan: {tokens} token, {mib:.1} MiB → {path}"
+            "state saved: {tokens} token, {mib:.1} MiB → {path}"
         ))
+    }
+
+    /// POST `/v1/state/load`: restore the KV the engine saved with `/v1/state/save`, so a resumed
+    /// session extends the loaded tokens instead of prefilling the whole history (issue #101). The
+    /// engine answers 400 when it was started without `--state-load`, and 500 with the reason when
+    /// the file does not match the running model (the client then falls back to the transcript).
+    pub async fn load_state(&self) -> Result<String, Error> {
+        let path = "/v1/state/load";
+        let url = format!("{}{}", self.base_url, path);
+        let resp = self
+            .post_state(&url)
+            .timeout(Duration::from_secs(600))
+            .send()
+            .await
+            .map_err(|e| self.transport_error(&url, e))?;
+        match resp.status() {
+            StatusCode::UNAUTHORIZED => {
+                return Err(Error::Auth {
+                    path: path.to_string(),
+                })
+            }
+            StatusCode::BAD_REQUEST => {
+                let body = resp.text().await.unwrap_or_default();
+                return Err(Error::Status {
+                    status: 400,
+                    path: path.to_string(),
+                    body,
+                });
+            }
+            s if !s.is_success() => {
+                return Err(Error::Status {
+                    status: s.as_u16(),
+                    path: path.to_string(),
+                    body: resp.text().await.unwrap_or_default(),
+                })
+            }
+            _ => {}
+        }
+        let v: Value = resp.json().await.map_err(|e| Error::Json {
+            path: path.to_string(),
+            cause: e.to_string(),
+        })?;
+        let tokens = v.pointer("/tokens").and_then(Value::as_u64).unwrap_or(0);
+        let mib = v.pointer("/bytes").and_then(Value::as_u64).unwrap_or(0) as f64 / 1048576.0;
+        Ok(format!("state dimuat: {tokens} token, {mib:.1} MiB"))
     }
 
     async fn get(&self, path: &str) -> Result<Response, Error> {
@@ -228,20 +329,20 @@ impl EngineClient {
 /// One short Indonesian phrase, not the raw reqwest sentence.
 fn human_cause(e: &reqwest::Error) -> String {
     if e.is_timeout() {
-        "waktu tunggu habis".to_string()
+        "timeout".to_string()
     } else if e.is_connect() {
         let text = e.to_string().to_lowercase();
         if text.contains("dns") {
-            "DNS tidak menemukan alamat itu".to_string()
+            "DNS didn't find that address".to_string()
         } else if text.contains("refused") {
-            "port menolak sambungan".to_string()
+            "port refused connection".to_string()
         } else {
-            "sambungan TCP gagal".to_string()
+            "TCP connection failed".to_string()
         }
     } else if e.is_request() {
-        "permintaan tidak bisa dikirim".to_string()
+        "request could not be sent".to_string()
     } else {
-        "sambungan terputus".to_string()
+        "connection lost".to_string()
     }
 }
 
@@ -253,6 +354,13 @@ impl std::fmt::Debug for EngineClient {
                 "api_key",
                 &self
                     .api_key
+                    .as_ref()
+                    .map(|k| if k.is_empty() { "empty" } else { "ada" }),
+            )
+            .field(
+                "admin_key",
+                &self
+                    .admin_key
                     .as_ref()
                     .map(|k| if k.is_empty() { "kosong" } else { "ada" }),
             )

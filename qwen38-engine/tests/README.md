@@ -18,5 +18,7 @@ Parity numerik, kernel CUDA, rollback, state round-trip, server API, dan logika 
 | `loop_invariants_test`, `looped_invariants.sh` | invarian jalur loop pada model nyata: cache per-pass, chunk, rollback (token tolakan berbeda, panggilan MTP di antaranya), replay loop verifikasi == decode greedy (bit-identik), `Generator` MTP lossless dalam satu engine (`gen`), state, server (multi-turn, `--state-load` lalu giliran berikutnya memakai ulang semua token tersimpan), planner, penolakan opsi loop yang salah, NLL pemetaan head |
 | `server_test.py`, `curl_check.sh` | endpoint, SSE, error, cache, dan multi-turn |
 | `webui_test.py` | parser `<think>`/SSE dan wiring DOM di QuickJS |
+| `net_hardening.py` | paparan jaringan (issue #89): tolak bind tanpa key, 401/throttle, 413, cap `max_tokens`, 429 + `Retry-After`, admin key untuk endpoint state, loopback-only tanpa admin key |
+| `tls_proxy.py` (+ `sniff.py`) | bukti TLS (issue #89): key tidak ada di capture leg TLS, ada di kontrol `http://` polos, dan tidak ada di jalur veth dari network namespace kedua; butuh Caddy dan user namespace |
 
 Status: **sudah terisi dan dipakai**. Ikuti `.agents/skills/webui-and-parity-bench/SKILL.md`.

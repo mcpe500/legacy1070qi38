@@ -280,5 +280,22 @@ qr_html = adm_ctx.eval("els['qr_svg'].innerHTML")
 check("admin.html: initial applyKeyUI() renders real QR SVG (not QR unavailable)",
       qr_html.startswith("<svg") and "<rect" in qr_html and "QR unavailable" not in qr_html)
 
+# Issue #89: behind the TLS proxy the page is https:// on the default port (location.port == ""),
+# so the setup URL must keep https:// and must not grow a trailing colon. The admin key rides in
+# the header for the state buttons.
+tls_ctx = quickjs.Context()
+tls_ctx.eval(dom_stub.replace("port: '8080'", "port: ''")
+                     .replace("protocol: 'http:'", "protocol: 'https:'")
+                     .replace("'?k=secret123'", "'?k=admkey123'"))
+tls_ctx.eval("(function(){" + admin_js.replace("__API_KEY_PLACEHOLDER__", "")
+              .replace("__ADMIN_KEY_PLACEHOLDER__", "admkey123") + "\n})();")
+check("admin.html: https proxy URL keeps https and drops the empty port",
+      tls_ctx.eval("els['a_lan_url'].textContent") == "https://192.0.2.10",
+      tls_ctx.eval("els['a_lan_url'].textContent"))
+tls_ctx.eval("els['btn_copy_setup'].listeners['click'][0]();")
+check("admin.html: setup link carries the key over https",
+      tls_ctx.eval("copied[0]") == "https://192.0.2.10/?k=admkey123",
+      tls_ctx.eval("copied[0]"))
+
 print("\nresult: %s (%d failed)" % ("PASS" if fails == 0 else "FAIL", fails))
 sys.exit(1 if fails else 0)

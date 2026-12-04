@@ -182,6 +182,9 @@ pub struct Report {
     pub completion_tokens: u64,
     pub reused_tokens: u64,
     pub started: Option<Instant>,
+    /// How the session was resumed: "state engine" (KV restored, no real prefill) or
+    /// "transkrip" (history reloaded, first turn prefills) — issue #101.
+    pub resume_source: Option<&'static str>,
 }
 
 impl Report {
@@ -202,6 +205,11 @@ impl Report {
 
     pub fn note_denial(&mut self) {
         self.denials += 1;
+    }
+
+    /// Record how the session came back from disk (issue #101).
+    pub fn note_resume(&mut self, source: &'static str) {
+        self.resume_source = Some(source);
     }
 
     pub fn note_compaction(&mut self) {
@@ -226,9 +234,12 @@ impl Report {
         } else {
             0.0
         };
+        let resume = self
+            .resume_source
+            .map(|s| format!(" · resume {s}"))
+            .unwrap_or_default();
         format!(
-            "sesi: {} giliran · {} token dikirim, {} dijawab · kv dipakai ulang {:.0}% · \
-             tool {} ok / {} gagal / {} ditolak · kompaksi {} · {:.0}s",
+            "session: {} turns · {} tokens sent, {} generated · KV reuse {:.0}% · tools {} ok / {} failed / {} denied · compactions {} · {:.0}s{}",
             self.turns,
             self.prompt_tokens,
             self.completion_tokens,
@@ -238,6 +249,7 @@ impl Report {
             self.denials,
             self.compactions,
             self.elapsed_s(),
+            resume,
         )
     }
 }
@@ -351,9 +363,9 @@ mod tests {
         r.note_tool(false);
         r.note_denial();
         let line = r.line();
-        assert!(line.contains("2 giliran"), "{line}");
-        assert!(line.contains("2000 token dikirim"), "{line}");
-        assert!(line.contains("kv dipakai ulang 62%"), "{line}");
-        assert!(line.contains("tool 1 ok / 1 gagal / 1 ditolak"), "{line}");
+        assert!(line.contains("2 turns"), "{line}");
+        assert!(line.contains("2000 tokens sent"), "{line}");
+        assert!(line.contains("KV reuse 62%"), "{line}");
+        assert!(line.contains("tools 1 ok / 1 failed / 1 denied"), "{line}");
     }
 }

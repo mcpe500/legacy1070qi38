@@ -27,6 +27,11 @@ pub struct Session {
     pub attachments: Vec<crate::attach::Attachment>,
     /// MCP servers started at session start.
     pub mcp: std::sync::Arc<crate::mcp::McpManager>,
+    /// The saved transcript says the engine state file was written for it (issue #101).
+    pub state_saved: bool,
+    /// The fingerprint stored next to the transcript; the engine state may only be loaded when it
+    /// still matches the loaded conversation.
+    pub saved_fingerprint: Option<u64>,
 }
 
 impl Session {
@@ -57,6 +62,8 @@ impl Session {
             skills: crate::skills::discover(&workdir),
             mcp: crate::mcp::McpManager::empty().into(),
             attachments: Vec::new(),
+            state_saved: false,
+            saved_fingerprint: None,
             workdir,
         })
     }
@@ -64,7 +71,19 @@ impl Session {
     /// Open a session from the saved profile.
     pub async fn from_saved_profile() -> Result<Self, Error> {
         match profile::load()? {
-            Some(p) => Self::connect(&p.base_url, p.api_key).await,
+            Some(p) => {
+                let client = EngineClient::new(p.base_url.clone(), p.api_key.clone())?
+                    .with_admin_key(p.admin_key.clone())
+                    .with_ca_cert(p.ca_cert.clone())?;
+                // Issue #89: a plain http URL to another machine carries the key and the chat in
+                // clear text. Say so out loud, once, before the first message.
+                if let Some(warning) =
+                    qwen38_core::transport::key_warning(&p.base_url, client.has_key())
+                {
+                    println!("{}", crate::ui::fault(&warning));
+                }
+                Self::with_client(client).await
+            }
             None => Err(Error::NoProfile),
         }
     }
@@ -77,7 +96,7 @@ impl Session {
             return;
         }
         tracing::info!(
-            "mcp: {} server dari {}",
+            "MCP: {} servers from {}",
             config.servers.len(),
             config
                 .source
@@ -107,12 +126,12 @@ impl Session {
         prompt.push_str(&crate::skills::index_block(&self.skills));
         prompt.push_str(&self.mcp_prompt_block().await);
         if !self.memory.is_empty() {
-            prompt.push_str("\nInstruksi proyek (di bawah ini mengatur gaya jawaban).\n");
+            prompt.push_str("\nProject instructions (these govern how to respond).\n");
             prompt.push_str(self.memory.text.trim());
             prompt.push('\n');
             if self.memory.cut {
                 prompt.push_str(&format!(
-                    "Catatan: instruksi proyek dipotong pada {} token.\n",
+                    "Note: Project instructions were truncated at {} tokens.\n",
                     crate::memory::MEMORY_BUDGET_TOKENS
                 ));
             }
@@ -192,13 +211,54 @@ impl Session {
         );
     }
 
+    /// A stable fingerprint of the conversation the engine state belongs to: model, context, and
+    /// the messages in order. `/v1/state/load` may run only when this still matches after the
+    /// transcript is loaded back, otherwise the state file belongs to a different conversation.
+    pub fn resume_fingerprint(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.model().hash(&mut h);
+        self.info.n_ctx.hash(&mut h);
+        for m in &self.messages {
+            m.role.hash(&mut h);
+            m.content.hash(&mut h);
+        }
+        h.finish()
+    }
+
+    /// Restore the engine-side KV for a resumed transcript: `POST /v1/state/load`. Returns the
+    /// engine's line when the state is in place (the next turn reuses the cache without a real
+    /// prefill), and `None` when the fallback stays "transcript only" — no state was saved, the
+    /// conversation changed since, or the engine refused the file. Never fails the resume.
+    pub async fn try_resume_state(&mut self) -> Option<String> {
+        if !self.state_saved
+            || self.messages.is_empty()
+            || self.saved_fingerprint != Some(self.resume_fingerprint())
+        {
+            self.report.note_resume("transcript");
+            return None;
+        }
+        match self.client.load_state().await {
+            Ok(line) => {
+                self.report.note_resume("engine state");
+                Some(line)
+            }
+            Err(_) => {
+                self.report.note_resume("transcript");
+                None
+            }
+        }
+    }
+
     /// Save the transcript to the user's config directory (`sessions/latest.json`).
+    /// `state_saved` records whether the engine's state file was written for exactly this
+    /// conversation (issue #101), so a later `/resume` knows it may load it.
     /// Called at exit and before `/clear`; `/resume` brings it back. Returns the
     /// path, or the error that stopped the save.
-    pub fn save_to_disk(&self) -> Result<PathBuf, Error> {
+    pub fn save_to_disk(&self, state_saved: bool) -> Result<PathBuf, Error> {
         let dir = profile::config_dir()?.join("sessions");
         std::fs::create_dir_all(&dir).map_err(|e| Error::Io {
-            action: "menyiapkan folder sesi".to_string(),
+            action: "prepare session directory".to_string(),
             path: dir.display().to_string(),
             cause: e.to_string(),
         })?;
@@ -215,15 +275,17 @@ impl Session {
                 .unwrap_or(0),
             "model": self.model(),
             "n_ctx": self.info.n_ctx,
+            "state_saved": state_saved,
+            "fingerprint": self.resume_fingerprint(),
             "messages": messages,
         });
         let body = serde_json::to_string(&doc).map_err(|e| Error::Io {
-            action: "menyusun sesi".to_string(),
+            action: "serialize session".to_string(),
             path: path.display().to_string(),
             cause: e.to_string(),
         })?;
         std::fs::write(&path, body).map_err(|e| Error::Io {
-            action: "menulis sesi".to_string(),
+            action: "write session".to_string(),
             path: path.display().to_string(),
             cause: e.to_string(),
         })?;
@@ -236,12 +298,12 @@ impl Session {
     pub fn load_from_disk(&mut self) -> Result<usize, Error> {
         let path = profile::config_dir()?.join("sessions").join("latest.json");
         let text = std::fs::read_to_string(&path).map_err(|e| Error::Io {
-            action: "membaca sesi tersimpan".to_string(),
+            action: "read saved session".to_string(),
             path: path.display().to_string(),
             cause: e.to_string(),
         })?;
         let doc: serde_json::Value = serde_json::from_str(&text).map_err(|e| Error::Io {
-            action: "membaca sesi tersimpan".to_string(),
+            action: "read saved session".to_string(),
             path: path.display().to_string(),
             cause: e.to_string(),
         })?;
@@ -261,13 +323,18 @@ impl Session {
         let count = messages.len();
         if count == 0 {
             return Err(Error::Io {
-                action: "memuat sesi".to_string(),
+                action: "load session".to_string(),
                 path: path.display().to_string(),
-                cause: "berkas tidak berisi pesan".to_string(),
+                cause: "file contains no messages".to_string(),
             });
         }
         self.messages = messages;
         self.estimator = TokenEstimator::new();
+        self.state_saved = doc
+            .get("state_saved")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        self.saved_fingerprint = doc.get("fingerprint").and_then(serde_json::Value::as_u64);
         Ok(count)
     }
 
@@ -313,10 +380,10 @@ impl Session {
         let margin = total.map(crate::context::reply_margin).unwrap_or(0);
         let used = system + rest;
         let mut out = vec![
-            format!("prompt sistem (tool, skill, memori, MCP) {system} token"),
-            format!("riwayat giliran {rest} token"),
-            format!("cadangan jawaban {margin} token"),
-            format!("dipakai {used} token"),
+            format!("system prompt (tools, skills, memory, MCP): {system} tokens"),
+            format!("conversation history: {rest} tokens"),
+            format!("reply allowance: {margin} tokens"),
+            format!("{used} tokens used"),
         ];
         if let Some(line) = self.attachment_note() {
             out.insert(1, line);
@@ -324,15 +391,17 @@ impl Session {
         match total {
             Some(total) => {
                 let left = total.saturating_sub((used + margin) as u64);
-                out.push(format!("sisa {left} token dari {total}"));
+                out.push(format!("{left} of {total} tokens remaining"));
                 let now = format!("{:.0}%", self.budget().pct());
                 out.push(format!(
-                    "kompaksi di {}% → {}% ({now} token dipakai sekarang)",
+                    "compaction threshold: {}% → {}% ({now} tokens used)",
                     crate::context::COMPACT_AT_PCT,
                     crate::context::COMPACT_TARGET_PCT
                 ));
             }
-            None => out.push("server tidak menyebut n_ctx; anggaran memakai estimasi".to_string()),
+            None => out.push(
+                "The server did not report n_ctx; the context budget is estimated".to_string(),
+            ),
         }
         out
     }
@@ -353,12 +422,12 @@ impl Session {
             .map(|a| a.label.clone())
             .collect();
         Some(format!(
-            "lampiran sesi: {} berkas, {}, terakhir {}{}",
+            "Session attachments: {} files, {}, last {}{}",
             self.attachments.len(),
             crate::attach::fit_bytes(bytes),
             labels.join(" "),
             if clipped > 0 {
-                format!(" ({clipped} dipotong)")
+                format!(" ({clipped} truncated)")
             } else {
                 String::new()
             }

@@ -47,17 +47,13 @@ fn print_stats(v: &serde_json::Value) {
         );
     }
     if let Some(busy) = v.get("busy").and_then(serde_json::Value::as_bool) {
-        let state = if busy {
-            "sedang mengerjakan request"
-        } else {
-            "diam"
-        };
+        let state = if busy { "processing a request" } else { "idle" };
         println!("{}", row("engine", state, busy));
     }
     if let Some(mtp) = v.get("mtp_available").and_then(serde_json::Value::as_bool) {
         println!(
             "{}",
-            row("mtp", if mtp { "tersedia" } else { "tidak" }, false)
+            row("mtp", if mtp { "available" } else { "no" }, false)
         );
     }
     if let Some(up) = get("uptime_s") {
@@ -69,24 +65,27 @@ pub async fn run(watch: bool) -> i32 {
     let profile = match profile::load() {
         Ok(Some(p)) => p,
         Ok(None) => {
-            println!("{}", ui::fault("belum ada server tersimpan"));
+            println!("{}", ui::fault("No server configured"));
             println!(
                 "{}",
-                ui::silk_dim("langkah: qwen38-client set-server http://<ip>:8080")
+                ui::silk_dim("Next step: qwen38-client set-server http://<ip>:8080")
             );
             return 1;
         }
         Err(e) => {
-            println!("{}", ui::fault(&format!("profil rusak: {e}")));
-            println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+            println!("{}", ui::fault(&format!("Invalid profile: {e}")));
+            println!("{}", ui::silk_dim(&format!("Next step: {}", e.next_step())));
             return 1;
         }
     };
-    let client = match EngineClient::new(profile.base_url, profile.api_key) {
+    let client = match EngineClient::new(profile.base_url.clone(), profile.api_key)
+        .map(|c| c.with_admin_key(profile.admin_key.clone()))
+        .and_then(|c| c.with_ca_cert(profile.ca_cert.clone()))
+    {
         Ok(c) => c,
         Err(e) => {
             println!("{}", ui::fault(&format!("{e}")));
-            println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+            println!("{}", ui::silk_dim(&format!("Next step: {}", e.next_step())));
             return e.exit_code();
         }
     };
@@ -96,7 +95,7 @@ pub async fn run(watch: bool) -> i32 {
             Ok(v) => print_stats(&v),
             Err(e) => {
                 println!("{}", ui::fault(&format!("{e}")));
-                println!("{}", ui::silk_dim(&format!("langkah: {}", e.next_step())));
+                println!("{}", ui::silk_dim(&format!("Next step: {}", e.next_step())));
                 return e.exit_code();
             }
         }

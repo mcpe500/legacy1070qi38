@@ -46,6 +46,8 @@ pub struct Report {
     pub info: Option<EngineInfo>,
     /// True when at least one failure was an auth rejection.
     pub auth_failed: bool,
+    /// True when the run used an API key (issue #89: the key must not travel over plain http).
+    pub has_key: bool,
 }
 
 impl Report {
@@ -69,15 +71,14 @@ impl Report {
     }
 }
 
-/// Run every check against `base_url`, or the saved profile when both `base_url` and
-/// `saved` are `None`.
-pub async fn run(base_url: Option<String>, api_key: Option<String>) -> Report {
+/// Run every check against `base_url`, or the saved profile when `base_url` is `None`.
+pub async fn run(base_url: Option<String>, api_key: Option<String>, ca_cert: Option<String>) -> Report {
     let saved = if base_url.is_none() {
         profile::load().ok().flatten()
     } else {
         None
     };
-    run_with_profile(base_url, api_key, saved).await
+    run_with_profile(base_url, api_key, ca_cert, saved).await
 }
 
 /// Same as [`run`], with the profile passed in. Tests use this so they never touch
@@ -85,26 +86,27 @@ pub async fn run(base_url: Option<String>, api_key: Option<String>) -> Report {
 pub async fn run_with_profile(
     base_url: Option<String>,
     api_key: Option<String>,
+    ca_cert: Option<String>,
     saved: Option<Profile>,
 ) -> Report {
     let mut checks = Vec::new();
     let mut info = None;
     let mut auth_failed = false;
 
-    let resolved: Option<(String, Option<String>)> = match base_url {
-        Some(url) => Some((url, api_key)),
+    let resolved: Option<(String, Option<String>, Option<String>)> = match base_url {
+        Some(url) => Some((url, api_key.clone(), ca_cert)),
         None => match saved {
-            Some(p) => Some((p.base_url, p.api_key.or(api_key))),
+            Some(p) => Some((p.base_url, p.api_key.or(api_key), p.ca_cert)),
             None => None,
         },
     };
 
-    let (url, key) = match resolved {
-        Some(pair) => pair,
+    let (url, key, ca) = match resolved {
+        Some(parts) => parts,
         None => {
             checks.push(Check::fail(
-                "server tersimpan",
-                "belum ada server yang dipakai",
+                "saved server",
+                "No server configured",
                 Error::NoProfile.next_step(),
             ));
             return Report {
@@ -112,47 +114,52 @@ pub async fn run_with_profile(
                 checks,
                 info: None,
                 auth_failed,
+                has_key: false,
             };
         }
     };
 
-    checks.push(Check::ok("server dipakai", url.clone()));
+    checks.push(Check::ok("active server", url.clone()));
+    let has_key = key.as_ref().is_some_and(|k| !k.trim().is_empty());
 
-    let client = match EngineClient::new(url.clone(), key) {
+    let client = match EngineClient::new(url.clone(), key)
+        .and_then(|c| c.with_ca_cert(ca))
+    {
         Ok(c) => c,
         Err(e) => {
             if let Error::Auth { .. } = e {
                 auth_failed = true;
             }
-            checks.push(Check::fail("base URL sah", e.to_string(), e.next_step()));
+            checks.push(Check::fail("base URL", e.to_string(), e.next_step()));
             return Report {
                 base_url: Some(url),
                 checks,
                 info: None,
                 auth_failed,
+                has_key,
             };
         }
     };
 
     match client.health().await {
         Ok((true, busy)) => {
-            let mut detail = "server menjawab /health".to_string();
+            let mut detail = "Server responded at /health".to_string();
             if busy {
-                detail.push_str(" — engine sedang mengerjakan request lain");
+                detail.push_str(" — engine is processing another request");
             }
-            checks.push(Check::ok("sambungan server", detail));
+            checks.push(Check::ok("server connection", detail));
         }
         Ok((false, _)) => checks.push(Check::fail(
-            "sambungan server",
-            "/health menjawab tapi statusnya bukan ok",
-            "Restart engine, lalu ulangi `qwen38-client doctor`.",
+            "server connection",
+            "/health returned a status other than ok",
+            "Restart the engine, then run `qwen38-client doctor` again.",
         )),
         Err(e) => {
             if let Error::Auth { .. } = e {
                 auth_failed = true;
             }
             checks.push(Check::fail(
-                "sambungan server",
+                "server connection",
                 e.to_string(),
                 e.next_step(),
             ));
@@ -161,6 +168,7 @@ pub async fn run_with_profile(
                 checks,
                 info: None,
                 auth_failed,
+                has_key,
             };
         }
     }
@@ -171,26 +179,26 @@ pub async fn run_with_profile(
             if let Some(m) = &model {
                 detail.push_str(&format!("model {m}"));
             } else {
-                detail.push_str("server tidak melaporkan nama model");
+                detail.push_str("server does not report the model name");
             }
             if let Some(n) = n_ctx {
-                detail.push_str(&format!(", konteks {n} token"));
+                detail.push_str(&format!(", context {n} tokens"));
             } else {
-                detail.push_str(", panjang konteks tidak diketahui");
+                detail.push_str(", unknown context length");
             }
             if client.has_key() {
                 detail.push_str(", key diterima");
             } else {
-                detail.push_str(", tanpa key (server tidak memintanya)");
+                detail.push_str(", no API key required");
             }
-            checks.push(Check::ok("model dan konteks", detail));
+            checks.push(Check::ok("model and context", detail));
         }
         Err(e) => {
             if let Error::Auth { .. } = e {
                 auth_failed = true;
             }
             checks.push(Check::fail(
-                "model dan konteks",
+                "model and context",
                 e.to_string(),
                 e.next_step(),
             ));
@@ -206,6 +214,7 @@ pub async fn run_with_profile(
         checks,
         info,
         auth_failed,
+        has_key,
     }
 }
 
