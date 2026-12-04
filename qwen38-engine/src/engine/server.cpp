@@ -299,11 +299,43 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         return std::make_pair(ids, text);
     };
     std::atomic<bool> busy{false};
+    std::atomic<int> n_waiting{0};   // requests past auth that hold or wait for gen_mtx (issue #89)
+
+    // Network limits (issue #89): a huge body or a hung socket must not pin the single-GPU server.
+    svr.set_payload_max_length(static_cast<size_t>(opt.max_body_mib) << 20);
+    svr.set_read_timeout(static_cast<time_t>(opt.net_timeout_s), 0);
+    svr.set_write_timeout(static_cast<time_t>(opt.net_timeout_s), 0);
     std::atomic<long long> n_requests{0};
     std::atomic<double> last_tg_tok_s{-1.0};
     const auto t_boot = Clock::now();
     // The API id stays the stable default (clients and the WebUI send it); the GGUF's general.name is reported in /v1/stats.
     const std::string kModelName = kDefaultModelName;
+
+    // One place for the auth check (issue #89): a wrong key costs its IP a growing delay after the
+    // 4th failure (2 s cap), and every 401 is logged with the IP and the endpoint — never the key.
+    std::mutex auth_fails_mtx;
+    std::unordered_map<std::string, int> auth_fails;
+    auto auth_gate = [&](const httplib::Request & req, httplib::Response & res, const char * ep) {
+        if (check_auth(req, opt.api_key)) {
+            std::lock_guard<std::mutex> lk(auth_fails_mtx);
+            auth_fails.erase(req.remote_addr);   // a correct key resets the IP's count
+            return true;
+        }
+        int fails = 0;
+        {
+            std::lock_guard<std::mutex> lk(auth_fails_mtx);
+            fails = ++auth_fails[req.remote_addr];
+        }
+        if (fails > 4) {
+            const int ms = std::min(2000, 100 * (fails - 4));
+            std::fprintf(stderr, "[auth] throttling %s setelah %d key salah (%d ms)\n", req.remote_addr.c_str(), fails, ms);
+            std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+        }
+        std::fprintf(stderr, "[auth] 401 %s %s (gagal ke-%d)\n", req.remote_addr.c_str(), ep, fails);
+        res.status = 401;
+        res.set_content(dump(error_body("invalid or missing API key", "unauthorized")), "application/json");
+        return false;
+    };
 
     auto stats_json = [&]() {
         json j = {{"vram_mib", eng.vram_used_mib()},
@@ -354,19 +386,15 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
     svr.Get("/health", [&](const httplib::Request &, httplib::Response & res) {
         res.set_content(dump(json{{"status", "ok"}, {"busy", busy.load()}}), "application/json");
     });
-    svr.Get("/v1/models", [&](const httplib::Request &, httplib::Response & res) {
+    svr.Get("/v1/models", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!auth_gate(req, res, "GET /v1/models")) return;   // #89: sama seperti yang diharapkan doctor client (#81)
         res.set_content(dump(json{{"object", "list"},
                                   {"data", json::array({json{{"id", kModelName}, {"object", "model"}, {"owned_by", "qwen38-engine"},
                                                              {"created", 0}, {"meta", {{"n_ctx", cfg.ctx_max}, {"n_vocab", eng.n_vocab}}}}})}}),
                         "application/json");
     });
     svr.Get("/v1/stats", [&](const httplib::Request & req, httplib::Response & res) {
-        if (!check_auth(req, opt.api_key)) {
-            std::fprintf(stderr, "[auth] 401 %s GET /v1/stats\n", req.remote_addr.c_str());
-            res.status = 401;
-            res.set_content(dump(error_body("invalid or missing API key", "unauthorized")), "application/json");
-            return;
-        }
+        if (!auth_gate(req, res, "GET /v1/stats")) return;
         res.set_content(dump(stats_json()), "application/json");
     });
     // GET /admin — open to anyone on the network; key is injected only when authenticated via Bearer header or ?k=.
@@ -389,12 +417,7 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         return json{{"status", "ok"}, {"tokens", gen.cached_tokens()}, {"bytes", b}, {"seconds", s}, {"path", opt.state_save}};
     };
     svr.Post("/v1/state/save", [&](const httplib::Request & req, httplib::Response & res) {
-        if (!check_auth(req, opt.api_key)) {
-            std::fprintf(stderr, "[auth] 401 %s POST /v1/state/save\n", req.remote_addr.c_str());
-            res.status = 401;
-            res.set_content(dump(error_body("invalid or missing API key", "unauthorized")), "application/json");
-            return;
-        }
+        if (!auth_gate(req, res, "POST /v1/state/save")) return;
         if (opt.state_save.empty()) {
             res.status = 400;
             res.set_content(dump(error_body("the server was started without --state-save", "invalid_request_error")), "application/json");
@@ -409,12 +432,7 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         }
     });
     svr.Post("/v1/state/load", [&](const httplib::Request & req, httplib::Response & res) {
-        if (!check_auth(req, opt.api_key)) {
-            std::fprintf(stderr, "[auth] 401 %s POST /v1/state/load\n", req.remote_addr.c_str());
-            res.status = 401;
-            res.set_content(dump(error_body("invalid or missing API key", "unauthorized")), "application/json");
-            return;
-        }
+        if (!auth_gate(req, res, "POST /v1/state/load")) return;
         const std::string & path = !opt.state_load.empty() ? opt.state_load : opt.state_save;
         if (path.empty()) {
             res.status = 400;
@@ -437,12 +455,7 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         }
     });
     svr.Post("/v1/cache/clear", [&](const httplib::Request & req, httplib::Response & res) {
-        if (!check_auth(req, opt.api_key)) {
-            std::fprintf(stderr, "[auth] 401 %s POST /v1/cache/clear\n", req.remote_addr.c_str());
-            res.status = 401;
-            res.set_content(dump(error_body("invalid or missing API key", "unauthorized")), "application/json");
-            return;
-        }
+        if (!auth_gate(req, res, "POST /v1/cache/clear")) return;
         std::lock_guard<std::mutex> lk(gen_mtx);
         gen.reset_cache();
         res.set_content("{\"status\":\"ok\"}", "application/json");
@@ -461,9 +474,14 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
             res.status = code;
             res.set_content(dump(error_body(msg, type)), "application/json");
         };
-        if (!check_auth(req, opt.api_key)) {
-            std::fprintf(stderr, "[auth] 401 %s POST /v1/chat/completions\n", req.remote_addr.c_str());
-            fail(401, "invalid or missing API key", "unauthorized");
+        if (!auth_gate(req, res, "POST /v1/chat/completions")) return;
+        // One generating, one waiting: anything past that gets 429 + Retry-After instead of hanging
+        // silently in the mutex queue (issue #89). The guard decrements on every exit path.
+        ++n_waiting;
+        struct WaitingGuard { std::atomic<int>& n; ~WaitingGuard() { --n; } } wguard{n_waiting};
+        if (n_waiting.load() > 2) {
+            res.set_header("Retry-After", "3");
+            fail(429, "the engine already has one request running and one queued; retry shortly", "overloaded");
             return;
         }
         json body;
@@ -495,6 +513,10 @@ int run_server(Engine & eng, Generator & gen, const EngineConfig & cfg, const Se
         gp.sp.repeat_last_n = static_cast<int>(num("repeat_last_n", 64));
         gp.sp.seed = body.contains("seed") && body["seed"].is_number_integer() ? body["seed"].get<long long>() : -1;
         gp.max_tokens = static_cast<int>(num("max_tokens", num("max_completion_tokens", 512)));
+        if (opt.max_tokens_cap > 0 && gp.max_tokens > opt.max_tokens_cap) {
+            std::fprintf(stderr, "[limits] max_tokens %d melebihi batas server, dijepit ke %d\n", gp.max_tokens, opt.max_tokens_cap);
+            gp.max_tokens = opt.max_tokens_cap;
+        }
         gp.mtp_steps = static_cast<int>(num("mtp_steps", cfg.mtp_steps));
         auto flag = [&](const char * k, bool d) { return body.contains(k) && body[k].is_boolean() ? body[k].get<bool>() : d; };
         gp.mtp_adaptive = flag("mtp_adaptive", true);    // default on; "mtp_adaptive": false restores the fixed mtp_steps
